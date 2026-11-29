@@ -42,6 +42,7 @@ import {
   parseSessionDraft,
   removeDraftIfUnchanged,
   saveSessionAndCleanDraft,
+  shouldStartFreshSessionTimer,
   writeDraftIfSafe,
 } from '../lib/draftSafety';
 import { getScoringTemplateForGame, ScoringCategory } from '../lib/scoringPresets';
@@ -126,12 +127,16 @@ export const NewSessionPage: React.FC = () => {
   const [durationMinutes, setDurationMinutes] = useState<string>('');
   const hasManualDurationRef = useRef<boolean>(false);
 
+  const startsPastStepOne = Boolean(preselectedGameId && initialStepParam >= 2 && initialStepParam <= 6);
   // Auto-Timer & Session Draft state
   const [sessionStartTime, setSessionStartTime] = useState<number>(() => Date.now());
-  // A fresh wizard is setup time, not play time. Restored/rematch drafts retain their saved state.
-  const [isTimerRunning, setIsTimerRunning] = useState<boolean>(false);
+  // A fresh wizard is setup time until moving past Step 1; Picker handoffs & restored/rematch drafts retain play timing.
+  const [isTimerRunning, setIsTimerRunning] = useState<boolean>(startsPastStepOne);
   const [pausedDurationMs, setPausedDurationMs] = useState<number>(0);
-  const [pauseStartTime, setPauseStartTime] = useState<number | undefined>(() => Date.now());
+  const [pauseStartTime, setPauseStartTime] = useState<number | undefined>(() =>
+    startsPastStepOne ? undefined : Date.now()
+  );
+  const hasStartedSessionTimerRef = useRef<boolean>(startsPastStepOne);
   // Capture the persisted draft synchronously: lifecycle events can fire before effects run.
   const [initialDraft] = useState(() => {
     try {
@@ -252,6 +257,7 @@ export const NewSessionPage: React.FC = () => {
     setIsTimerRunning(draft.isTimerRunning);
     setPausedDurationMs(draft.pausedDurationMs);
     setPauseStartTime(draft.pauseStartTime);
+    hasStartedSessionTimerRef.current = true;
     setSelectedPlayerIds(draft.selectedPlayerIds || []);
     setOneOffPlayers(draft.oneOffPlayers || []);
     if (draft.oneOffPlayers && draft.oneOffPlayers.length > 0) {
@@ -336,6 +342,7 @@ export const NewSessionPage: React.FC = () => {
     setIsTimerRunning(existingDraft.isTimerRunning);
     setPausedDurationMs(existingDraft.pausedDurationMs);
     setPauseStartTime(existingDraft.pauseStartTime);
+    hasStartedSessionTimerRef.current = true;
     setSelectedPlayerIds(existingDraft.selectedPlayerIds);
     setOneOffPlayers(existingDraft.oneOffPlayers);
     if (existingDraft.oneOffPlayers?.length > 0) {
@@ -483,16 +490,28 @@ export const NewSessionPage: React.FC = () => {
     }
   }, [currentStep, pauseStartTime, sessionStartTime, pausedDurationMs]);
 
-  const startTimerForSelectedGame = () => {
-    if (!selectedGameId || isTimerRunning) return;
-    const now = Date.now();
-    setSessionStartTime(now);
-    setPausedDurationMs(0);
-    setPauseStartTime(undefined);
-    setIsTimerRunning(true);
+  const navigateToStep = (nextStep: number) => {
+    if (
+      shouldStartFreshSessionTimer({
+        selectedGameId,
+        fromStep: currentStep,
+        toStep: nextStep,
+        isTimerRunning,
+        hasStartedSessionTimer: hasStartedSessionTimerRef.current,
+      })
+    ) {
+      const now = Date.now();
+      hasStartedSessionTimerRef.current = true;
+      setSessionStartTime(now);
+      setPausedDurationMs(0);
+      setPauseStartTime(undefined);
+      setIsTimerRunning(true);
+    }
+    setCurrentStep(nextStep);
   };
 
   const handleToggleTimer = () => {
+    hasStartedSessionTimerRef.current = true;
     if (isTimerRunning) {
       const now = Date.now();
       setIsTimerRunning(false);
@@ -520,15 +539,17 @@ export const NewSessionPage: React.FC = () => {
 
   const handleResetTimer = () => {
     const now = Date.now();
+    const nextPauseStart = isTimerRunning ? undefined : now;
+    hasStartedSessionTimerRef.current = true;
     hasManualDurationRef.current = false;
     setSessionStartTime(now);
     setPausedDurationMs(0);
-    setPauseStartTime(undefined);
+    setPauseStartTime(nextPauseStart);
     setDurationMinutes('1');
     flushDraftNow({
       sessionStartTime: now,
       pausedDurationMs: 0,
-      pauseStartTime: undefined,
+      pauseStartTime: nextPauseStart,
       durationMinutes: '1',
       hasManualDuration: false,
       elapsedSeconds: 0,
@@ -979,7 +1000,7 @@ export const NewSessionPage: React.FC = () => {
                 type="button"
                 disabled={isLocked}
                 onClick={() => {
-                  if (!isLocked) setCurrentStep(s.step);
+                  if (!isLocked) navigateToStep(s.step);
                 }}
                 className={cn(
                   'min-w-[72px] sm:min-w-0 flex-1 p-1.5 sm:p-2.5 rounded-xl border text-left transition-all shrink-0 select-none',
@@ -1305,10 +1326,7 @@ export const NewSessionPage: React.FC = () => {
             variant="secondary"
             disabled={currentStep === 1}
             onClick={() =>
-              setCurrentStep((s) => {
-                if (isCoopActive && s === 5) return 3;
-                return Math.max(1, s - 1);
-              })
+              navigateToStep(isCoopActive && currentStep === 5 ? 3 : Math.max(1, currentStep - 1))
             }
           >
             <ArrowLeft className="w-4 h-4" />
@@ -1322,13 +1340,9 @@ export const NewSessionPage: React.FC = () => {
                 (currentStep === 1 && !selectedGame) ||
                 (currentStep === 3 && activeSessionPlayers.length === 0)
               }
-              onClick={() => {
-                if (currentStep === 1) startTimerForSelectedGame();
-                setCurrentStep((s) => {
-                  if (isCoopActive && s === 3) return 5;
-                  return Math.min(6, s + 1);
-                });
-              }}
+              onClick={() =>
+                navigateToStep(isCoopActive && currentStep === 3 ? 5 : Math.min(6, currentStep + 1))
+              }
             >
               Next Step
               <ArrowRight className="w-4 h-4" />

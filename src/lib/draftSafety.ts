@@ -60,6 +60,21 @@ export function parseSessionDraft(raw: string | null, now: number): SessionDraft
   }
 }
 
+/** Fresh wizards start the clock once on their first forward move off Step 1 without resetting resumed/manual timers. */
+export function shouldStartFreshSessionTimer(params: {
+  selectedGameId?: string;
+  fromStep: number;
+  toStep: number;
+  isTimerRunning: boolean;
+  hasStartedSessionTimer: boolean;
+}): boolean {
+  return Boolean(params.selectedGameId)
+    && params.fromStep === 1
+    && params.toStep >= 2
+    && !params.isTimerRunning
+    && !params.hasStartedSessionTimer;
+}
+
 /** Save first, verify the existing persisted session store, then conditionally clean up. */
 export function saveSessionAndCleanDraft<T extends { id: string }>(
   storage: DraftStorage,

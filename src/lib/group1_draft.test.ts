@@ -7,6 +7,7 @@ import {
   parseSessionDraft,
   removeDraftIfUnchanged,
   saveSessionAndCleanDraft,
+  shouldStartFreshSessionTimer,
   writeDraftIfSafe,
 } from './draftSafety';
 
@@ -150,4 +151,47 @@ test('completion deletes only its own exact snapshot, after durable save', () =>
   assert.equal(ownResult.durable, true);
   assert.equal(ownResult.draftRemoved, true);
   assert.equal(storage.getItem(DRAFT_STORAGE_KEY), null);
+});
+
+test('fresh wizard starts timer once on first forward move off Step 1 (button or desktop stepper)', () => {
+  // Missing selected game or still on Step 1 stays paused
+  assert.equal(shouldStartFreshSessionTimer({
+    selectedGameId: '',
+    fromStep: 1,
+    toStep: 2,
+    isTimerRunning: false,
+    hasStartedSessionTimer: false,
+  }), false);
+  assert.equal(shouldStartFreshSessionTimer({
+    selectedGameId: 'g1',
+    fromStep: 1,
+    toStep: 1,
+    isTimerRunning: false,
+    hasStartedSessionTimer: false,
+  }), false);
+
+  // Moving forward from Step 1 to Step 2 or jumping via desktop stepper to Step 3 starts timer
+  assert.equal(shouldStartFreshSessionTimer({
+    selectedGameId: 'g1',
+    fromStep: 1,
+    toStep: 2,
+    isTimerRunning: false,
+    hasStartedSessionTimer: false,
+  }), true);
+  assert.equal(shouldStartFreshSessionTimer({
+    selectedGameId: 'g1',
+    fromStep: 1,
+    toStep: 3,
+    isTimerRunning: false,
+    hasStartedSessionTimer: false,
+  }), true);
+
+  // Restored paused draft or user returning to Step 1 after pausing must not wipe elapsed/paused state
+  assert.equal(shouldStartFreshSessionTimer({
+    selectedGameId: 'g1',
+    fromStep: 1,
+    toStep: 2,
+    isTimerRunning: false,
+    hasStartedSessionTimer: true,
+  }), false);
 });

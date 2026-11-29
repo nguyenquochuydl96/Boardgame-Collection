@@ -80,6 +80,10 @@ export const SessionCard: React.FC<SessionCardProps> = memo(({
                   <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-ping" />
                   In Progress
                 </span>
+              ) : isResultPending ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--warn-soft)] text-[var(--warn)] border border-[var(--warn)]/30 text-[10px] font-bold shrink-0">
+                  Result Pending
+                </span>
               ) : (
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--good-soft)] text-[var(--good)] text-[10px] font-bold shrink-0">
                   <Check className="w-2.5 h-2.5 stroke-[3]" />
@@ -103,11 +107,7 @@ export const SessionCard: React.FC<SessionCardProps> = memo(({
                   <span className="font-mono tabular-nums">· {formatNumber(coopTeamScore)}</span>
                 )}
               </span>
-            ) : isResultPending ? (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--warn-soft)] text-[var(--warn)] border border-[var(--warn)]/30 text-xs font-bold shrink-0">
-                Result Pending
-              </span>
-            ) : winners.length > 0 ? (
+            ) : !isResultPending && winners.length > 0 ? (
               <span
                 className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#E5734F]/15 text-[#E5734F] border border-[#E5734F]/30 text-xs font-semibold shrink-0 max-w-[200px] sm:max-w-[280px]"
                 title={winnerBadge.fullTitle}
