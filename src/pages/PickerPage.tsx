@@ -118,6 +118,10 @@ export const PickerPage: React.FC = () => {
   }, [filteredAvailableGames, selectedGameIds]);
 
   const currentPool = mode === 'first_player' ? playerItems : gameItems;
+  const hasValidPool = currentPool.length >= 2;
+  const pickerPrerequisite = mode === 'first_player'
+    ? 'Select at least 2 players, or add a guest player, before drawing.'
+    : 'Select at least 2 compatible board games before drawing.';
 
   // Toggle player
   const togglePlayer = (id: string) => {
@@ -253,17 +257,22 @@ export const PickerPage: React.FC = () => {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* LEFT: ANIMATION STAGE (7 COLS) */}
           <Card className="lg:col-span-7 p-4 sm:p-6 flex flex-col items-center justify-center min-h-[440px] relative overflow-hidden">
-            {currentPool.length === 0 ? (
+            {!hasValidPool ? (
               <div className="text-center p-8 space-y-3">
-                <div className="w-12 h-12 rounded-2xl bg-amber-500/15 text-amber-400 mx-auto flex items-center justify-center text-xl">
+                <div className="w-12 h-12 rounded-2xl bg-amber-500/15 text-amber-700 dark:text-amber-300 mx-auto flex items-center justify-center text-xl">
                   ⚠️
                 </div>
                 <p className="font-bold text-[var(--text-primary)] text-sm">
-                  No items in selection pool
+                  Selection needs one more item
                 </p>
                 <p className="text-xs text-[var(--text-secondary)] max-w-xs mx-auto">
-                  Please select at least 2 players or 2 board games on the right to start drawing!
+                  {pickerPrerequisite}
                 </p>
+                {mode === 'first_player' ? (
+                  <span className="text-xs font-bold text-[var(--accent)]">Use Add guest on the right if someone is not in your roster.</span>
+                ) : (
+                  <Link to="/collection/add" className="inline-flex text-xs font-bold text-[var(--accent)] hover:underline">Add a game to Collection</Link>
+                )}
               </div>
             ) : (
               <MysteryCardShuffle

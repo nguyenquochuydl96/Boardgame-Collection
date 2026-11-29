@@ -515,9 +515,15 @@ export const StatsOverviewTab: React.FC<StatsOverviewTabProps> = React.memo(
                 </span>
               </h2>
               <p className="text-xs sm:text-sm text-[var(--muted)] leading-relaxed font-medium">
-                {hasActiveTimeFilter ? `In ${timeFilterLabel.toLowerCase()},` : 'Across all time,'} you have played at least{' '}
-                <strong className="text-[var(--ink)]">{pluralize(hIndex, 'different game')}</strong>, each at least{' '}
-                <strong className="text-[var(--ink)]">{pluralize(hIndex, 'time')}</strong>!
+                {overviewSessions.length === 0 || hIndex === 0 ? (
+                  'Log your first session to unlock your table stats and H-Index.'
+                ) : (
+                  <>
+                    {hasActiveTimeFilter ? `In ${timeFilterLabel.toLowerCase()},` : 'Across all time,'} you have played at least{' '}
+                    <strong className="text-[var(--ink)]">{pluralize(hIndex, 'different game')}</strong>, each at least{' '}
+                    <strong className="text-[var(--ink)]">{pluralize(hIndex, 'time')}</strong>!
+                  </>
+                )}
               </p>
 
               {nextHIndexGame && (

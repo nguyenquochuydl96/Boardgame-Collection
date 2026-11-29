@@ -37,7 +37,7 @@ export const BottomNavBar: React.FC = memo(() => {
                 'relative flex flex-col items-center justify-center h-[50px] rounded-xl transition-all duration-150 select-none cursor-pointer active:scale-95',
                 active
                   ? 'bg-[var(--accent)] text-[var(--accent-ink)] font-bold shadow-xs'
-                  : 'text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--card-2)] font-medium'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--ink)] hover:bg-[var(--card-2)] font-semibold'
               )}
             >
               <Icon

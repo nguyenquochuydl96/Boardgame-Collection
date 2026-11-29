@@ -1037,12 +1037,9 @@ export const SessionsPage: React.FC = () => {
                 Reset Filters
               </Button>
             ) : (
-              <Link to="/sessions/new">
-                <Button variant="primary">
-                  <Plus className="w-4 h-4 mr-1.5" />
-                  Log First Session
-                </Button>
-              </Link>
+              <p className="text-xs font-semibold text-[var(--text-muted)]">
+                Use New Session to record your first game night.
+              </p>
             )}
           </div>
         )}

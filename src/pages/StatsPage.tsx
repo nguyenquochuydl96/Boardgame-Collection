@@ -63,10 +63,24 @@ export const StatsPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Navigation Tabs (5 Tabs with Warm Editorial pill) */}
+        {/* Mobile uses a full-width selector so no tab label is cropped; desktop keeps direct tabs. */}
+        <label className="sm:hidden block">
+          <span className="sr-only">Statistics section</span>
+          <select
+            value={activeTab}
+            onChange={(event) => setActiveTab(event.target.value as StatsTab)}
+            className="w-full min-h-[44px] px-3 rounded-xl bg-[var(--card)] border border-[var(--line)] text-sm font-bold text-[var(--ink)]"
+          >
+            <option value="overview">Overview & H-Index</option>
+            <option value="years">Years & Trends</option>
+            <option value="locations">Venues & Locations</option>
+            <option value="by_player">Leaderboard & Rivalries</option>
+            <option value="by_game">Game Breakdown</option>
+          </select>
+        </label>
         <div
           role="tablist"
-          className="flex p-1.5 rounded-full bg-[var(--card)] border border-[var(--line)] max-w-full overflow-x-auto gap-1"
+          className="hidden sm:flex p-1.5 rounded-2xl bg-[var(--card)] border border-[var(--line)] max-w-full overflow-x-auto gap-1 snap-x snap-mandatory [scrollbar-width:thin]"
         >
           {[
             { id: 'overview', label: 'Overview & H-Index', icon: BarChart3, iconColor: 'text-[var(--accent)]' },
@@ -83,7 +97,7 @@ export const StatsPage: React.FC = () => {
                 type="button"
                 onClick={() => setActiveTab(tab.id as StatsTab)}
                 className={cn(
-                  'min-h-[38px] px-4 py-1.5 rounded-full text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0 select-none active:scale-95',
+                  'min-h-[40px] px-3 sm:px-4 py-1.5 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0 snap-start select-none active:scale-95',
                   isActive
                     ? 'bg-[#231F1D] text-white dark:bg-[#F4EFE6] dark:text-[#161311] shadow-xs'
                     : 'text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--card-2)]'

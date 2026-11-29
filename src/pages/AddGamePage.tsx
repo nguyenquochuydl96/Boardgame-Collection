@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import {
+  ArrowDown,
   ArrowLeft,
   Search,
   Sparkles,
@@ -294,8 +295,14 @@ export const AddGamePage: React.FC = () => {
           </Card>
         )}
 
+        {results.length > 0 && (
+          <a href="#manual-game-details" className="hidden lg:flex items-center justify-center gap-2 text-xs font-bold text-[var(--accent)] hover:underline">
+            Continue below to review or enter manual game details <ArrowDown className="w-4 h-4" />
+          </a>
+        )}
+
         {/* Form Card (pre-filled or manual) */}
-        <Card className="p-6 bg-[var(--card)] border border-[var(--line)]">
+        <Card id="manual-game-details" className="p-6 bg-[var(--card)] border border-[var(--line)]">
           <form onSubmit={handleSubmit} className="space-y-6">
             {formError && (
               <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs font-semibold">

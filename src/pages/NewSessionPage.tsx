@@ -128,9 +128,10 @@ export const NewSessionPage: React.FC = () => {
 
   // Auto-Timer & Session Draft state
   const [sessionStartTime, setSessionStartTime] = useState<number>(() => Date.now());
-  const [isTimerRunning, setIsTimerRunning] = useState<boolean>(true);
+  // A fresh wizard is setup time, not play time. Restored/rematch drafts retain their saved state.
+  const [isTimerRunning, setIsTimerRunning] = useState<boolean>(false);
   const [pausedDurationMs, setPausedDurationMs] = useState<number>(0);
-  const [pauseStartTime, setPauseStartTime] = useState<number | undefined>(undefined);
+  const [pauseStartTime, setPauseStartTime] = useState<number | undefined>(() => Date.now());
   // Capture the persisted draft synchronously: lifecycle events can fire before effects run.
   const [initialDraft] = useState(() => {
     try {
@@ -481,6 +482,15 @@ export const NewSessionPage: React.FC = () => {
       setDurationMinutes(String(mins));
     }
   }, [currentStep, pauseStartTime, sessionStartTime, pausedDurationMs]);
+
+  const startTimerForSelectedGame = () => {
+    if (!selectedGameId || isTimerRunning) return;
+    const now = Date.now();
+    setSessionStartTime(now);
+    setPausedDurationMs(0);
+    setPauseStartTime(undefined);
+    setIsTimerRunning(true);
+  };
 
   const handleToggleTimer = () => {
     if (isTimerRunning) {
@@ -948,8 +958,13 @@ export const NewSessionPage: React.FC = () => {
           </span>
         </div>
 
-        {/* Wizard Step Progress Bar */}
-        <div className="flex sm:grid sm:grid-cols-6 gap-1.5 sm:gap-2 overflow-x-auto pb-1 scrollbar-none">
+        {/* Mobile: one clear current-step pill; desktop: direct six-step navigation. */}
+        <div className="sm:hidden flex items-center gap-2 p-2 rounded-xl bg-[var(--card)] border border-[var(--line)]">
+          <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-[var(--accent)] text-[var(--accent-ink)] font-mono text-xs font-bold">{String(currentStep).padStart(2, '0')}</span>
+          <span className="font-display font-bold text-sm text-[var(--ink)]">{WIZARD_STEPS[currentStep - 1]?.title}</span>
+          <span className="ml-auto text-[11px] font-semibold text-[var(--muted)]">{isCoopActive && currentStep === 5 ? 'Co-op scoring' : 'Session setup'}</span>
+        </div>
+        <div className="hidden sm:grid sm:grid-cols-6 gap-2">
           {WIZARD_STEPS.map((s) => {
             const isCoopSkipped = isCoopActive && s.step === 4;
             const isActive = currentStep === s.step;
@@ -1307,12 +1322,13 @@ export const NewSessionPage: React.FC = () => {
                 (currentStep === 1 && !selectedGame) ||
                 (currentStep === 3 && activeSessionPlayers.length === 0)
               }
-              onClick={() =>
+              onClick={() => {
+                if (currentStep === 1) startTimerForSelectedGame();
                 setCurrentStep((s) => {
                   if (isCoopActive && s === 3) return 5;
                   return Math.min(6, s + 1);
-                })
-              }
+                });
+              }}
             >
               Next Step
               <ArrowRight className="w-4 h-4" />

@@ -21,6 +21,17 @@ export interface NormalizedSessionResult {
 const isFiniteScore = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value);
 
+/** A completed competitive score session with no recorded outcome is pending, not result-less. */
+export function isPendingPointsResult(session?: PlaySession | null): boolean {
+  if (!session || session.status === 'draft' || session.status === 'in_progress') return false;
+  if (session.scoringMode !== 'points') return false;
+
+  const hasAnyScore = (session.players || []).some((player) => isFiniteScore(player.score));
+  const hasWinner = Boolean(session.winnerId) || Boolean(session.winnerIds?.length) ||
+    (session.players || []).some((player) => Boolean(player.isWinner));
+  return !hasAnyScore && !hasWinner;
+}
+
 /**
  * Captures one unambiguous result representation for all save paths.
  * Points results are derived only from a complete finite score set; no player is

@@ -15,7 +15,7 @@ import {
 } from './utils';
 import { decodeHtml, importBGGCollection, saveBGGSettings } from './bgg';
 import { safeParseIsoDate, parseImportFile, parseBGCatalogJsonObject, planSimpleGameImport } from './importer';
-import { normalizeSessionResult, resolveSessionLowestScoreWins, resolveSessionTeamScore } from './sessionResults';
+import { normalizeSessionResult, resolveSessionLowestScoreWins, resolveSessionTeamScore, isPendingPointsResult } from './sessionResults';
 import { buildSessionShareCardData } from './shareCard';
 import { validateRestoreData } from './restoreValidation';
 import {
@@ -510,6 +510,22 @@ test('normalizeSessionResult only ranks complete point totals and preserves zero
   });
   assert.deepEqual(lowWins.winnerIds, ['b']);
   assert.deepEqual(lowWins.players.map((player) => player.rank), [2, 1]);
+});
+
+test('pending points result only applies to completed scoreless sessions without winners', () => {
+  const pending = {
+    id: 'pending', gameId: 'g', gameName: 'Game', gameThumbnail: '', datePlayed: '2026-11-28',
+    firstPlayerMethod: 'manual' as const, createdAt: '2026-11-28T00:00:00Z', status: 'completed' as const,
+    scoringMode: 'points' as const,
+    players: [
+      { playerId: 'a', playerName: 'Alice', isWinner: false },
+      { playerId: 'b', playerName: 'Bob', isWinner: false },
+    ],
+  };
+  assert.equal(isPendingPointsResult(pending), true);
+  assert.equal(isPendingPointsResult({ ...pending, players: [{ ...pending.players[0], score: 0 }, pending.players[1]] }), false);
+  assert.equal(isPendingPointsResult({ ...pending, winnerIds: ['a'] }), false);
+  assert.equal(isPendingPointsResult({ ...pending, status: 'in_progress' }), false);
 });
 
 test('normalizeSessionResult keeps co-op team outcome separate from individual points', () => {

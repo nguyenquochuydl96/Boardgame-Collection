@@ -13,7 +13,7 @@ import {
 } from '../../lib/utils';
 import { useGameStore } from '../../store/useGameStore';
 import { formatNumber } from '../../lib/utils';
-import { resolveSessionTeamScore } from '../../lib/sessionResults';
+import { isPendingPointsResult, resolveSessionTeamScore } from '../../lib/sessionResults';
 import { PlayerAvatar } from '../player/PlayerAvatar';
 import { GameCoverImage } from '../game/GameCoverImage';
 
@@ -46,6 +46,7 @@ export const SessionCard: React.FC<SessionCardProps> = memo(({
     playerName: playersById[w.playerId]?.name || w.playerName,
   }));
   const coopTeamScore = isCoop ? resolveSessionTeamScore(session) : undefined;
+  const isResultPending = isPendingPointsResult(session);
   const winnerBadge = formatWinnerBadgeText(resolvedWinners);
   const scoreSuffix =
     !isWinOnly &&
@@ -101,6 +102,10 @@ export const SessionCard: React.FC<SessionCardProps> = memo(({
                 {typeof coopTeamScore === 'number' && (
                   <span className="font-mono tabular-nums">· {formatNumber(coopTeamScore)}</span>
                 )}
+              </span>
+            ) : isResultPending ? (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--warn-soft)] text-[var(--warn)] border border-[var(--warn)]/30 text-xs font-bold shrink-0">
+                Result Pending
               </span>
             ) : winners.length > 0 ? (
               <span

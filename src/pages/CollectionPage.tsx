@@ -340,14 +340,16 @@ export const CollectionPage: React.FC = () => {
                   Reset Filters
                 </Button>
               )}
-              <Button
-                variant="secondary"
-                onClick={() => setIsImportOpen(true)}
-                className="rounded-full"
-              >
-                <ArrowDownUp className="w-4 h-4 mr-1 text-[var(--accent)]" />
-                Import / Export
-              </Button>
+              {!searchQuery && activeFilter === 'all' && (
+                <Button
+                  variant="secondary"
+                  onClick={() => setIsImportOpen(true)}
+                  className="rounded-full"
+                >
+                  <ArrowDownUp className="w-4 h-4 mr-1 text-[var(--accent)]" />
+                  Import Collection
+                </Button>
+              )}
               <Link to="/collection/add">
                 <Button variant="primary" className="rounded-full">
                   <Plus className="w-4 h-4 mr-1" />

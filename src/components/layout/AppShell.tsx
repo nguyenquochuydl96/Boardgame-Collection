@@ -709,7 +709,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           isSidebarCollapsed ? 'lg:pl-20' : 'lg:pl-60',
           isNewSession
             ? 'pb-[calc(1.5rem+env(safe-area-inset-bottom))] lg:pb-8'
-            : 'pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-12'
+            : 'pb-[calc(7rem+env(safe-area-inset-bottom))] lg:pb-12'
         )}
       >
         {/* Desktop Top Header Bar (Breadcrumb / Status / Theme Switcher) */}

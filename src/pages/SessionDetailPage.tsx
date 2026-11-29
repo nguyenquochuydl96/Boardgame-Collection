@@ -103,7 +103,7 @@ import { PlayerScore, Player, GameScoringMode } from '../types';
 import { ScoringSheetMatrix } from '../components/session/ScoringSheetMatrix';
 import { LocationSelector } from '../components/session/LocationSelector';
 import { getScoringTemplateForGame, ScoringCategory } from '../lib/scoringPresets';
-import { normalizeSessionResult, resolveSessionLowestScoreWins, resolveSessionTeamScore } from '../lib/sessionResults';
+import { isPendingPointsResult, normalizeSessionResult, resolveSessionLowestScoreWins, resolveSessionTeamScore } from '../lib/sessionResults';
 import { cn } from '../components/ui/cn';
 
 interface EditablePlayerRow {
@@ -310,6 +310,7 @@ export const SessionDetailPage: React.FC = () => {
 
   const sessionLowScoreWins = resolveSessionLowestScoreWins(session, game);
   const resolvedTeamScore = isCoopSession ? resolveSessionTeamScore(session) : undefined;
+  const isResultPending = isPendingPointsResult(session);
 
   const canonicalWinnerIds = Array.isArray(session.winnerIds)
     ? new Set(session.winnerIds)
@@ -603,9 +604,14 @@ export const SessionDetailPage: React.FC = () => {
               >
                 {displayGameName}
               </Link>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--good-soft)] text-[var(--good)] text-xs font-bold">
+              <span className={cn(
+                'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold',
+                isResultPending
+                  ? 'bg-[var(--warn-soft)] text-[var(--warn)] border border-[var(--warn)]/30'
+                  : 'bg-[var(--good-soft)] text-[var(--good)]'
+              )}>
                 <Check className="w-3.5 h-3.5 stroke-[3]" />
-                Completed
+                {isResultPending ? 'Result Pending' : 'Completed'}
               </span>
             </div>
 
