@@ -78,6 +78,7 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
     let cancelled = false;
     const generate = async () => {
       setIsRendering(true);
+      setCardBlob(null);
       setError(null);
       try {
         const useTablePhoto = photoSource === 'table' && hasPhotos;
@@ -132,7 +133,7 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
   const cleanDate = extractCalendarDate(session.datePlayed) || 'play';
-  const fileName = `the-sunday-table-${fileNameSlug || 'session'}-${cleanDate}.png`;
+  const fileName = `the-table-chronicle-${fileNameSlug || 'session'}-${cleanDate}.png`;
 
   const canNativeShare = Boolean(
     cardBlob &&
@@ -153,7 +154,7 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
     try {
       await navigator.share({
         files: [new File([cardBlob], fileName, { type: 'image/png' })],
-        title: `${game?.name || session.gameName} — The Sunday Table`,
+        title: `${game?.name || session.gameName} — The Table Chronicle`,
       });
     } catch (caught) {
       if ((caught as DOMException).name !== 'AbortError') console.error('Native image share failed:', caught);
@@ -184,7 +185,7 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Share session" maxWidthClass="max-w-xl">
+    <Modal isOpen={isOpen} onClose={onClose} title="Share The Table Chronicle" maxWidthClass="max-w-xl">
       <div className="min-w-0 space-y-3.5 pt-1">
         <div className="space-y-3 border-b border-[var(--border-subtle)] pb-3.5">
           <div className="space-y-1.5">
@@ -203,21 +204,22 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
               <button
                 type="button"
                 onClick={() => setShuffleSeed((seed) => seed + 1)}
-                aria-label="Shuffle front-page headline"
-                title="Shuffle front-page headline"
-                className="inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[var(--accent)]/30 bg-[var(--accent-soft)] text-[var(--accent)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--accent-ink)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
+                aria-label="Shuffle edition"
+                title="Shuffle edition"
+                className="inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold border border-[var(--accent)]/30 bg-[var(--accent-soft)] text-[var(--accent)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--accent-ink)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
               >
-                <Shuffle className="h-4 w-4" />
+                <Shuffle className="h-4 w-4" /> Shuffle
               </button>
             </div>
           </div>
 
           {hasPhotos && (
             <fieldset className="min-w-0 space-y-1.5">
-              <legend className="text-xs font-semibold text-[var(--muted)]">Photo source</legend>
+              <legend className="text-xs font-semibold text-[var(--muted)]">Front-page image</legend>
               <div className="grid grid-cols-2 rounded-xl border border-[var(--line)] bg-[var(--card-2)] p-1">
                 <button
                   type="button"
+                  aria-pressed={photoSource === 'box'}
                   onClick={() => setPhotoSource('box')}
                   className={`inline-flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--accent)] ${
                     photoSource === 'box'
@@ -225,10 +227,11 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
                       : 'text-[var(--muted)] hover:text-[var(--ink)]'
                   }`}
                 >
-                  <ImageIcon className="h-3.5 w-3.5" /> Game Box
+                  <ImageIcon className="h-3.5 w-3.5" /> Game cover
                 </button>
                 <button
                   type="button"
+                  aria-pressed={photoSource === 'table'}
                   onClick={() => setPhotoSource('table')}
                   className={`inline-flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--accent)] ${
                     photoSource === 'table'
@@ -236,7 +239,7 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
                       : 'text-[var(--muted)] hover:text-[var(--ink)]'
                   }`}
                 >
-                  <Camera className="h-3.5 w-3.5" /> Table Photo
+                  <Camera className="h-3.5 w-3.5" /> Table photo
                 </button>
               </div>
             </fieldset>
@@ -247,7 +250,7 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
           {isRendering && !previewUrl ? (
             <div className="flex flex-col items-center gap-3 py-12 text-[var(--muted)]">
               <Loader2 className="h-8 w-8 animate-spin text-[var(--accent)]" />
-              <p className="text-sm font-medium">Setting the front page...</p>
+              <p className="text-sm font-medium">Preparing the front-page preview…</p>
             </div>
           ) : error ? (
             <div className="px-4 py-12 text-center text-sm text-[var(--bad)]">
@@ -265,7 +268,7 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
             <div className="relative flex max-h-[44vh] sm:max-h-[48vh] w-auto items-center justify-center">
               <img
                 src={previewUrl}
-                alt="The Sunday Table session share card"
+                alt={`The Table Chronicle front-page preview for ${game?.name || session.gameName}`}
                 className={`max-h-[44vh] sm:max-h-[48vh] max-w-full rounded-xl object-contain shadow-2xl transition-opacity duration-200 ${
                   isRendering ? 'opacity-40 blur-[1px]' : 'opacity-100'
                 }`}
@@ -273,7 +276,7 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
               {isRendering && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-xl bg-black/40 text-white">
                   <Loader2 className="h-7 w-7 animate-spin text-[var(--accent)]" />
-                  <span className="text-xs font-semibold uppercase tracking-wide">Updating front page...</span>
+                  <span className="text-xs font-semibold uppercase tracking-wide">Updating preview…</span>
                 </div>
               )}
             </div>

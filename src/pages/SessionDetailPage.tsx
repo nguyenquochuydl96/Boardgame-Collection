@@ -103,6 +103,7 @@ import { PlayerScore, Player, GameScoringMode } from '../types';
 import { ScoringSheetMatrix } from '../components/session/ScoringSheetMatrix';
 import { LocationSelector } from '../components/session/LocationSelector';
 import { getScoringTemplateForGame, ScoringCategory } from '../lib/scoringPresets';
+import { isSessionShareable } from '../lib/sessionShareEligibility';
 import { isPendingPointsResult, normalizeSessionResult, resolveSessionLowestScoreWins, resolveSessionTeamScore } from '../lib/sessionResults';
 import { cn } from '../components/ui/cn';
 
@@ -311,6 +312,7 @@ export const SessionDetailPage: React.FC = () => {
   const sessionLowScoreWins = resolveSessionLowestScoreWins(session, game);
   const resolvedTeamScore = isCoopSession ? resolveSessionTeamScore(session) : undefined;
   const isResultPending = isPendingPointsResult(session);
+  const canShare = isSessionShareable(session, game);
 
   const canonicalWinnerIds = Array.isArray(session.winnerIds)
     ? new Set(session.winnerIds)
@@ -565,16 +567,18 @@ export const SessionDetailPage: React.FC = () => {
               <RotateCcw className="w-3.5 h-3.5 sm:w-4 sm:h-4 mr-1 sm:mr-1.5" />
               Play Again
             </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setIsShareModalOpen(true)}
-              className="text-xs sm:text-sm min-h-[40px] px-3 border border-[var(--border-subtle)] font-medium"
-              title="Generate shareable session card image"
-            >
-              <Share2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 mr-1 sm:mr-1.5 text-[var(--accent)]" />
-              Share Card
-            </Button>
+            {canShare && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setIsShareModalOpen(true)}
+                className="text-xs sm:text-sm min-h-[40px] px-3 border border-[var(--border-subtle)] font-medium"
+                title="Generate shareable session card image"
+              >
+                <Share2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 mr-1 sm:mr-1.5 text-[var(--accent)]" />
+                Share Card
+              </Button>
+            )}
             <Button variant="secondary" size="sm" onClick={handleOpenEdit} className="text-xs sm:text-sm min-h-[40px] px-2.5 sm:px-3">
               <Edit3 className="w-3.5 h-3.5 sm:w-4 sm:h-4 mr-1 sm:mr-1.5 text-[var(--accent-neon)]" />
               Edit
@@ -1343,7 +1347,7 @@ export const SessionDetailPage: React.FC = () => {
           variant="danger"
         />
 
-        {session && (
+        {canShare && isShareModalOpen && (
           <SessionShareModal
             isOpen={isShareModalOpen}
             onClose={() => setIsShareModalOpen(false)}

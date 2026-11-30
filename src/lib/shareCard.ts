@@ -5,13 +5,12 @@ import {
   formatDate,
   formatDuration,
   formatNumber,
-  getSessionWinners,
-  isCoopSession,
-  isWinOnlySession,
   normalizeLocationKey,
   resolveAvatarImage,
 } from './utils';
 import { resolveSessionLowestScoreWins, resolveSessionTeamScore } from './sessionResults';
+import { resolveShareResult } from './sessionShareEligibility';
+import { editions, type Desk } from './shareCardEditions';
 
 export type ShareCardMode = 'points' | 'win_only' | 'coop';
 export type ShareCardResultStatus = 'resolved' | 'pending';
@@ -82,6 +81,10 @@ export interface SessionShareCardData {
   kicker: string;
   headline: string;
   subhead: string;
+  dispatch: string;
+  musicTitle: string;
+  musicArtist: string;
+  footer: string;
   stamp: string;
   customHeadline?: string;
   /** @deprecated Alias retained for legacy callers. */
@@ -165,14 +168,9 @@ function resolvePlayerAvatar(
   const avatarEmoji =
     !avatarImageUrl && rawAvatar ? rawAvatar : !avatarImageUrl ? defaultBg.emoji : undefined;
 
-  const monogram =
-    name
-      .split(' ')
-      .map((part) => part[0])
-      .filter(Boolean)
-      .slice(0, 2)
-      .join('')
-      .toUpperCase() || 'P';
+  const words = name.normalize('NFC').trim().split(/\s+/);
+  const initials = words.length > 1 ? [words[0], words[words.length - 1]] : words;
+  const monogram = initials.map((word) => Array.from(word)[0]).join('').toUpperCase() || 'P';
 
   return {
     avatarUrl: avatarImageUrl || undefined,
@@ -191,218 +189,24 @@ function stableHash(value: string): number {
   return hash >>> 0;
 }
 
-function pickVibe(seed: number, salt: number, variants: readonly string[]): string {
-  if (variants.length === 0) return '';
-  const value = (Math.abs(seed) + salt * 1103515245) >>> 0;
-  return variants[value % variants.length];
-}
-
-function cleanCustomCaption(value: string | undefined): string | undefined {
+function cleanCustomHeadline(value: string | undefined): string | undefined {
   if (!value) return undefined;
   const compact = value.normalize('NFC').trim().replace(/\s+/g, ' ');
   return Array.from(compact).slice(0, 120).join('') || undefined;
 }
 
-function formatWinnerList(names: string[]): string {
-  const clean = names.map((n) => n.trim()).filter(Boolean);
-  if (clean.length === 0) return 'The Champion';
-  if (clean.length === 1) return clean[0];
-  if (clean.length === 2) return `${clean[0]} & ${clean[1]}`;
-  if (clean.length === 3) return `${clean[0]}, ${clean[1]} & ${clean[2]}`;
-  return `${clean[0]} + ${formatNumber(clean.length - 1)} Others`;
+function selectEdition(desk: Desk, sessionKey: number, shuffle: number, customHeadline?: string) {
+  const bank = editions[desk];
+  // Walk the desk in order from a session-specific offset. Consecutive shuffles
+  // visit every complete edition before repeating; no independently mixed copy.
+  const index = (sessionKey % bank.length + shuffle % bank.length + bank.length) % bank.length;
+  const edition = bank[index];
+  return { ...edition, headline: customHeadline ?? edition.headline };
 }
 
-type EditorialPresentation = Pick<
-  SessionShareCardData,
-  'resultStatus' | 'kicker' | 'headline' | 'subhead' | 'stamp'
->;
-
-function pendingPresentation(gameTitle: string, locationName?: string): EditorialPresentation {
-  const venueSuffix = locationName ? ` at ${locationName}` : '';
-  return {
-    resultStatus: 'pending',
-    kicker: 'BREAKING · RESULT PENDING',
-    headline: 'Final Tally Delayed Amid Recount Chaos',
-    subhead: `${gameTitle} standings remain under review${venueSuffix} until every score is verified.`,
-    stamp: 'PENDING',
-  };
-}
-
-function resolvedPresentation(
-  mode: ShareCardMode,
-  seed: number,
-  details: {
-    winnerNames?: string[];
-    runnerUpName?: string;
-    runnerUpScore?: number;
-    topScoreFormatted?: string;
-    gameTitle: string;
-    margin?: number;
-    isBlowout?: boolean;
-    isNewRecord?: boolean;
-    lowestScoreWins?: boolean;
-    sharedWinner?: boolean;
-    coopOutcome?: 'won' | 'lost';
-    teamScoreFormatted?: string;
-    playerCountFormatted: string;
-    durationFormatted?: string;
-    locationName?: string;
-  }
-): EditorialPresentation {
-  const winners = details.winnerNames || [];
-  const winnerDisplay = formatWinnerList(winners);
-  const isPlural = winners.length > 1;
-  const game = details.gameTitle || 'Game Night';
-  const margin = Math.max(0, details.margin ?? 0);
-  const venueClause = details.locationName ? ` at ${details.locationName}` : '';
-  const durationClause = details.durationFormatted ? ` (${details.durationFormatted})` : '';
-  const runnerUpClause = details.runnerUpName
-    ? ` ahead of ${details.runnerUpName}`
-    : '';
-
-  if (mode === 'coop') {
-    const scorePart = details.teamScoreFormatted !== undefined
-      ? ` with ${details.teamScoreFormatted} team pts`
-      : '';
-    if (details.coopOutcome === 'won') {
-      return {
-        resultStatus: 'resolved',
-        kicker: 'CO-OP DISPATCH',
-        headline: pickVibe(seed, 1, [
-          `Miracle at Table One: The Squad Survives ${game}`,
-          `Friendships Survive Another Night of ${game}`,
-          `Late-Night Heroics Deliver a ${game} Victory`,
-        ]),
-        subhead: `${details.playerCountFormatted} pulled together${scorePart}${venueClause}${durationClause}.`,
-        stamp: 'TEAM WIN',
-      };
-    }
-    return {
-      resultStatus: 'resolved',
-      kicker: 'CO-OP DISPATCH',
-      headline: pickVibe(seed, 1, [
-        `Total Collapse in ${game}: Everyone Blames Everyone`,
-        `Co-op Disaster in ${game} Ends in Finger-Pointing`,
-        `${game} Wins Again as Team Strategy Goes Missing`,
-      ]),
-      subhead: `${details.playerCountFormatted} came up short${scorePart}${venueClause} — post-match inquiry underway.`,
-      stamp: 'TEAM LOSS',
-    };
-  }
-
-  if (mode === 'win_only') {
-    const walkVerb = isPlural ? 'Walk' : 'Walks';
-    const takeVerb = isPlural ? 'Take' : 'Takes';
-    const ruleVerb = isPlural ? 'Rule' : 'Rules';
-    return {
-      resultStatus: 'resolved',
-      kicker: isPlural ? 'SHARED VICTORY' : 'GAME NIGHT FINAL',
-      headline: pickVibe(seed, 1, [
-        `${winnerDisplay} ${walkVerb} Off With ${game} Bragging Rights`,
-        `No Points Needed: ${winnerDisplay} ${takeVerb} the ${game} Crown`,
-        `${winnerDisplay} ${ruleVerb} the Table in ${game}`,
-      ]),
-      subhead: `Official table victory across ${details.playerCountFormatted}${durationClause}${venueClause}.`,
-      stamp: isPlural ? 'SHARED WIN' : 'CROWN CLAIMED',
-    };
-  }
-
-  if (details.sharedWinner) {
-    const scoreStr = details.topScoreFormatted ? ` at ${details.topScoreFormatted} pts` : '';
-    return {
-      resultStatus: 'resolved',
-      kicker: 'DEADLOCK AT THE TOP',
-      headline: pickVibe(seed, 1, [
-        `Deadlock in ${game}: ${winnerDisplay} Split the Crown`,
-        `Nobody Blinked as ${winnerDisplay} Tie the ${game} Summit`,
-        `Split Crown Shakes Up ${game} Night`,
-      ]),
-      subhead: `Dead-even${scoreStr} in a ${details.playerCountFormatted} clash${venueClause}.`,
-      stamp: 'SPLIT CROWN',
-    };
-  }
-
-  if (details.isNewRecord) {
-    const scoreStr = details.topScoreFormatted ? `${details.topScoreFormatted} pts` : 'a record tally';
-    return {
-      resultStatus: 'resolved',
-      kicker: 'NEW TABLE RECORD',
-      headline: pickVibe(seed, 1, [
-        `Record Shattered! ${winnerDisplay} Sets the ${game} Mark`,
-        `History at the Table: ${winnerDisplay} Rewrites ${game}`,
-        `All-Time Best as ${winnerDisplay} Towers Over ${game}`,
-      ]),
-      subhead: `${winnerDisplay} set a new benchmark with ${scoreStr}${runnerUpClause}${venueClause}.`,
-      stamp: 'NEW RECORD',
-    };
-  }
-
-  if (margin <= 2 && details.runnerUpName) {
-    const marginLabel = formatCount(margin, 'Point');
-    const scoreStr = details.topScoreFormatted ? `${details.topScoreFormatted} pts` : 'the lead';
-    return {
-      resultStatus: 'resolved',
-      kicker: details.lowestScoreWins ? 'LOW-SCORE THRILLER' : 'PHOTO FINISH',
-      headline: pickVibe(seed, 1, [
-        `${winnerDisplay} Steals ${game} by ${marginLabel}`,
-        `Heartbreak for ${details.runnerUpName} as ${winnerDisplay} Edges ${game}`,
-        `${marginLabel} Short — Sleep Disrupted After ${game} Thriller`,
-      ]),
-      subhead: `Razor-thin finish at ${scoreStr} over ${details.runnerUpName}${venueClause}${durationClause}.`,
-      stamp: margin === 1 ? '1-PT THRILLER' : margin === 0 ? 'TIEBREAKER' : '2-PT THRILLER',
-    };
-  }
-
-  if (details.lowestScoreWins) {
-    const scoreStr = details.topScoreFormatted ? `${details.topScoreFormatted} pts` : 'the lowest tally';
-    return {
-      resultStatus: 'resolved',
-      kicker: 'LOW-SCORE CLASSIC',
-      headline: pickVibe(seed, 1, [
-        `Less Is More: ${winnerDisplay} Stays Clean in ${game}`,
-        `${winnerDisplay} Dodges Trouble to Take ${game} at ${details.topScoreFormatted || 'Low'}`,
-        `Surgical Minimalism: ${winnerDisplay} Cruises in ${game}`,
-      ]),
-      subhead: `${winnerDisplay} stayed lowest at ${scoreStr}, ${formatNumber(margin)} clear${runnerUpClause}${venueClause}.`,
-      stamp: 'LOW-SCORE WIN',
-    };
-  }
-
-  if (details.isBlowout || margin >= 25) {
-    const scoreStr = details.topScoreFormatted ? `${details.topScoreFormatted} pts` : 'the top spot';
-    return {
-      resultStatus: 'resolved',
-      kicker: 'BLOWOUT SPECIAL',
-      headline: pickVibe(seed, 1, [
-        `${winnerDisplay} Leaves the ${game} Table in Shambles`,
-        `No Survivors as ${winnerDisplay} Runs Away With ${game}`,
-        `Sources Say the ${game} Table Never Recovered`,
-        `Landslide in ${game} Leaves Rivals Speechless`,
-      ]),
-      subhead: `Commanding +${formatNumber(margin)} point rout (${scoreStr})${runnerUpClause}${venueClause}.`,
-      stamp: 'BLOWOUT',
-    };
-  }
-
-  const scoreStr = details.topScoreFormatted ? `${details.topScoreFormatted} pts` : 'the win';
-  return {
-    resultStatus: 'resolved',
-    kicker: 'GAME NIGHT FINAL',
-    headline: pickVibe(seed, 1, [
-      `${winnerDisplay} Claims ${game} After Late-Night Clash`,
-      `${winnerDisplay} Outsmarts the Table in ${game}`,
-      `Late-Night Drama Ends With ${winnerDisplay} on Top`,
-    ]),
-    subhead: `${winnerDisplay} closed out ${game} on ${scoreStr}${runnerUpClause}${venueClause}${durationClause}.`,
-    stamp: margin > 0 ? `+${formatNumber(margin)} MARGIN` : 'OFFICIAL WIN',
-  };
-}
-
-function applyCustomHeadline(
-  presentation: EditorialPresentation,
-  customHeadline?: string
-): EditorialPresentation {
-  return customHeadline ? { ...presentation, headline: customHeadline } : presentation;
+/** The eighth row becomes an overflow notice only when the roster exceeds eight. */
+function visibleRoster<T>(rows: T[]) {
+  return rows.length <= 8 ? { rows, overflow: undefined } : { rows: rows.slice(0, 7), overflow: rows.length - 7 };
 }
 
 /**
@@ -422,18 +226,10 @@ export function buildSessionShareCardData(
     customHeadline,
     customCaption,
   } = context;
-  const resolvedShuffleSeed = Number.isFinite(shuffleSeed)
-    ? Math.trunc(shuffleSeed as number)
-    : stableHash(`${session.id}|${session.createdAt}|${session.gameId}`);
-  const resolvedCustomHeadline = cleanCustomCaption(customHeadline ?? customCaption);
-
-  // 1. Resolve scoring mode via Single Source of Truth
-  let mode: ShareCardMode = 'points';
-  if (isCoopSession(session, game)) {
-    mode = 'coop';
-  } else if (isWinOnlySession(session, game)) {
-    mode = 'win_only';
-  }
+  const resolvedShuffleSeed = Number.isFinite(shuffleSeed) ? Math.trunc(shuffleSeed!) : 0;
+  const sessionKey = stableHash(`${session.id}|${session.createdAt}|${session.gameId}`);
+  const resolvedCustomHeadline = cleanCustomHeadline(customHeadline ?? customCaption);
+  const { mode, resolved, winnerIds, coopOutcome } = resolveShareResult(session, game);
 
   // 2. Resolve common metadata
   const gameTitle = (game?.name || session.gameName || 'Unknown Game').trim();
@@ -479,7 +275,7 @@ export function buildSessionShareCardData(
     const storePlayer = playerStoreMap.get(p.playerId);
     const resolvedName = (storePlayer?.name || p.playerName || 'Player').trim();
     const avatar = resolvePlayerAvatar(storePlayer, resolvedName);
-    return { resolvedName, avatar };
+    return { playerId: p.playerId, playerName: resolvedName, ...avatar };
   };
 
   // Play #N calculation
@@ -512,474 +308,118 @@ export function buildSessionShareCardData(
   const ticketBarcode = `HEO-${playNumber}-${dateCompact}`;
   const colophonText = `${playIndexFormatted.toUpperCase()} · ${dateFormatted.toUpperCase()}`;
 
-  // Helper to compute consecutive winnerGameStreak specifically on this game
-  const computeWinnerGameStreak = (singleWinnerPlayerId?: string): number | undefined => {
-    if (!singleWinnerPlayerId) return undefined;
-    const currIdx = orderedSessions.findIndex((s) => s.id === session.id);
-    if (currIdx < 0) return undefined;
-
-    let streak = 0;
-    for (let i = currIdx; i >= 0; i--) {
-      const histSession = orderedSessions[i];
-      const winners = getSessionWinners(histSession, game);
-      if (winners.some((w) => w.playerId === singleWinnerPlayerId)) {
-        streak++;
-      } else {
-        break;
-      }
-    }
-    return streak >= 2 ? streak : undefined;
+  const resultStatus: ShareCardResultStatus = resolved ? 'resolved' : 'pending';
+  const base = {
+    mode, gameTitle, coverUrl, tablePhotoUrl, dateFormatted, filenameDate, colophonText,
+    locationName, venueDateFormatted, durationFormatted, playerCountFormatted, playIndexFormatted,
+    playNumber, ticketSerial, ticketBarcode,
+    resultStatus,
+    isNewRecord: false, lowestScoreWins: false,
+    shuffleSeed: resolvedShuffleSeed, customHeadline: resolvedCustomHeadline, customCaption: resolvedCustomHeadline,
   };
+  const presentation = (desk: Desk, calloutBadge: string) => resolved ? {
+    ...selectEdition(desk, sessionKey, resolvedShuffleSeed, resolvedCustomHeadline),
+    kicker: 'THE TABLE CHRONICLE', stamp: calloutBadge, calloutBadge,
+  } : {
+    kicker: 'SESSION REPORT', stamp: 'PENDING', calloutBadge: 'RESULT PENDING',
+    headline: resolvedCustomHeadline ?? 'Result pending', subhead: 'No final result is available.',
+    dispatch: '', musicTitle: '', musicArtist: '', footer: '',
+  };
+  const tableDesk = rawPlayers.length >= 5 ? 'crowded' : 'standard';
 
-  // Session snapshots score direction so historical cards do not change with game edits.
-  const lowestScoreWins = resolveSessionLowestScoreWins(session, game);
-
-  // 3. Mode-specific data preparation
-  if (mode === 'points') {
-    // Sort players respecting lowestScoreWins
-    const sorted = [...rawPlayers].sort((a, b) => {
-      const scoreA =
-        typeof a.score === 'number' ? a.score : lowestScoreWins ? Infinity : -Infinity;
-      const scoreB =
-        typeof b.score === 'number' ? b.score : lowestScoreWins ? Infinity : -Infinity;
-      if (scoreA !== scoreB) {
-        return lowestScoreWins ? scoreA - scoreB : scoreB - scoreA;
-      }
-      if (typeof a.rank === 'number' && typeof b.rank === 'number' && a.rank !== b.rank) {
-        return a.rank - b.rank;
-      }
-      return (a.playerName || '').localeCompare(b.playerName || '');
-    });
-
-    const canonicalWinnerIds = new Set(getSessionWinners(session, game).map((player) => player.playerId));
-    const hasCompleteScores = rawPlayers.length > 0 && rawPlayers.every(
-      (player) => typeof player.score === 'number' && Number.isFinite(player.score)
-    );
-
-    // Compute standard ranks with tie breaking
-    const rankedPlayersWithoutPct: Array<{
-      rank: number;
-      playerId: string;
-      playerName: string;
-      score: number;
-      scoreFormatted: string;
-      isWinner: boolean;
-      avatar: ShareCardPlayerAvatar;
-    }> = [];
-
-    let currentRank = 1;
-    for (let i = 0; i < sorted.length; i++) {
-      const p = sorted[i];
-      const prev = sorted[i - 1];
-      if (i > 0 && prev && typeof p.score === 'number' && typeof prev.score === 'number') {
-        if (p.score !== prev.score) {
-          currentRank = i + 1;
-        }
-      } else if (i > 0) {
-        currentRank = i + 1;
-      }
-
-      const isWinner = canonicalWinnerIds.size > 0
-        ? canonicalWinnerIds.has(p.playerId)
-        : hasCompleteScores && currentRank === 1;
-
-      const { resolvedName, avatar } = getPlayerDetails(p);
-
-      rankedPlayersWithoutPct.push({
-        rank: typeof p.rank === 'number' ? p.rank : currentRank,
-        playerId: p.playerId,
-        playerName: resolvedName,
-        score: typeof p.score === 'number' ? p.score : 0,
-        scoreFormatted: typeof p.score === 'number' ? formatNumber(p.score) : '—',
-        isWinner,
-        avatar,
-      });
-    }
-
-    // NEW RECORD calculation
-    let isNewRecord = false;
-    const pointsSessions = gameSessions.filter(
-      (s) => !isCoopSession(s, game) && !isWinOnlySession(s, game)
-    );
-    const validPointsSessions = pointsSessions.filter(
-      (s) =>
-        Array.isArray(s.players) &&
-        s.players.some((p) => typeof p.score === 'number' && Number.isFinite(p.score))
-    );
-
-    if (validPointsSessions.length >= 2) {
-      const otherSessions = validPointsSessions.filter((s) => s.id !== session.id);
-      if (otherSessions.length >= 1) {
-        const thisScores = rawPlayers
-          .map((p) => p.score)
-          .filter((sc): sc is number => typeof sc === 'number' && Number.isFinite(sc));
-
-        if (thisScores.length > 0) {
-          const thisBest = lowestScoreWins ? Math.min(...thisScores) : Math.max(...thisScores);
-
-          const otherScores: number[] = [];
-          for (const os of otherSessions) {
-            for (const p of os.players || []) {
-              if (typeof p.score === 'number' && Number.isFinite(p.score)) {
-                otherScores.push(p.score);
-              }
-            }
-          }
-
-          if (otherScores.length > 0) {
-            const otherBest = lowestScoreWins ? Math.min(...otherScores) : Math.max(...otherScores);
-            if (lowestScoreWins ? thisBest < otherBest : thisBest > otherBest) {
-              isNewRecord = true;
-            }
-          }
-        }
-      }
-    }
-
-    // Determine Callout Badge & Winner Micro-Tag
-    const rank1Players = rankedPlayersWithoutPct.filter((p) => p.isWinner);
-    let rank1MicroTag: string | undefined;
-    let calloutBadge = rank1Players.length === 0 ? 'RESULT PENDING' : 'SOLO VICTORY';
-    let isBlowout = false;
-
-    if (hasCompleteScores && isNewRecord) {
-      calloutBadge = '★ NEW RECORD';
-    } else if (hasCompleteScores && rank1Players.length > 1) {
-      calloutBadge = 'SHARED VICTORY';
-    } else if (
-      hasCompleteScores &&
-      rankedPlayersWithoutPct.length > 1 &&
-      typeof rankedPlayersWithoutPct[0].score === 'number' &&
-      typeof rankedPlayersWithoutPct[1].score === 'number'
-    ) {
-      const margin = Math.abs(
-        rankedPlayersWithoutPct[0].score - rankedPlayersWithoutPct[1].score
-      );
-      const runnerUpScore = rankedPlayersWithoutPct[1].score;
-
-      if (margin <= 2) {
-        calloutBadge = `PHOTO FINISH · +${formatNumber(margin)}`;
-      } else if (
-        margin >= 15 ||
-        (runnerUpScore > 0 && margin / runnerUpScore >= 0.25)
-      ) {
-        isBlowout = true;
-        calloutBadge = `BLOWOUT · +${formatNumber(margin)}`;
-      } else {
-        calloutBadge = `+${formatNumber(margin)} PTS MARGIN`;
-      }
-    }
-
-    // Micro-tag for player leaderboard item
-    if (rank1Players.length > 1) {
-      rank1MicroTag = 'Shared Victory';
-    } else if (
-      hasCompleteScores &&
-      rankedPlayersWithoutPct.length > 1 &&
-      typeof rankedPlayersWithoutPct[0].score === 'number' &&
-      typeof rankedPlayersWithoutPct[1].score === 'number'
-    ) {
-      const margin = Math.abs(
-        rankedPlayersWithoutPct[0].score - rankedPlayersWithoutPct[1].score
-      );
-      if (margin <= 2) {
-        rank1MicroTag = `Photo Finish · +${formatNumber(margin)}${margin === 1 ? ' pt' : ' pts'}`;
-      } else {
-        rank1MicroTag = `+${formatNumber(margin)} pts margin`;
-      }
-    }
-
-    // Winner Game Streak (only when single winner)
-    const singleWinnerPlayerId = rank1Players.length === 1 ? rank1Players[0].playerId : undefined;
-    const winnerGameStreak = computeWinnerGameStreak(singleWinnerPlayerId);
-
-    const resultStatus: ShareCardResultStatus = hasCompleteScores && rankedPlayersWithoutPct.length > 0
-      ? 'resolved'
-      : 'pending';
-    const runnerUp = resultStatus === 'resolved' && rank1Players.length === 1 && rankedPlayersWithoutPct.length > 1
-      ? rankedPlayersWithoutPct[1]
-      : undefined;
-    const resolvedMargin = runnerUp
-      ? Math.abs(rankedPlayersWithoutPct[0].score - runnerUp.score)
-      : undefined;
-    const presentation = applyCustomHeadline(
-      resultStatus === 'pending'
-        ? pendingPresentation(gameTitle, locationName)
-        : resolvedPresentation('points', resolvedShuffleSeed, {
-            winnerNames: rank1Players.map((player) => player.playerName),
-            runnerUpName: runnerUp?.playerName,
-            runnerUpScore: runnerUp?.score,
-            topScoreFormatted: rankedPlayersWithoutPct[0]?.scoreFormatted,
-            gameTitle,
-            margin: resolvedMargin,
-            isBlowout,
-            isNewRecord,
-            lowestScoreWins,
-            sharedWinner: rank1Players.length > 1,
-            playerCountFormatted,
-            durationFormatted,
-            locationName,
-          }),
-      resultStatus === 'resolved' ? resolvedCustomHeadline : undefined
-    );
-    if (resultStatus === 'pending') {
-      calloutBadge = 'RESULT PENDING';
-      rank1MicroTag = undefined;
-    }
-
-    // Determine Proportional Score Bar Percentage & Gap for each player
-    const topScore = rankedPlayersWithoutPct[0]?.score ?? 100;
-    const rankedPlayers: ShareCardPointsPlayer[] = rankedPlayersWithoutPct.map((p) => {
-      let scorePercentage = 100;
-      if (lowestScoreWins) {
-        if (topScore <= 0 && p.score <= 0) {
-          scorePercentage = 100;
-        } else {
-          scorePercentage = Math.max(
-            15,
-            Math.min(100, Math.round((Math.max(1, topScore) / Math.max(1, p.score)) * 100))
-          );
-        }
-      } else {
-        if (topScore <= 0) {
-          scorePercentage = 100;
-        } else {
-          scorePercentage = Math.max(
-            15,
-            Math.min(100, Math.round((Math.max(0, p.score) / topScore) * 100))
-          );
-        }
-      }
-
-      let gapFromLeaderText: string | undefined;
-      if (p.rank > 1 && typeof topScore === 'number' && typeof p.score === 'number') {
-        const diff = Math.abs(p.score - topScore);
-        gapFromLeaderText = lowestScoreWins ? `+${formatNumber(diff)}` : `-${formatNumber(diff)}`;
-      }
-
-      return {
-        playerId: p.playerId,
-        rank: p.rank,
-        playerName: p.playerName,
-        score: p.score,
-        scoreFormatted: p.scoreFormatted,
-        isWinner: resultStatus === 'resolved' && p.isWinner,
-        scorePercentage,
-        microTag: resultStatus === 'resolved' && p.rank === 1 ? rank1MicroTag : undefined,
-        gapFromLeaderText,
-        avatarUrl: p.avatar.avatarUrl,
-        avatarEmoji: p.avatar.avatarEmoji,
-        color: p.avatar.color,
-        monogram: p.avatar.monogram,
-      };
-    });
-
-    // Overflow protection: max 8 rows
-    let leaderboard = rankedPlayers;
-    let overflowPlayerCount: number | undefined;
-    if (rankedPlayers.length > 8) {
-      leaderboard = rankedPlayers.slice(0, 7);
-      overflowPlayerCount = rankedPlayers.length - 7;
-    }
-
+  if (mode === 'coop') {
+    const teamScore = resolveSessionTeamScore(session);
+    const team = visibleRoster(rawPlayers.map(getPlayerDetails));
     return {
-      mode: 'points',
-      gameTitle,
-      coverUrl,
-      tablePhotoUrl,
-      dateFormatted,
-      filenameDate,
-      colophonText,
-      locationName,
-      venueDateFormatted,
-      durationFormatted,
-      playerCountFormatted,
-      playIndexFormatted,
-      playNumber,
-      isNewRecord: resultStatus === 'resolved' && isNewRecord,
-      lowestScoreWins,
-      calloutBadge,
-      winnerGameStreak: resultStatus === 'resolved' ? winnerGameStreak : undefined,
-      ticketSerial,
-      ticketBarcode,
-      ...presentation,
-      shuffleSeed: resolvedShuffleSeed,
-      customHeadline: resolvedCustomHeadline,
-      customCaption: resolvedCustomHeadline,
-      leaderboard,
-      overflowPlayerCount,
+      ...base, ...presentation(coopOutcome === 'won' ? 'coopWon' : 'coopLost', coopOutcome === 'won' ? 'TEAM VICTORY' : 'TEAM DEFEAT'),
+      coopOutcome, teamScoreFormatted: teamScore === undefined ? undefined : formatNumber(teamScore),
+      teamPlayers: team.rows, overflowTeamCount: team.overflow,
     };
+  }
+
+  let winnerGameStreak: number | undefined;
+  if (winnerIds.size === 1) {
+    const [winnerId] = winnerIds;
+    let streak = 1;
+    for (let i = sessionIndex - 1; i >= 0; i--) {
+      if (!resolveShareResult(orderedSessions[i], game).winnerIds.has(winnerId)) break;
+      streak++;
+    }
+    if (streak > 1) winnerGameStreak = streak;
   }
 
   if (mode === 'win_only') {
-    const winnerRecords = getSessionWinners(session, game);
-    const winnerIdSet = new Set(winnerRecords.map((w) => w.playerId));
-
-    const winners: ShareCardWinnerPlayer[] = [];
-    const otherPlayers: ShareCardOtherPlayer[] = [];
-
-    for (const p of rawPlayers) {
-      const { resolvedName, avatar } = getPlayerDetails(p);
-      const isWinner = winnerIdSet.has(p.playerId) || Boolean(p.isWinner);
-      const playerItem = {
-        playerId: p.playerId,
-        playerName: resolvedName,
-        avatarUrl: avatar.avatarUrl,
-        avatarEmoji: avatar.avatarEmoji,
-        color: avatar.color,
-        monogram: avatar.monogram,
-      };
-
-      if (isWinner) {
-        winners.push(playerItem);
-      } else {
-        otherPlayers.push(playerItem);
-      }
-    }
-
-    let finalOther = otherPlayers;
-    let overflowOtherCount: number | undefined;
-    const totalCount = winners.length + otherPlayers.length;
-    if (totalCount > 8) {
-      const availableSlots = Math.max(1, 8 - winners.length);
-      if (otherPlayers.length > availableSlots) {
-        finalOther = otherPlayers.slice(0, availableSlots - 1);
-        overflowOtherCount = otherPlayers.length - (availableSlots - 1);
-      }
-    }
-
-    const resultStatus: ShareCardResultStatus = winners.length > 0 ? 'resolved' : 'pending';
-    const presentation = applyCustomHeadline(
-      resultStatus === 'pending'
-        ? pendingPresentation(gameTitle, locationName)
-        : resolvedPresentation('win_only', resolvedShuffleSeed, {
-            winnerNames: winners.map((player) => player.playerName),
-            gameTitle,
-            playerCountFormatted,
-            durationFormatted,
-            locationName,
-          }),
-      resultStatus === 'resolved' ? resolvedCustomHeadline : undefined
-    );
-    let calloutBadge = 'SOLO VICTORY';
-    if (winners.length > 1) {
-      calloutBadge = `${formatNumber(winners.length)} WINNERS`;
-    } else if (winners.length === 0) {
-      calloutBadge = 'RESULT PENDING';
-    }
-
-    const singleWinnerPlayerId = resultStatus === 'resolved' && winners.length === 1 ? winnerRecords[0]?.playerId : undefined;
-    const winnerGameStreak = computeWinnerGameStreak(singleWinnerPlayerId);
-
+    // A shared win (e.g. a hidden-role team) isn't necessarily a score tie.
+    const winners = rawPlayers.filter((p) => winnerIds.has(p.playerId));
+    const others = rawPlayers.filter((p) => !winnerIds.has(p.playerId));
+    const visible = visibleRoster([...winners, ...others]);
+    const rows = visible.rows.map(getPlayerDetails);
     return {
-      mode: 'win_only',
-      gameTitle,
-      coverUrl,
-      tablePhotoUrl,
-      dateFormatted,
-      filenameDate,
-      colophonText,
-      locationName,
-      venueDateFormatted,
-      durationFormatted,
-      playerCountFormatted,
-      playIndexFormatted,
-      playNumber,
-      isNewRecord: false,
-      lowestScoreWins: false,
-      calloutBadge,
-      winnerGameStreak: resultStatus === 'resolved' ? winnerGameStreak : undefined,
-      ticketSerial,
-      ticketBarcode,
-      ...presentation,
-      shuffleSeed: resolvedShuffleSeed,
-      customHeadline: resolvedCustomHeadline,
-      customCaption: resolvedCustomHeadline,
-      winners,
-      otherPlayers: otherPlayers.slice(0, finalOther.length),
-      overflowOtherCount,
+      ...base, ...presentation(tableDesk, winners.length > 1 ? `${formatNumber(winners.length)} WINNERS` : 'SOLO VICTORY'),
+      winnerGameStreak, winners: rows.slice(0, winners.length), otherPlayers: rows.slice(winners.length),
+      overflowOtherCount: visible.overflow,
     };
   }
 
-  // Co-op mode: a legacy session without an explicit outcome or winning members
-  // remains pending rather than inventing a team defeat.
-  const hasExplicitCoopResult =
-    session.coopOutcome === 'won' ||
-    session.coopOutcome === 'lost' ||
-    rawPlayers.some((player) => player.isWinner);
-  const isWon = session.coopOutcome === 'won' || rawPlayers.some((player) => player.isWinner);
-  const coopOutcome: 'won' | 'lost' = isWon ? 'won' : 'lost';
-  const resultStatus: ShareCardResultStatus = hasExplicitCoopResult ? 'resolved' : 'pending';
-
-  let teamScoreFormatted: string | undefined;
-  const rawTeamScore = resolveSessionTeamScore(session);
-  if (typeof rawTeamScore === 'number' && Number.isFinite(rawTeamScore)) {
-    teamScoreFormatted = formatNumber(rawTeamScore);
-  }
-
-  const presentation = applyCustomHeadline(
-    resultStatus === 'pending'
-      ? pendingPresentation(gameTitle, locationName)
-      : resolvedPresentation('coop', resolvedShuffleSeed, {
-          gameTitle,
-          coopOutcome,
-          teamScoreFormatted,
-          playerCountFormatted,
-          durationFormatted,
-          locationName,
-        }),
-    resultStatus === 'resolved' ? resolvedCustomHeadline : undefined
-  );
-  const calloutBadge = resultStatus === 'pending'
-    ? 'RESULT PENDING'
-    : isWon ? 'TEAM VICTORY' : 'TEAM DEFEAT';
-
-  const teamPlayers = rawPlayers.map((p) => {
-    const { resolvedName, avatar } = getPlayerDetails(p);
-    return {
-      playerId: p.playerId,
-      playerName: resolvedName,
-      avatarUrl: avatar.avatarUrl,
-      avatarEmoji: avatar.avatarEmoji,
-      color: avatar.color,
-      monogram: avatar.monogram,
-    };
+  const lowestScoreWins = resolveSessionLowestScoreWins(session, game);
+  // Recorded results can break a points tie; don't give the lead row to a
+  // non-winner merely because their name sorts ahead of the actual winner.
+  const sorted = [...rawPlayers].sort((a, b) => {
+    const winnerOrder = Number(winnerIds.has(b.playerId)) - Number(winnerIds.has(a.playerId));
+    if (winnerOrder) return winnerOrder;
+    if (Number.isFinite(a.score) && Number.isFinite(b.score) && a.score !== b.score) {
+      return lowestScoreWins ? a.score! - b.score! : b.score! - a.score!;
+    }
+    if (Number.isFinite(a.score) !== Number.isFinite(b.score)) return Number.isFinite(a.score) ? -1 : 1;
+    return (a.rank ?? Infinity) - (b.rank ?? Infinity) || (a.playerName || '').localeCompare(b.playerName || '');
   });
+  const topScore = sorted[0]?.score;
+  const runnerScore = sorted[1]?.score;
+  const scoreMargin = resolved && winnerIds.size === 1 && topScore !== undefined && runnerScore !== undefined
+    ? (lowestScoreWins ? runnerScore - topScore : topScore - runnerScore) : undefined;
+  // If an imported manual winner did not win on points, don't claim a margin.
+  const margin = scoreMargin !== undefined && scoreMargin >= 0 ? scoreMargin : undefined;
+  const close = margin !== undefined && margin > 0 && margin <= 2;
+  const blowout = margin !== undefined && !close &&
+    (margin >= 15 || (runnerScore !== undefined && runnerScore > 0 && margin / runnerScore >= 0.25));
+  const shared = winnerIds.size > 1;
+  const desk: Desk = shared ? 'tie' : lowestScoreWins ? 'lowest' : close ? 'close' : blowout ? 'blowout' : tableDesk;
 
-  let finalTeam = teamPlayers;
-  let overflowTeamCount: number | undefined;
-  if (teamPlayers.length > 8) {
-    finalTeam = teamPlayers.slice(0, 7);
-    overflowTeamCount = teamPlayers.length - 7;
+  // Compare only settled, earlier points results for this game.
+  let previousBest: number | undefined;
+  if (resolved) {
+    for (const previous of orderedSessions.slice(0, sessionIndex)) {
+      const result = resolveShareResult(previous, game);
+      if (!result.resolved || result.mode !== 'points') continue;
+      for (const { score } of previous.players) {
+        if (previousBest === undefined || (lowestScoreWins ? score! < previousBest : score! > previousBest)) previousBest = score!;
+      }
+    }
   }
-
+  const isNewRecord = previousBest !== undefined && topScore !== undefined && (lowestScoreWins ? topScore < previousBest : topScore > previousBest);
+  const calloutBadge = isNewRecord ? '★ NEW RECORD' : shared ? 'SHARED VICTORY'
+    : close ? `PHOTO FINISH · +${formatNumber(margin)}` : blowout ? `BLOWOUT · +${formatNumber(margin)}`
+    : margin === 0 ? 'TIEBREAKER' : margin !== undefined ? `+${formatNumber(margin)} PTS MARGIN` : 'SOLO VICTORY';
+  const microTag = shared ? 'Shared Victory' : close ? `Photo Finish · +${formatCount(margin, 'pt')}`
+    : margin === 0 ? 'Tiebreaker' : margin !== undefined ? `+${formatNumber(margin)} pts margin` : undefined;
+  let rank = 1;
+  const leaderboard = visibleRoster(sorted.map((p, i): ShareCardPointsPlayer => {
+    const isWinner = winnerIds.has(p.playerId);
+    if (i && (p.score !== sorted[i - 1].score || isWinner !== winnerIds.has(sorted[i - 1].playerId))) rank = i + 1;
+    const score = Number.isFinite(p.score) ? p.score! : 0;
+    const ratio = !resolved ? 0 : lowestScoreWins ? Math.max(1, topScore ?? 0) / Math.max(1, score)
+      : topScore && topScore > 0 ? Math.max(0, score) / topScore : 1;
+    return {
+      ...getPlayerDetails(p), rank: resolved ? p.rank ?? rank : 0, score,
+      scoreFormatted: Number.isFinite(p.score) ? formatNumber(score) : '—', isWinner,
+      scorePercentage: resolved ? Math.max(15, Math.min(100, Math.round(ratio * 100))) : 0,
+      microTag: isWinner ? microTag : undefined,
+      gapFromLeaderText: resolved && !isWinner && topScore !== undefined && score !== topScore
+        ? `${score > topScore ? '+' : '-'}${formatNumber(Math.abs(score - topScore))}` : undefined,
+    };
+  }));
   return {
-    mode: 'coop',
-    gameTitle,
-    coverUrl,
-    tablePhotoUrl,
-    dateFormatted,
-    filenameDate,
-    colophonText,
-    locationName,
-    venueDateFormatted,
-    durationFormatted,
-    playerCountFormatted,
-    playIndexFormatted,
-    playNumber,
-    isNewRecord: false,
-    lowestScoreWins: false,
-    calloutBadge,
-    winnerGameStreak: undefined,
-    ticketSerial,
-    ticketBarcode,
-    ...presentation,
-    shuffleSeed: resolvedShuffleSeed,
-    customHeadline: resolvedCustomHeadline,
-    customCaption: resolvedCustomHeadline,
-    coopOutcome,
-    teamScoreFormatted,
-    teamPlayers: finalTeam,
-    overflowTeamCount,
+    ...base, ...presentation(desk, calloutBadge), lowestScoreWins, isNewRecord, winnerGameStreak,
+    leaderboard: leaderboard.rows, overflowPlayerCount: leaderboard.overflow,
   };
 }

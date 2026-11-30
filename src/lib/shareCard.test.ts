@@ -1,5 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { SessionDetailPage } from '../pages/SessionDetailPage';
+import { useSessionStore } from '../store/useSessionStore';
 import { BoardGame, PlaySession, Player, GameLocation } from '../types';
 import {
   resolveGameScoringMode,
@@ -8,6 +13,92 @@ import {
   resolveLowestScoreWins,
 } from './utils';
 import { buildSessionShareCardData, buildProxiedImageUrl } from './shareCard';
+import { editions, type Desk } from './shareCardEditions';
+import { isSessionShareable } from './sessionShareEligibility';
+
+// ---------------------------------------------------------------------------
+// SHARE ELIGIBILITY
+// ---------------------------------------------------------------------------
+
+test('isSessionShareable: excludes completed points sessions whose result ledger is still pending', () => {
+  const pendingPoints = {
+    id: 'pending-points', gameId: 'g-pending', gameName: 'Pending Game', gameThumbnail: '',
+    status: 'completed', datePlayed: '2026-11-30', createdAt: '2026-11-30T10:00:00Z',
+    firstPlayerMethod: 'manual', scoringMode: 'points',
+    players: [
+      { playerId: 'hang', playerName: 'Nguyễn Thị Hằng', isWinner: false },
+      { playerId: 'loc', playerName: 'Trần Đỗ Bảo Lộc', isWinner: false },
+    ],
+  } as PlaySession;
+  const completedPoints = {
+    ...pendingPoints,
+    players: [
+      { playerId: 'hang', playerName: 'Nguyễn Thị Hằng', score: 108, isWinner: true },
+      { playerId: 'loc', playerName: 'Trần Đỗ Bảo Lộc', score: 76, isWinner: false },
+    ],
+  } as PlaySession;
+
+  assert.equal(isSessionShareable(pendingPoints), false);
+  assert.equal(isSessionShareable(completedPoints), true);
+  assert.equal(isSessionShareable(null), false);
+  for (const status of ['draft', 'in_progress'] as const) {
+    const unfinished = { ...completedPoints, status };
+    assert.equal(isSessionShareable(unfinished), false);
+    const card = buildSessionShareCardData(unfinished);
+    assert.equal(card.resultStatus, 'pending');
+    assert.ok(card.leaderboard?.every((p) => !p.isWinner));
+  }
+});
+
+// ---------------------------------------------------------------------------
+// SHARE CARD EDITORIAL INTEGRITY
+// ---------------------------------------------------------------------------
+
+test('Victorian broadsheet: Vietnamese monogram uses surname and given-name initials, not middle initials', () => {
+  const session: PlaySession = {
+    id: 'vi-name', gameId: 'g-brass', gameName: 'Brass: Birmingham', gameThumbnail: '',
+    datePlayed: '2026-11-30', createdAt: '2026-11-30T10:00:00Z', firstPlayerMethod: 'manual',
+    players: [
+      { playerId: 'hang', playerName: 'Nguyễn Thị Hằng', score: 108, isWinner: true },
+      { playerId: 'loc', playerName: 'Trần Đỗ Bảo Lộc', score: 76, isWinner: false },
+    ],
+  };
+  const card = buildSessionShareCardData(session, { allSessions: [session] });
+  assert.equal(card.leaderboard?.[0].monogram, 'NH');
+  assert.equal(card.leaderboard?.[1].monogram, 'TL');
+});
+
+test('Victorian broadsheet: every editorial desk produces twelve materially distinct shuffled editions', () => {
+  const core = {
+    gameId: 'g-editorial', gameName: 'The Journal', gameThumbnail: '', status: 'completed' as const,
+    datePlayed: '2026-11-30', createdAt: '2026-11-30T10:00:00Z', firstPlayerMethod: 'manual' as const,
+  };
+  const player = (id: string, name: string, score?: number, isWinner = false) => ({ playerId: id, playerName: name, score, isWinner });
+  const cases: (PlaySession & { id: Desk })[] = [
+    { ...core, id: 'standard', scoringMode: 'points', players: [player('a', 'Anh Huy', 100, true), player('b', 'Bảo Lộc', 94)] },
+    { ...core, id: 'close', scoringMode: 'points', players: [player('a', 'Anh Huy', 10, true), player('b', 'Bảo Lộc', 9)] },
+    { ...core, id: 'blowout', scoringMode: 'points', players: [player('a', 'Nguyễn Thị Hằng', 108, true), player('b', 'Bảo Lộc', 76)] },
+    { ...core, id: 'lowest', scoringMode: 'points', lowestScoreWins: true, players: [player('a', 'Vũ Thảo Vy', 2, true), player('b', 'Heo', 9)] },
+    { ...core, id: 'tie', scoringMode: 'points', players: [player('a', 'Anh Huy', 10, true), player('b', 'Bảo Lộc', 10, true)] },
+    { ...core, id: 'coopWon', scoringMode: 'coop', coopOutcome: 'won', players: [player('a', 'Anh Huy', undefined, true), player('b', 'Bảo Lộc', undefined, true)] },
+    { ...core, id: 'coopLost', scoringMode: 'coop', coopOutcome: 'lost', players: [player('a', 'Anh Huy'), player('b', 'Bảo Lộc')] },
+    { ...core, id: 'crowded', scoringMode: 'points', players: [player('a', 'Anh Huy', 100, true), player('b', 'Bảo Lộc', 90), player('c', 'Thảo Vy', 80), player('d', 'Hằng', 70), player('e', 'Heo', 60), player('f', 'Minh', 50), player('g', 'An', 40)] },
+  ];
+
+  cases.forEach((session) => {
+    const choices = editions[session.id];
+    const selected = Array.from({ length: 12 }, (_, shuffleSeed) => {
+      const card = buildSessionShareCardData(session, { shuffleSeed });
+      const edition = choices.find((e) => e.headline === card.headline && e.subhead === card.subhead &&
+        e.dispatch === card.dispatch && e.musicTitle === card.musicTitle &&
+        e.musicArtist === card.musicArtist && e.footer === card.footer);
+      assert.ok(edition, `seed ${shuffleSeed} must use one complete ${session.id} edition`);
+      assert.deepEqual(buildSessionShareCardData(session, { shuffleSeed }), card);
+      return edition;
+    });
+    assert.equal(new Set(selected.map((e) => JSON.stringify(e))).size, 12, `expected 12 distinct editions for ${session.id}`);
+  });
+});
 
 // ---------------------------------------------------------------------------
 // PART 0 TESTS: PRESET INTEGRITY & RESOLUTION PRIORITIES
@@ -744,109 +835,128 @@ test('buildSessionShareCardData: lowestScoreWins formats gapFromLeaderText with 
   assert.equal(data.leaderboard?.[1].gapFromLeaderText, '+4');
 });
 
-test('buildSessionShareCardData: tabloid headlines are deterministic and preserve lowest-score results', () => {
-  const game = { id: 'g-low', name: 'Durian', status: 'own', lowestScoreWins: true } as unknown as BoardGame;
-  const session: PlaySession = {
-    id: 's-low-vibe', gameId: 'g-low', gameName: 'Durian', gameThumbnail: '',
-    datePlayed: '2026-11-27', createdAt: '2026-11-27T19:00:00Z', firstPlayerMethod: 'manual',
-    lowestScoreWins: true,
-    players: [
-      { playerId: 'winner', playerName: 'Hằng', score: 2, isWinner: true },
-      { playerId: 'close', playerName: 'Lộc', score: 3, isWinner: false },
-      { playerId: 'last', playerName: 'Heo', score: 14, isWinner: false },
-    ],
-  };
+const editionSession: PlaySession = {
+  id: 'first-edition', gameId: 'g', gameName: 'Game Night', gameThumbnail: '',
+  datePlayed: '2026-11-28', createdAt: '2026-11-28T20:00:00Z', firstPlayerMethod: 'manual',
+  scoringMode: 'points',
+  players: [
+    { playerId: 'a', playerName: 'Hằng', score: 11, isWinner: true },
+    { playerId: 'b', playerName: 'Lộc', score: 10, isWinner: false },
+  ],
+};
 
-  const first = buildSessionShareCardData(session, { game, shuffleSeed: 11 });
-  const repeat = buildSessionShareCardData(session, { game, shuffleSeed: 11 });
-  const alternate = buildSessionShareCardData(session, { game, shuffleSeed: 12 });
-  const leaderboard = first.leaderboard!;
-
-  assert.equal(first.resultStatus, 'resolved');
-  assert.equal(leaderboard[0].playerName, 'Hằng');
-  assert.equal(leaderboard[2].playerName, 'Heo');
-  assert.equal(first.headline, repeat.headline);
-  assert.match(first.headline, /Hằng|Heartbreak|Point Short/i);
-  assert.equal(first.stamp, '1-PT THRILLER');
-  assert.notEqual(first.headline, alternate.headline);
+test('SessionDetailPage offers Share Card only for a completed result', () => {
+  const fixtures: [PlaySession, string, boolean][] = [
+    [editionSession, 'Completed', true],
+    [{ ...editionSession, players: editionSession.players.map((p) => ({ ...p, score: undefined, isWinner: false })) }, 'pending points', false],
+    [{ ...editionSession, players: [editionSession.players[0], { ...editionSession.players[1], score: undefined }] }, 'incomplete sheet', false],
+    [{ ...editionSession, status: 'in_progress' }, 'In progress', false],
+    [{ ...editionSession, status: 'draft' }, 'Draft', false],
+  ];
+  for (const [session, label, shareable] of fixtures) {
+    // Zustand reads the initial snapshot, not setState(), during server rendering.
+    const sessions = useSessionStore.getInitialState().sessions;
+    sessions.push(session);
+    try {
+      const markup = renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: [`/sessions/${session.id}`] },
+        createElement(Routes, {}, createElement(Route, { path: '/sessions/:id', element: createElement(SessionDetailPage) }))));
+      assert.ok(markup.includes('Leaderboard &amp; Rankings'), 'session detail, not the missing-session screen');
+      assert.equal(markup.includes('Share Card</button>'), shareable, label);
+    } finally {
+      sessions.pop();
+    }
+  }
 });
 
-test('buildSessionShareCardData: uses broadsheet blowout, co-op and pending front-page headlines', () => {
-  const points: PlaySession = {
-    id: 's-broadsheet-points', gameId: 'g-castle', gameName: 'Castle Combo', gameThumbnail: '',
-    datePlayed: '2026-11-22', createdAt: '2026-11-22T15:30:00Z', firstPlayerMethod: 'manual',
-    players: [
-      { playerId: 'hang', playerName: 'Hằng', score: 108, isWinner: true },
-      { playerId: 'huy', playerName: 'Anh Huy', score: 76, isWinner: false },
-      { playerId: 'loc', playerName: 'Lộc', score: 75, isWinner: false },
-      { playerId: 'heo', playerName: 'Heo', score: 74, isWinner: false },
-    ],
-  };
-  const coop: PlaySession = {
-    id: 's-broadsheet-coop', gameId: 'g-coop', gameName: 'Spirit Island', gameThumbnail: '',
-    datePlayed: '2026-11-22', createdAt: '2026-11-22T16:30:00Z', firstPlayerMethod: 'manual',
-    scoringMode: 'coop', coopOutcome: 'won', teamScore: 145,
-    players: [{ playerId: 'hang', playerName: 'Hằng', isWinner: true }, { playerId: 'loc', playerName: 'Lộc', isWinner: true }],
-  };
-  const pending: PlaySession = {
-    id: 's-broadsheet-pending', gameId: 'g-pending', gameName: 'Unfinished Game', gameThumbnail: '',
-    datePlayed: '2026-11-22', createdAt: '2026-11-22T17:30:00Z', firstPlayerMethod: 'manual',
-    players: [{ playerId: 'hang', playerName: 'Hằng', score: 108, isWinner: true }, { playerId: 'loc', playerName: 'Lộc', isWinner: false }],
-  };
-
-  const blowout = buildSessionShareCardData(points, { shuffleSeed: 0 });
-  const teamWin = buildSessionShareCardData(coop, { shuffleSeed: 0 });
-  const recount = buildSessionShareCardData(pending, { shuffleSeed: 0 });
-
-  assert.match(blowout.headline, /Hằng|Sources Say|No Survivors|Landslide/i);
-  assert.equal(blowout.stamp, 'BLOWOUT');
-  assert.equal(blowout.kicker, 'BLOWOUT SPECIAL');
-  assert.ok(blowout.subhead.includes('Anh Huy'));
-  assert.equal(blowout.leaderboard?.[0].playerName, 'Hằng');
-  assert.match(teamWin.headline, /Miracle at Table One|Friendships Survive|Late-Night Heroics/i);
-  assert.equal(teamWin.teamScoreFormatted, '145');
-  assert.equal(recount.resultStatus, 'pending');
-  assert.equal(recount.headline, 'Final Tally Delayed Amid Recount Chaos');
-  assert.equal(recount.stamp, 'PENDING');
-  assert.ok(recount.leaderboard?.every((player) => !player.isWinner));
+test('crowded desk starts at five players for an ordinary points finish', () => {
+  const players = Array.from({ length: 5 }, (_, i) => ({
+    playerId: `p${i}`, playerName: `Player ${i}`, score: 100 - i * 5, isWinner: i === 0,
+  }));
+  const four = buildSessionShareCardData({ ...editionSession, players: players.slice(0, 4) });
+  const five = buildSessionShareCardData({ ...editionSession, players });
+  assert.ok(editions.standard.some((e) => e.headline === four.headline));
+  assert.ok(editions.crowded.some((e) => e.headline === five.headline));
 });
 
-test('buildSessionShareCardData: RESULT PENDING suppresses winner output while retaining a custom headline', () => {
-  const session: PlaySession = {
-    id: 's-pending-vibe', gameId: 'g-pending', gameName: 'Unfinished Game', gameThumbnail: '',
-    datePlayed: '2026-11-27', createdAt: '2026-11-27T20:00:00Z', firstPlayerMethod: 'manual',
-    players: [
-      { playerId: 'a', playerName: 'Alice', score: 19, isWinner: true },
-      { playerId: 'b', playerName: 'Bob', isWinner: false },
-      { playerId: 'c', playerName: 'Cara', score: 3, isWinner: false },
-    ],
-  };
-  const data = buildSessionShareCardData(session, {
-    shuffleSeed: 5, customHeadline: '  Hôm nay bét bảng bao trà sữa!  ',
-  });
+test('Shuffle starts from the session and preserves an optional custom headline', () => {
+  const first = buildSessionShareCardData(editionSession);
+  assert.deepEqual(buildSessionShareCardData(editionSession, { shuffleSeed: 0 }), first);
+  const openingHeadlines = new Set(Array.from({ length: 24 }, (_, i) =>
+    buildSessionShareCardData({ ...editionSession, id: `play-${i}` }, { shuffleSeed: 0 }).headline));
+  assert.ok(openingHeadlines.size > 1, 'distinct sessions should not all open on the same edition');
 
-  assert.equal(data.resultStatus, 'pending');
-  assert.equal(data.calloutBadge, 'RESULT PENDING');
-  assert.equal(data.isNewRecord, false);
-  assert.equal(data.headline, 'Final Tally Delayed Amid Recount Chaos');
-  assert.equal(data.stamp, 'PENDING');
-  assert.equal(data.customHeadline, 'Hôm nay bét bảng bao trà sữa!');
-  assert.ok(data.leaderboard?.every((player) => !player.isWinner));
+  for (const shuffleSeed of [0, 1, -1]) {
+    const edition = buildSessionShareCardData(editionSession, { shuffleSeed });
+    const custom = buildSessionShareCardData(editionSession, {
+      shuffleSeed, customHeadline: '  Hằng   thắng!  ', customCaption: 'Old caption',
+    });
+    assert.deepEqual(custom, { ...edition, customHeadline: 'Hằng thắng!', customCaption: 'Hằng thắng!', headline: 'Hằng thắng!' });
+  }
 });
 
-test('buildSessionShareCardData: co-op preserves explicit result semantics for the broadsheet layout', () => {
-  const won: PlaySession = {
-    id: 's-coop-vibe', gameId: 'g-coop', gameName: 'Spirit Island', gameThumbnail: '',
-    datePlayed: '2026-11-27', createdAt: '2026-11-27T20:30:00Z', firstPlayerMethod: 'manual',
-    scoringMode: 'coop', coopOutcome: 'won',
-    players: [{ playerId: 'a', playerName: 'Alice', isWinner: true }, { playerId: 'b', playerName: 'Bob', isWinner: true }],
-  };
-  const card = buildSessionShareCardData(won, { shuffleSeed: 9 });
-  assert.equal(card.resultStatus, 'resolved');
-  assert.equal(card.coopOutcome, 'won');
-  assert.match(card.headline, /Miracle at Table One|Friendships Survive|Late-Night Heroics/i);
-  assert.equal(card.stamp, 'TEAM WIN');
-  assert.equal(card.teamPlayers?.length, 2);
+test('incomplete points, missing win-only winners and unknown co-op outcomes are not publishable', () => {
+  const partial = { ...editionSession, winnerIds: ['a'], players: [editionSession.players[0],
+    { ...editionSession.players[1], score: undefined }] };
+  const pending = [partial, { ...partial, players: [{ ...partial.players[1], score: NaN }] },
+    { ...editionSession, scoringMode: 'win_only' as const, winnerIds: [] },
+    { ...editionSession, scoringMode: 'coop' as const, players: [editionSession.players[1]] }];
+  for (const session of pending) {
+    assert.equal(isSessionShareable(session), false);
+    const card = buildSessionShareCardData(session, { customHeadline: '  Waiting for Lộc  ' });
+    assert.equal(card.resultStatus, 'pending');
+    assert.equal(card.headline, 'Waiting for Lộc');
+    assert.equal(card.calloutBadge, 'RESULT PENDING');
+    assert.equal(card.isNewRecord, false);
+    assert.equal(card.winnerGameStreak, undefined);
+    assert.ok(!card.leaderboard?.some((p) => p.isWinner || p.microTag));
+    assert.ok(!card.winners?.length);
+    assert.equal(card.coopOutcome, undefined);
+  }
+});
+
+test('legacy winnerId and canonical tied winnerIds take precedence over score inference', () => {
+  const players = editionSession.players.map((p) => ({ ...p, score: 10, isWinner: false }));
+  const legacy = buildSessionShareCardData({ ...editionSession, winnerId: 'b', players });
+  assert.deepEqual(legacy.leaderboard?.filter((p) => p.isWinner).map((p) => p.playerId), ['b']);
+  const tie = buildSessionShareCardData({ ...editionSession, winnerId: 'a', winnerIds: ['a', 'b'], players });
+  assert.deepEqual(tie.leaderboard?.map((p) => [p.playerId, p.rank, p.isWinner]), [['a', 1, true], ['b', 1, true]]);
+  assert.ok(editions.tie.some((e) => e.headline === tie.headline));
+});
+
+test('all roster sizes from two to eight survive in each scoring mode', () => {
+  for (let size = 2; size <= 8; size++) {
+    const players = Array.from({ length: size }, (_, i) => ({ playerId: `p${i}`, playerName: `Player ${i}`, score: i, isWinner: false }));
+    const ids = players.map((p) => p.playerId);
+    const session = { ...editionSession, players };
+    const points = buildSessionShareCardData(session);
+    assert.deepEqual(points.leaderboard?.map((p) => p.playerId), [...ids].reverse());
+    assert.equal(points.leaderboard?.[0].isWinner, true);
+    assert.equal(points.overflowPlayerCount, undefined);
+
+    const winOnly = buildSessionShareCardData({ ...session, scoringMode: 'win_only', winnerIds: ids.slice(-2),
+      players: players.map((p) => ({ ...p, isWinner: true, score: undefined })) });
+    assert.deepEqual(winOnly.winners?.map((p) => p.playerId), ids.slice(-2));
+    assert.deepEqual(winOnly.otherPlayers?.map((p) => p.playerId), ids.slice(0, -2));
+    assert.equal(winOnly.leaderboard, undefined);
+
+    const coop = buildSessionShareCardData({ ...session, scoringMode: 'coop', coopOutcome: 'lost', teamScore: 0,
+      players: players.map((p) => ({ ...p, isWinner: true })) });
+    assert.equal(coop.coopOutcome, 'lost');
+    assert.equal(coop.teamScoreFormatted, '0');
+    assert.deepEqual(coop.teamPlayers?.map((p) => p.playerId), ids);
+  }
+});
+
+test('overflow counts include every omitted player, even when all win-only players won', () => {
+  const players = Array.from({ length: 10 }, (_, i) => ({ playerId: `p${i}`, playerName: `Player ${i}`, isWinner: true }));
+  const winOnly = buildSessionShareCardData({ ...editionSession, players, scoringMode: 'win_only' });
+  assert.equal(winOnly.winners?.length, 7);
+  assert.equal(winOnly.otherPlayers?.length, 0);
+  assert.equal(winOnly.overflowOtherCount, 3);
+  assert.equal(winOnly.calloutBadge, '10 WINNERS');
+  const coop = buildSessionShareCardData({ ...editionSession, players, scoringMode: 'coop', coopOutcome: 'won' });
+  assert.equal(coop.teamPlayers?.length, 7);
+  assert.equal(coop.overflowTeamCount, 3);
 });
 
 test('buildSessionShareCardData: strips raw ISO timestamps from barcode, colophon, and filenameDate', () => {
@@ -872,45 +982,4 @@ test('buildSessionShareCardData: strips raw ISO timestamps from barcode, colopho
   assert.ok(!data.colophonText.includes('T13:07'));
   assert.ok(data.colophonText.includes('PLAY #1'));
   assert.equal(data.locationName, 'Quán Cà Phê Đá');
-});
-
-test('buildSessionShareCardData: uses LOW-SCORE WIN stamp for non-thriller lowest-score matches and handles multi-winner grammar', () => {
-  const lowGame = { id: 'g-skyjo', name: 'Skyjo', status: 'own', lowestScoreWins: true } as unknown as BoardGame;
-  const lowSession: PlaySession = {
-    id: 's-skyjo-1',
-    gameId: 'g-skyjo',
-    gameName: 'Skyjo',
-    gameThumbnail: '',
-    datePlayed: '2026-11-25',
-    createdAt: '2026-11-25T20:00:00Z',
-    firstPlayerMethod: 'manual',
-    lowestScoreWins: true,
-    players: [
-      { playerId: 'p1', playerName: 'Anh Huy', score: 12, isWinner: true },
-      { playerId: 'p2', playerName: 'Lộc', score: 26, isWinner: false },
-    ],
-  };
-  const lowData = buildSessionShareCardData(lowSession, { game: lowGame, allSessions: [lowSession] });
-  assert.equal(lowData.stamp, 'LOW-SCORE WIN');
-  assert.equal(lowData.kicker, 'LOW-SCORE CLASSIC');
-
-  const multiWin: PlaySession = {
-    id: 's-avalon-1',
-    gameId: 'g-avalon',
-    gameName: 'Avalon',
-    gameThumbnail: '',
-    datePlayed: '2026-11-26',
-    createdAt: '2026-11-26T21:00:00Z',
-    firstPlayerMethod: 'manual',
-    scoringMode: 'win_only',
-    players: [
-      { playerId: 'p1', playerName: 'Hằng', isWinner: true },
-      { playerId: 'p2', playerName: 'Lộc', isWinner: true },
-      { playerId: 'p3', playerName: 'Heo', isWinner: false },
-    ],
-  };
-  const multiData = buildSessionShareCardData(multiWin, { allSessions: [multiWin], shuffleSeed: 1 });
-  assert.equal(multiData.stamp, 'SHARED WIN');
-  assert.ok(multiData.headline.includes('Hằng & Lộc'));
-  assert.doesNotMatch(multiData.headline, /Walks|Takes|Rules/);
 });

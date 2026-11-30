@@ -1,0 +1,80 @@
+// Primitives in print pixels; no dependency on viewport, theme or device pixel ratio.
+export const W = 1080, H = 1350, M = 38, INNER = W - 2 * M;
+export const PAPER = '#F1E9D6', INK = '#15120F', RED = '#8A231B', GREEN = '#1E5238';
+export const FACE = '"Playfair Display", Georgia, "Times New Roman", serif';
+export const TEXT = '"Newsreader", Georgia, "Times New Roman", serif';
+export const LABEL = '"Be Vietnam Pro", Arial, sans-serif';
+export type Ink = CanvasRenderingContext2D;
+export interface Type { size: number; weight?: number; italic?: boolean; face?: string }
+export const type = (size: number, weight = 400, face = TEXT, italic = false): Type => ({ size, weight, face, italic });
+export function set(c: Ink, t: Type) {
+  c.font = `${t.italic ? 'italic ' : ''}${t.weight || 400} ${t.size}px ${t.face || TEXT}`;
+}
+export function line(c: Ink, s: string, x: number, y: number, t: Type, align: CanvasTextAlign = 'left', color = INK) {
+  set(c,t); c.fillStyle = color; c.textAlign = align; c.textBaseline = 'alphabetic'; c.fillText(s,x,y+t.size*.94);
+}
+export function rule(c: Ink, x: number, y: number, x2: number, y2: number, thickness = 1, color = INK) {
+  c.beginPath(); c.moveTo(x,y); c.lineTo(x2,y2); c.lineWidth = thickness; c.strokeStyle = color; c.stroke();
+}
+export function pair(c: Ink,x: number,y: number,w: number) {
+  rule(c,x,y,x+w,y,2.6); rule(c,x,y+5,x+w,y+5);
+}
+export function width(c: Ink,s: string,t: Type) { set(c,t); return c.measureText(s).width; }
+export function fit(c: Ink,s: string,w: number,t: Type,min: number) {
+  // Optical sizes and hinting can make a font non-linear: measure the final size.
+  const fitted = { ...t };
+  while (fitted.size > min && width(c,s,fitted) > w) fitted.size--;
+  return fitted;
+}
+export function wrap(c: Ink,s: string,w: number,t: Type,balanced = false): string[] {
+  set(c,t); const measure = (a: string) => c.measureText(a).width;
+  const words: string[] = [];
+  for (const token of s.normalize('NFC').trim().split(/\s+/).filter(Boolean)) {
+    if (measure(token) <= w) { words.push(token); continue; }
+    let p = ''; for (const ch of token) { if (p && measure(p+ch)>w) { words.push(p); p=''; } p+=ch; } if(p) words.push(p);
+  }
+  const lines: string[] = []; let p = '';
+  for (const word of words) { const v = p ? `${p} ${word}` : word; if(p && measure(v)>w) { lines.push(p); p=word; } else p=v; }
+  if(p) lines.push(p);
+  if (!balanced || lines.length<2) return lines;
+  // Shift a trailing word to a short next line only if it actually improves the pair.
+  for(let i=lines.length-2;i>=0;i--) {
+    for(;;) { const a=lines[i].split(' '); if(a.length<2) break;
+      const b=a.pop()+' '+lines[i+1], next=a.join(' ');
+      if(measure(b)>w || Math.abs(measure(next)-measure(b)) >= Math.abs(measure(lines[i])-measure(lines[i+1]))) break;
+      lines[i]=next; lines[i+1]=b;
+    }
+  }
+  return lines;
+}
+export function lines(c: Ink, rows: string[], x: number, y: number, t: Type, leading: number, align: CanvasTextAlign = 'left', color = INK) {
+  rows.forEach((row,i)=>line(c,row,x,y+i*leading,t,align,color));
+}
+export async function readyFonts() {
+  if (!document.fonts) return;
+  const sample='Nguyễn Trần Đỗ Bảo Lộc Hằng Thủy Đặng ẮẲẴẶẦỄỒỞỰỴ';
+  const load = Promise.all([type(64,900,FACE),type(52,700,FACE),type(40,700,TEXT),type(96,600,TEXT),type(32),type(30,400,TEXT,true),type(22,600,LABEL)].map(t =>
+    document.fonts.load(`${t.italic?'italic ':''}${t.weight} ${t.size}px ${t.face}`,sample))).then(()=>document.fonts.ready);
+  let id: ReturnType<typeof setTimeout> | undefined;
+  try { await Promise.race([load,new Promise<void>(done=>{id=setTimeout(done,2500);})]); } catch { /* Offline: use system serif. */ }
+  finally { clearTimeout(id); }
+}
+export function newsprint(c: Ink) {
+  c.fillStyle=PAPER; c.fillRect(0,0,W,H);
+  // Repeatable grain, tiny enough not to muddy letters at phone scale.
+  let seed=1884; const rnd=()=>{ seed=(Math.imul(seed,1664525)+1013904223)>>>0; return seed/4294967296; };
+  c.save(); c.fillStyle=INK; c.globalAlpha=.055;
+  for(let i=0;i<17500;i++) c.fillRect(rnd()*W,rnd()*H,rnd()*1.3+.35,rnd()*1.4+.45);
+  c.globalAlpha=.055; for(let i=0;i<950;i++){const x=rnd()*W,y=rnd()*H;rule(c,x,y,x+2+rnd()*5,y+rnd()*2,.65);} c.restore();
+}
+export function diamond(c: Ink,x: number,y: number,r: number) {
+  c.fillStyle=INK;c.beginPath();c.moveTo(x,y-r);c.lineTo(x+r,y);c.lineTo(x,y+r);c.lineTo(x-r,y);c.closePath();c.fill();
+}
+// An engraved die, drawn as three facets rather than an emoji or an avatar sticker.
+export function die(c: Ink,x: number,y: number,r: number) {
+  c.save(); c.translate(x,y); c.scale(r,r); c.strokeStyle=INK;c.lineWidth=.055;
+  const faces=[[[0,-1],[.94,-.48],[0,.07],[-.94,-.48]], [[-.94,-.48],[0,.07],[0,1.12],[-.94,.53]], [[0,.07],[.94,-.48],[.94,.53],[0,1.12]]];
+  for(const f of faces){c.beginPath(); f.forEach(([a,b],i)=>i?c.lineTo(a,b):c.moveTo(a,b));c.closePath();c.fillStyle=PAPER;c.fill();c.stroke();}
+  for(let i=0;i<6;i++)rule(c,.68+i*.04,-.22-i*.023,.68+i*.04,.68-i*.023,.014);
+  c.fillStyle=INK; for(const [a,b,angle] of [[0,-.48,0],[-.65,-.08,.52],[-.28,.55,.52],[.23,.33,-.52],[.46,.2,-.52],[.26,.7,-.52],[.49,.57,-.52]]){c.beginPath();c.ellipse(a,b,.105,.075,angle,0,2*Math.PI);c.fill();} c.restore();
+}
