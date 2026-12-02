@@ -11,11 +11,18 @@ import {
 import { resolveSessionLowestScoreWins, resolveSessionTeamScore } from './sessionResults';
 import { resolveShareResult } from './sessionShareEligibility';
 import { editions, type Desk } from './shareCardEditions';
+import { musicBank } from './shareCardMusic';
 
 export type ShareCardMode = 'points' | 'win_only' | 'coop';
 export type ShareCardResultStatus = 'resolved' | 'pending';
 
+const formats = ['broadsheet', 'cover_extra', 'gazette', 'almanac'] as const;
+export type ShareCardFormat = typeof formats[number];
+const formatsWithoutPlate = formats.filter((f) => f !== 'cover_extra');
+
 export interface ShareCardPresentationOptions {
+  /** Fixed format for proofing; by default the edition rotates with Shuffle. */
+  format?: ShareCardFormat;
   shuffleSeed?: number;
   customHeadline?: string;
   /** @deprecated Use customHeadline. Kept while existing callers migrate. */
@@ -58,6 +65,8 @@ export interface ShareCardTeamPlayer extends ShareCardPlayerAvatar {
 
 export interface SessionShareCardData {
   mode: ShareCardMode;
+  format?: ShareCardFormat;
+  issueLabel: string;
   gameTitle: string;
   coverUrl?: string;
   tablePhotoUrl?: string;
@@ -84,6 +93,7 @@ export interface SessionShareCardData {
   dispatch: string;
   musicTitle: string;
   musicArtist: string;
+  musicQuote?: string;
   footer: string;
   stamp: string;
   customHeadline?: string;
@@ -195,13 +205,29 @@ function cleanCustomHeadline(value: string | undefined): string | undefined {
   return Array.from(compact).slice(0, 120).join('') || undefined;
 }
 
+function modulo(n: number, size: number) {
+  return ((n % size) + size) % size;
+}
+
+function selectFormat(sessionKey: number, shuffle: number, hasImage: boolean, pairingCount: number) {
+  const pool = hasImage ? formats : formatsWithoutPlate;
+  // After the last article/song pairing, print the next run on the next layout.
+  // Otherwise (e.g. 12 articles × 18 tracks) a pairing always has the same format.
+  const run = Math.floor(shuffle / pairingCount);
+  return pool[modulo(stableHash(`format:${sessionKey}`) % pool.length + modulo(shuffle, pool.length) + run, pool.length)];
+}
+
 function selectEdition(desk: Desk, sessionKey: number, shuffle: number, customHeadline?: string) {
-  const bank = editions[desk];
-  // Walk the desk in order from a session-specific offset. Consecutive shuffles
-  // visit every complete edition before repeating; no independently mixed copy.
-  const index = (sessionKey % bank.length + shuffle % bank.length + bank.length) % bank.length;
-  const edition = bank[index];
-  return { ...edition, headline: customHeadline ?? edition.headline };
+  const articles = editions[desk], music = musicBank[desk];
+  // The music wheel visits every track once per lap. Start the next lap one
+  // article further along: even when the wheel sizes share factors, a song
+  // meets every article before an article/song pairing is repeated.
+  const slot = modulo(shuffle, music.length);
+  const lap = Math.floor(shuffle / music.length);
+  const article = articles[modulo(sessionKey % articles.length + slot + lap, articles.length)];
+  const track = music[(stableHash(`music:${sessionKey}`) % music.length + slot) % music.length];
+  return { ...article, musicTitle: track.musicTitle, musicArtist: track.musicArtist,
+    musicQuote: track.musicQuote, headline: customHeadline ?? article.headline };
 }
 
 /** The eighth row becomes an overflow notice only when the roster exceeds eight. */
@@ -233,9 +259,10 @@ export function buildSessionShareCardData(
 
   // 2. Resolve common metadata
   const gameTitle = (game?.name || session.gameName || 'Unknown Game').trim();
-  const coverUrl = game?.image || game?.thumbnail || session.gameThumbnail || '';
-  const tablePhotoUrl =
-    Array.isArray(session.photos) && session.photos.length > 0 ? session.photos[0] : undefined;
+  const coverUrl = game?.image?.trim() || game?.thumbnail?.trim() || session.gameThumbnail?.trim() || '';
+  const tablePhotoUrl = Array.isArray(session.photos)
+    ? session.photos.find((photo) => typeof photo === 'string' && photo.trim())?.trim() : undefined;
+  const hasPlate = Boolean(coverUrl || tablePhotoUrl);
   const calendarDate = extractCalendarDate(session.datePlayed);
   const dateFormatted = formatDate(calendarDate || session.datePlayed);
   const filenameDate = calendarDate || 'play';
@@ -311,6 +338,7 @@ export function buildSessionShareCardData(
   const resultStatus: ShareCardResultStatus = resolved ? 'resolved' : 'pending';
   const base = {
     mode, gameTitle, coverUrl, tablePhotoUrl, dateFormatted, filenameDate, colophonText,
+    issueLabel: `No. ${playNumber}${resolvedShuffleSeed ? `.${Math.abs(resolvedShuffleSeed) + 1}` : ''}`,
     locationName, venueDateFormatted, durationFormatted, playerCountFormatted, playIndexFormatted,
     playNumber, ticketSerial, ticketBarcode,
     resultStatus,
@@ -319,8 +347,10 @@ export function buildSessionShareCardData(
   };
   const presentation = (desk: Desk, calloutBadge: string) => resolved ? {
     ...selectEdition(desk, sessionKey, resolvedShuffleSeed, resolvedCustomHeadline),
+    format: context.format ?? selectFormat(sessionKey, resolvedShuffleSeed, hasPlate, editions[desk].length * musicBank[desk].length),
     kicker: 'THE TABLE CHRONICLE', stamp: calloutBadge, calloutBadge,
   } : {
+    format: context.format,
     kicker: 'SESSION REPORT', stamp: 'PENDING', calloutBadge: 'RESULT PENDING',
     headline: resolvedCustomHeadline ?? 'Result pending', subhead: 'No final result is available.',
     dispatch: '', musicTitle: '', musicArtist: '', footer: '',

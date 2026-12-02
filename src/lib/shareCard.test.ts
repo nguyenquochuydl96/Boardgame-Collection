@@ -12,9 +12,12 @@ import {
   isWinOnlySession,
   resolveLowestScoreWins,
 } from './utils';
-import { buildSessionShareCardData, buildProxiedImageUrl } from './shareCard';
+import { buildSessionShareCardData, buildProxiedImageUrl, type ShareCardFormat } from './shareCard';
+import { musicBank } from './shareCardMusic';
 import { editions, type Desk } from './shareCardEditions';
 import { isSessionShareable } from './sessionShareEligibility';
+import { renderSessionShareCard } from './shareCardRenderer';
+import { wrapLedgerName } from './shareCardLedger';
 
 // ---------------------------------------------------------------------------
 // SHARE ELIGIBILITY
@@ -90,9 +93,10 @@ test('Victorian broadsheet: every editorial desk produces twelve materially dist
     const selected = Array.from({ length: 12 }, (_, shuffleSeed) => {
       const card = buildSessionShareCardData(session, { shuffleSeed });
       const edition = choices.find((e) => e.headline === card.headline && e.subhead === card.subhead &&
-        e.dispatch === card.dispatch && e.musicTitle === card.musicTitle &&
-        e.musicArtist === card.musicArtist && e.footer === card.footer);
+        e.dispatch === card.dispatch && e.footer === card.footer);
       assert.ok(edition, `seed ${shuffleSeed} must use one complete ${session.id} edition`);
+      assert.ok(musicBank[session.id].some((entry) => entry.musicTitle === card.musicTitle &&
+        entry.musicArtist === card.musicArtist && entry.musicQuote === card.musicQuote));
       assert.deepEqual(buildSessionShareCardData(session, { shuffleSeed }), card);
       return edition;
     });
@@ -891,6 +895,118 @@ test('Shuffle starts from the session and preserves an optional custom headline'
       shuffleSeed, customHeadline: '  Hằng   thắng!  ', customCaption: 'Old caption',
     });
     assert.deepEqual(custom, { ...edition, customHeadline: 'Hằng thắng!', customCaption: 'Hằng thắng!', headline: 'Hằng thắng!' });
+  }
+});
+
+const formats: ShareCardFormat[] = ['broadsheet', 'cover_extra', 'gazette', 'almanac'];
+
+test('each format can be proofed explicitly; auto cycles only through formats with usable media', () => {
+  const blank = { ...editionSession, gameThumbnail: '  ', photos: [''] };
+  for (const format of formats) {
+    for (const shuffleSeed of [0, 1, 19]) {
+      assert.equal(buildSessionShareCardData(blank, { format, shuffleSeed }).format, format);
+    }
+  }
+  for (const session of [blank, { ...blank, gameThumbnail: '/cover.jpg' }, { ...blank, photos: ['idb://photo'] }]) {
+    const pool = session === blank ? formats.filter((f) => f !== 'cover_extra') : formats;
+    const actual = Array.from({ length: 2 * pool.length }, (_, shuffleSeed) =>
+      buildSessionShareCardData(session, { shuffleSeed }).format);
+    assert.deepEqual(new Set(actual.slice(0, pool.length)), new Set(pool));
+    assert.deepEqual(actual.slice(0, pool.length), actual.slice(pool.length));
+  }
+  const openings = Array.from({ length: 64 }, (_, i) => buildSessionShareCardData({
+    ...editionSession, id: `format-${i}`, gameThumbnail: '/cover.jpg',
+  }).format);
+  assert.deepEqual(new Set(openings), new Set(formats));
+});
+
+test('music desks contain distinct songs, evenly divided between titles and short verbatim lines', () => {
+  assert.deepEqual(Object.keys(musicBank).sort(), Object.keys(editions).sort());
+  const titles = new Set<string>();
+  for (const [desk, entries] of Object.entries(musicBank)) {
+    assert.ok(entries.length >= 18, desk);
+    assert.equal(entries.filter((m) => m.musicQuote).length * 2, entries.length, desk);
+    entries.forEach((m, i) => {
+      assert.ok(m.musicTitle.trim() && m.musicArtist.trim());
+      const title = m.musicTitle.normalize('NFKC').trim().toLowerCase();
+      assert.ok(!titles.has(title), `repeated song: ${title}`);
+      titles.add(title);
+      if (i) assert.notEqual(Boolean(entries[i - 1].musicQuote), Boolean(m.musicQuote), desk);
+      if (m.musicQuote) {
+        const count = m.musicQuote.trim().split(/\s+/u).length;
+        assert.ok(count >= 6 && count <= 14, `${count} words: ${title}`);
+      }
+    });
+  }
+});
+
+test('a scored name yields its last word before a dotted leader shrinks to one dot', () => {
+  const measure = (s: string) => Array.from(s.normalize('NFC')).length * 10;
+  for (const name of ['Trần Đỗ Bảo Lộc', 'Nguyễn Thị Hằng', 'Đặng Minh']) {
+    const narrow = wrapLedgerName(name.normalize('NFD'), measure(name) + 22, measure);
+    assert.deepEqual(narrow.map(s => s.normalize('NFC')), [name.slice(0, name.lastIndexOf(' ')), name.split(' ').at(-1)]);
+    assert.deepEqual(wrapLedgerName(name, measure(name) + 60, measure), [name]);
+  }
+  const token = 'Đỗ'.repeat(16);
+  const rows = wrapLedgerName(token, 140, measure);
+  assert.equal(rows.join(''), token);
+  assert.ok(140 - measure(rows.at(-1)!) >= 46, 'reserve room for the leader and both clearances');
+});
+
+test('every music desk mixes recognisable Vietnamese and international recordings', () => {
+  const quotedMarkets = new Set<string>();
+  for (const [desk, tracks] of Object.entries(musicBank)) {
+    const viet = tracks.filter((track) => track.musicMarket === 'VN').length;
+    const international = tracks.filter((track) => track.musicMarket === 'INTL').length;
+    assert.equal(viet + international, tracks.length, `${desk}: each recording needs a market`);
+    assert.ok(viet / tracks.length >= 0.35 && viet / tracks.length <= 0.45, desk);
+    for (const track of tracks) if (track.musicQuote) quotedMarkets.add(track.musicMarket);
+  }
+  assert.deepEqual(quotedMarkets, new Set(['VN', 'INTL']));
+});
+
+test('Shuffle visits every article/music pairing before repeating, rotating format and issue without losing the headline', () => {
+  const session = { ...editionSession, gameThumbnail: '/cover.jpg' };
+  const customHeadline = 'Hằng giữ trang nhất';
+  const seen = new Set<string>();
+  let last = buildSessionShareCardData(session, { shuffleSeed: -1, customHeadline });
+  for (let shuffleSeed = 0; shuffleSeed < editions.close.length * musicBank.close.length; shuffleSeed++) {
+    const card = buildSessionShareCardData(session, { shuffleSeed, customHeadline });
+    assert.equal(card.headline, customHeadline);
+    assert.notEqual(card.dispatch, last.dispatch);
+    assert.notEqual(card.musicTitle, last.musicTitle);
+    assert.notEqual(card.format, last.format);
+    assert.notEqual(card.issueLabel, last.issueLabel);
+    assert.equal(card.playNumber, last.playNumber, 'a new issue is not a new play');
+    const key = JSON.stringify([card.dispatch, card.musicTitle]);
+    assert.ok(!seen.has(key), `early repeat on shuffle ${shuffleSeed}`);
+    seen.add(key);
+    last = card;
+  }
+});
+
+test('every article/song pairing eventually prints in each available format', () => {
+  for (const gameThumbnail of ['/cover.jpg', '']) {
+    const session = { ...editionSession, gameThumbnail };
+    const seen = new Set<string>();
+    const runs = (gameThumbnail ? 4 : 3) * editions.close.length * musicBank.close.length;
+    for (let shuffleSeed = 0; shuffleSeed < runs; shuffleSeed++) {
+      const { headline, musicTitle, format } = buildSessionShareCardData(session, { shuffleSeed });
+      seen.add(JSON.stringify([headline, musicTitle, format]));
+    }
+    assert.equal(seen.size, runs);
+  }
+});
+
+test('format overrides never turn a pending score sheet into an edition', async () => {
+  const session = { ...editionSession, players: editionSession.players.map((p) => ({ ...p, score: undefined, isWinner: false })) };
+  assert.equal(isSessionShareable(session), false);
+  for (const format of formats) {
+    const card = buildSessionShareCardData(session, { format, shuffleSeed: 7 });
+    assert.equal(card.resultStatus, 'pending');
+    assert.equal(card.musicTitle, '');
+    assert.equal(card.musicQuote, undefined);
+    await assert.rejects(renderSessionShareCard(card), /no completed result/i);
   }
 });
 

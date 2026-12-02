@@ -1,6 +1,9 @@
 import { getMediaImage } from './mediaStorage';
 import { buildProxiedImageUrl, type SessionShareCardData } from './shareCard';
-import { W, H, M, INNER, INK, GREEN, RED, PAPER, FACE, TEXT, LABEL, type Ink, type, line, rule, pair, width, fit, wrap, lines, newsprint, readyFonts, diamond, die } from './shareCardPrint';
+import { W, H, M, INNER, INK, GREEN, RED, dateline, FACE, TEXT, LABEL, type Ink, type, line, rule, pair, width, fit, wrap, lines, safeLeading, newsprint, readyFonts, diamond, die } from './shareCardPrint';
+
+import { scoreRows, type Row, honoursSeal, ledgerFigures, leaders, wrapLedgerName } from './shareCardLedger';
+import { drawFolio, musicDesk, correspondent, fitBlock, type Block, ledger } from './shareCardFolio';
 
 export interface RenderShareCardOptions { useTablePhoto?: boolean }
 type Card = SessionShareCardData;
@@ -55,18 +58,6 @@ function loadImage(src: string, timeoutMs: number, crossOrigin = false): Promise
 
 
 const scoreFace = type(98,600);
-function dateline(c: Ink, d: Card) {
-  let place = d.locationName || '', game = d.gameTitle;
-  const ruleName = d.mode === 'coop' ? 'Co-operative' : d.mode === 'win_only' ? 'Win only' : d.lowestScoreWins ? 'Low wins' : 'High wins';
-  const fields = () => [game,place,d.durationFormatted,d.playerCountFormatted,d.dateFormatted,`No. ${d.playNumber}`,ruleName].filter(Boolean).join('  ·  ');
-  const t = fit(c,fields(),INNER,type(27,600,TEXT),19);
-  // A single dateline has finite space. Keep every field and shorten only free-form metadata.
-  while (width(c,fields(),t)>INNER && (place.length>8 || game.length>12)) {
-    if (place.length>8 && (game.length<=12 || width(c,place,t)>width(c,game,t)*.62)) place=place.slice(0,-2)+'…';
-    else game=game.slice(0,-2)+'…';
-  }
-  line(c,fields(),center,122,t,'center');
-}
 function masthead(c: Ink,d: Card) {
   const f=type(66,900,FACE), left='The Table', right='Chronicle';
   const a=width(c,left,f), b=width(c,right,f), crest=(W+a-b)/2;
@@ -75,11 +66,12 @@ function masthead(c: Ink,d: Card) {
   line(c,left,crest-46,34,f,'right');line(c,right,crest+46,34,f);
   die(c,crest,71,23);
   for(const [start,stop] of [[M,x-14],[end+14,W-M]]) if(stop-start>12){rule(c,start,70,stop,70);diamond(c,(start+stop)/2,70,3.5);}
-  pair(c,M,113,INNER);dateline(c,d);rule(c,M,157,W-M,157);
+  pair(c,M,113,INNER);dateline(c,d,122);rule(c,M,157,W-M,157);
   const headline=d.customHeadline || d.headline;
   let ht=type(56,700,FACE), he=wrap(c,headline,INNER-12,ht,true);
-  while (he.length>2 && ht.size>46){ht={...ht,size:ht.size-2};he=wrap(c,headline,INNER-12,ht,true);}
-  let y=171; lines(c,he,center,y,ht,ht.size*1.19,'center');y+=he.length*ht.size*1.19+8;
+  while (he.length>2 && ht.size>(d.customHeadline ? 30 : 46)){ht={...ht,size:ht.size-2};he=wrap(c,headline,INNER-12,ht,true);}
+  const leading = d.customHeadline ? safeLeading(c,he,ht,ht.size*1.19) : ht.size*1.19;
+  let y=171; lines(c,he,center,y,ht,leading,'center');y+=he.length*leading+8;
   const st=type(31,400,TEXT,true), sl=wrap(c,d.subhead,INNER-20,st,true);
   lines(c,sl,center,y,st,39,'center');return y+sl.length*39+20;
 }
@@ -106,21 +98,6 @@ function plate(c: Ink,img: HTMLImageElement|null,x: number,y: number,w: number,h
   }
   line(c,img ? photo ? 'Plate I.  A view from the table.' : 'Plate I.  The publisher’s cover.' : 'Plate I.  A study in chance.',x+w/2,yy+dh+11,type(26,400,TEXT,true),'center');
 }
-interface Row {name:string; pos:string; gap:string; value:string; winner:boolean}
-function scoreRows(d:Card):Row[] {
-  if(d.mode==='points') return (d.leaderboard||[]).map(p=>({name:p.playerName,pos:String(p.rank),gap:p.gapFromLeaderText||'—',value:p.scoreFormatted,winner:p.isWinner}));
-  return [...(d.winners||[]).map(p=>({name:p.playerName,winner:true})),...(d.otherPlayers||[]).map(p=>({name:p.playerName,winner:false}))].map(p=>({...p,pos:p.winner?'I':'—',gap:'',value:''}));
-}
-/** Ink seal for the citation, independent of winner count. The thin lozenge and
- * serif numeral are line work, so they remain distinct without a solid badge. */
-function honoursSeal(c: Ink, x: number, y: number) {
-  c.save(); c.strokeStyle = RED; c.lineWidth = 1.6;
-  c.beginPath(); c.moveTo(x, y - 17); c.lineTo(x + 14, y - 6);
-  c.lineTo(x + 14, y + 6); c.lineTo(x, y + 17); c.lineTo(x - 14, y + 6);
-  c.lineTo(x - 14, y - 6); c.closePath(); c.stroke();
-  line(c, 'I', x, y - 13, type(22, 700), 'center', RED); c.restore();
-}
-
 function championCitation(c: Ink, d: Card, winners: Row[], field: Row[], y: number, w: number) {
   const cx = M + w / 2, joint = winners.length > 1;
   const title = joint ? 'JOINT HONOURS' : 'FIRST HONOURS', kicker = type(23, 600, TEXT);
@@ -159,19 +136,6 @@ function championCitation(c: Ink, d: Card, winners: Row[], field: Row[], y: numb
   return y + 12;
 }
 
-// Canvas has no font-variant-numeric property. Give each numeral the same advance
-// even if the system fallback has proportional digits. Punctuation retains its own width.
-function ledgerFigures(c: Ink, font: ReturnType<typeof type>) {
-  const digit = Math.max(...Array.from('0123456789', n => width(c, n, font)));
-  const advance = (ch: string) => /[0-9]/.test(ch) ? digit : width(c, ch, font);
-  const measure = (s: string) => Array.from(s).reduce((total, ch) => total + advance(ch), 0);
-  const draw = (s: string, right: number, y: number) => {
-    let x = right - measure(s);
-    for (const ch of s) { const a = advance(ch); line(c, ch, x + a / 2, y, font, 'center'); x += a; }
-  };
-  return { measure, draw };
-}
-
 function fieldColumn(c: Ink, rows: Row[], x: number, y: number, w: number, twoColumns: boolean, points: boolean) {
   const face = type(33), note = type(28), leading = face.size + 8;
   const score = ledgerFigures(c, face), delta = ledgerFigures(c, note);
@@ -181,19 +145,14 @@ function fieldColumn(c: Ink, rows: Row[], x: number, y: number, w: number, twoCo
   const nameX = x + (points ? width(c, '8.', face) + 12 : 0);
   for (const p of rows) {
     const scoreLeft = scoreRight - score.measure(p.value);
-    const names = wrap(c, p.name, (points ? scoreLeft - 24 : x + w) - nameX, face);
+    const names = points ? wrapLedgerName(p.name, scoreLeft - nameX, s => width(c, s, face))
+      : wrap(c, p.name, x + w - nameX, face);
     if (points) line(c, `${p.pos}.`, nameX - 10, y, face, 'right');
     lines(c, names, nameX, y, face, leading);
     const lastY = y + (names.length - 1) * leading;
     if (points) {
-      const from = nameX + width(c, names[names.length - 1], face) + 9, to = scoreLeft - 9;
-      // Start from the figures: use one shared dot grid and never draw through a surname.
-      c.fillStyle = INK; c.beginPath();
-      for (let at = to; at >= from; at -= 10) {
-        const baseline = lastY + face.size * .94 - 3;
-        c.moveTo(at + 1.5, baseline); c.arc(at, baseline, 1.5, 0, Math.PI * 2);
-      }
-      c.fill(); score.draw(p.value, scoreRight, lastY);
+      leaders(c, nameX + width(c, names.at(-1) || '', face), scoreLeft, lastY + face.size * .94 - 3);
+      score.draw(p.value, scoreRight, lastY);
       delta.draw(gapText(p), x + w, lastY + (face.size - note.size) * .94);
     }
     y += names.length * leading + (twoColumns ? 24 : 12);
@@ -222,21 +181,15 @@ function standings(c: Ink, d: Card, y: number, broad: boolean, w = INNER) {
   return y;
 }
 
-// Measure before painting: the column depth is set by the copy, not by a fixed coloured panel.
+// Set both desks from their actual wrapped depths. A quotation is a paragraph of
+// its own, never a suffix on the dispatch or a substitute for the song credit.
 function column(c:Ink,d:Card,x:number,y:number,w:number,h:number) {
-  let best;
-  for(const size of [38,36,34,32,30,28,26,24]) {
-    const body=type(size), bt=wrap(c,d.dispatch,w,body), lh=Math.round(size*1.34);
-    const song=type(Math.min(36,size+1),700,TEXT), st=wrap(c,d.musicTitle,w,song), artist=type(Math.min(32,size),400,TEXT,true), at=wrap(c,d.musicArtist,w,artist);
-    const musicH=35+st.length*(song.size+6)+at.length*(artist.size+5);
-    const total=35+bt.length*lh+23+musicH;
-    best={body,bt,lh,song,st,artist,at,musicH,total}; if(total<=h) break;
+  let article: Block = correspondent(c,d,w,38), music: Block = musicDesk(c,d,w,36);
+  for (let size=38; article.h+music.h+18>h && size>17;) {
+    size--; article=correspondent(c,d,w,size); music=musicDesk(c,d,w,Math.min(36,size));
   }
-  if(!best)return;const {body,bt,lh,song,st,artist,at,musicH,total}=best;
-  const inset=Math.max(0,Math.min(19,(h-total)/3));y+=inset;
-  deskTitle(c,'From our correspondent',x,y,w);y+=35;lines(c,bt,x,y,body,lh);y+=bt.length*lh+Math.max(19,Math.min(49,h-total+22));
-  deskTitle(c,'Musical accompaniment',x,y,w);y+=35;lines(c,st,x,y,song,song.size+6);y+=st.length*(song.size+6);lines(c,at,x,y,artist,artist.size+5);
-  return y+musicH;
+  const room=Math.max(0,h-article.h-music.h), inset=Math.min(19,room/5);
+  article.draw(x,y+inset); music.draw(x,y+inset+article.h+Math.min(48,room-inset));
 }
 function story(c:Ink,d:Card,img:HTMLImageElement|null,photo:boolean,y:number,h:number) {
   const lead=Math.min(480,Math.max(352,h-26));
@@ -273,6 +226,13 @@ function competitivePage(c:Ink,d:Card,img:HTMLImageElement|null,photo:boolean,y:
     // Keep the approved plate and dispatch at their existing scale. Allow the ledger
     // to grow for unusually long names rather than squeezing either column's type.
     const reserved = 470, depth = measureDepth(c,()=>standings(c,d,0,true));
+    // Eight long joint names can consume a whole citation. In that case set the
+    // same honours/field in measured type rather than printing into the dispatch.
+    const room = Math.max(reserved, (bottom-y)*.54);
+    if (depth>room) {
+      const roll=fitBlock(34,room,s=>ledger(c,d,INNER,s,true)), ty=bottom-roll.h;
+      story(c,d,img,photo,y,ty-y-18); pair(c,M,ty-7,INNER);roll.draw(M,ty);return;
+    }
     const ty=bottom-Math.max(reserved,depth);
     story(c,d,img,photo,y,ty-y-15);standings(c,d,ty,true);return;}
   // On a small table, set the plate beside the ledger rather than stretching two names across a page.
@@ -283,19 +243,15 @@ function competitivePage(c:Ink,d:Card,img:HTMLImageElement|null,photo:boolean,y:
   rule(c,M+tableW+gutter/2,y,M+tableW+gutter/2,y+topH-4);y+=topH+12;
   pair(c,M,y,INNER);y+=16;
   // This desk runs across the folio: no short song left marooned in a tall sidebar.
-  const flute=type(37,700,TEXT),artist=type(32,400,TEXT,true),songW=INNER*.70;
-  const songLines=wrap(c,d.musicTitle,songW,flute), artistLines=wrap(c,d.musicArtist,songW,artist);
-  const musicH=39+songLines.length*43+artistLines.length*38;
-  const musicY=bottom-musicH;
+  const songW=INNER*.74, music=fitBlock(37,Math.max(115,(bottom-y)*.43),s=>musicDesk(c,d,songW,s));
+  const musicY=bottom-music.h;
   deskTitle(c,'From our correspondent',M,y,INNER);y+=36;
   let body=type(42),bt=wrap(c,d.dispatch,INNER,body);const h=musicY-y-18;
   while(bt.length*body.size*1.33>h && body.size>24){body={...body,size:body.size-1};bt=wrap(c,d.dispatch,INNER,body);}
   const bodyInset=Math.max(0,Math.min(18,(h-bt.length*body.size*1.33)/2));
   lines(c,bt,M,y+bodyInset,body,body.size*1.33);
-  rule(c,M,musicY-11,W-M,musicY-11);deskTitle(c,'Musical accompaniment',M,musicY,INNER);
-  lines(c,songLines,M,musicY+33,flute,43);
-  lines(c,artistLines,M,musicY+33+songLines.length*43,artist,38);
-  staff(c,M+songW+24,musicY+48,INNER-songW-24,54);
+  rule(c,M,musicY-11,W-M,musicY-11); music.draw(M,musicY);
+  staff(c,M+songW+24,musicY+Math.max(28,music.h/2-13),INNER-songW-24,54);
 }
 // Engraved ornament for the music desk (decorative notes, not a transcription of the song).
 function staff(c:Ink,x:number,y:number,w:number,h:number){
@@ -306,15 +262,21 @@ function staff(c:Ink,x:number,y:number,w:number,h:number){
 }
 export async function renderSessionShareCard(d: Card, options: RenderShareCardOptions = {}): Promise<Blob> {
   if(d.resultStatus!=='resolved') throw new Error('This session has no completed result to share.');
-  let photo=Boolean(options.useTablePhoto && d.tablePhotoUrl);
-  const [,loaded]=await Promise.all([readyFonts(),loadCanvasImageSafe(photo?d.tablePhotoUrl:d.coverUrl)]);
+  const cover=d.coverUrl?.trim(), table=d.tablePhotoUrl?.trim();
+  let photo=Boolean(table && (options.useTablePhoto || !cover));
+  const source=photo?table:cover, alt=photo?cover:table;
+  const [,loaded]=await Promise.all([readyFonts(),loadCanvasImageSafe(source)]);
   let image=loaded;
-  if(photo && !image){photo=false;image=await loadCanvasImageSafe(d.coverUrl);}
+  if(!image && alt && alt!==source){image=await loadCanvasImageSafe(alt);photo=!photo;}
   const canvas=document.createElement('canvas');canvas.width=W;canvas.height=H;
   const c=canvas.getContext('2d',{alpha:false});if(!c)throw new Error('Canvas 2D unavailable');
   c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';newsprint(c);
-  const y=masthead(c,d),bottom=H-82;
-  if(d.mode==='coop') coopPage(c,d,image,photo,y,bottom);else competitivePage(c,d,image,photo,y,bottom);
+  const bottom=H-82;
+  if(d.format==='gazette' || d.format==='almanac' || d.format==='cover_extra') drawFolio(c,d,image,photo,bottom);
+  else {
+    const y=masthead(c,d);
+    if(d.mode==='coop') coopPage(c,d,image,photo,y,bottom);else competitivePage(c,d,image,photo,y,bottom);
+  }
   pair(c,M,bottom+13,INNER);line(c,d.footer,center,bottom+25,fit(c,d.footer,INNER,type(29,400,TEXT,true),19),'center');
   return new Promise((ok,fail)=>canvas.toBlob(b=>b?ok(b):fail(new Error('PNG export failed')),'image/png'));
 }

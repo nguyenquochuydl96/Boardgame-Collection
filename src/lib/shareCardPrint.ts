@@ -1,14 +1,26 @@
+import type { SessionShareCardData } from './shareCard';
+
 // Primitives in print pixels; no dependency on viewport, theme or device pixel ratio.
 export const W = 1080, H = 1350, M = 38, INNER = W - 2 * M;
 export const PAPER = '#F1E9D6', INK = '#15120F', RED = '#8A231B', GREEN = '#1E5238';
-export const FACE = '"Playfair Display", Georgia, "Times New Roman", serif';
-export const TEXT = '"Newsreader", Georgia, "Times New Roman", serif';
-export const LABEL = '"Be Vietnam Pro", Arial, sans-serif';
+const serif = 'Georgia, "Times New Roman", serif';
+export const FACE = { family: `"Playfair Display", ${serif}`, trackingEm: 0 };
+export const TEXT = { family: `"EB Garamond", ${serif}`, trackingEm: 0 };
+export const LABEL = { ...TEXT, trackingEm: 0.055 };
 export type Ink = CanvasRenderingContext2D;
-export interface Type { size: number; weight?: number; italic?: boolean; face?: string }
-export const type = (size: number, weight = 400, face = TEXT, italic = false): Type => ({ size, weight, face, italic });
+export interface Type { size: number; weight: number; italic: boolean; face: typeof TEXT }
+export function type(size: number, weight = 500, face = TEXT, italic = false): Type {
+  // Map the renderer’s requested emphasis to actual cuts, never a synthetic weight or slant.
+  const cut = face === FACE ? (weight >= 900 ? 900 : 700)
+    : face === LABEL || (!italic && weight >= 700) ? 700 : 500;
+  return { size, weight: cut, face, italic: face === TEXT && italic };
+}
+const font = (t: Type) => `${t.italic ? 'italic ' : ''}${t.weight} ${t.size}px ${t.face.family}`;
 export function set(c: Ink, t: Type) {
-  c.font = `${t.italic ? 'italic ' : ''}${t.weight || 400} ${t.size}px ${t.face || TEXT}`;
+  c.font = font(t);
+  // Native spacing keeps kerning and Vietnamese clusters intact in both measureText and fillText.
+  // Older canvases without letterSpacing measure and paint the same untracked text.
+  if ('letterSpacing' in c) c.letterSpacing = `${t.face.trackingEm * t.size}px`;
 }
 export function line(c: Ink, s: string, x: number, y: number, t: Type, align: CanvasTextAlign = 'left', color = INK) {
   set(c,t); c.fillStyle = color; c.textAlign = align; c.textBaseline = 'alphabetic'; c.fillText(s,x,y+t.size*.94);
@@ -47,16 +59,39 @@ export function wrap(c: Ink,s: string,w: number,t: Type,balanced = false): strin
   }
   return lines;
 }
+// Playfair's stacked Vietnamese accents can rise above the normal em box.
+// Reserve actual descent + next ascent; only loosen the leading where ink needs it.
+export function safeLeading(c: Ink, rows: string[], t: Type, nominal: number) {
+  set(c, t);
+  let step = nominal, prev: TextMetrics | undefined;
+  for (const row of rows) {
+    const m = c.measureText(row);
+    if (prev) step = Math.max(step, Math.ceil(prev.actualBoundingBoxDescent + m.actualBoundingBoxAscent + 3));
+    prev = m;
+  }
+  return step;
+}
 export function lines(c: Ink, rows: string[], x: number, y: number, t: Type, leading: number, align: CanvasTextAlign = 'left', color = INK) {
   rows.forEach((row,i)=>line(c,row,x,y+i*leading,t,align,color));
 }
 export async function readyFonts() {
   if (!document.fonts) return;
   const sample='Nguyễn Trần Đỗ Bảo Lộc Hằng Thủy Đặng ẮẲẴẶẦỄỒỞỰỴ';
-  const load = Promise.all([type(64,900,FACE),type(52,700,FACE),type(40,700,TEXT),type(96,600,TEXT),type(32),type(30,400,TEXT,true),type(22,600,LABEL)].map(t =>
-    document.fonts.load(`${t.italic?'italic ':''}${t.weight} ${t.size}px ${t.face}`,sample))).then(()=>document.fonts.ready);
+  const load = async () => {
+    // An export may start before the non-blocking stylesheet has registered its faces.
+    // FontFaceSet.load would otherwise resolve successfully with *no* matching FontFaces.
+    const sheet = document.querySelector<HTMLLinkElement>('#app-fonts');
+    if (sheet && sheet.media === 'print' && !sheet.sheet) {
+      await new Promise<void>((resolve, reject) => {
+        sheet.addEventListener('load', () => resolve(), { once: true });
+        sheet.addEventListener('error', () => reject(new Error('Font stylesheet unavailable')), { once: true });
+      });
+    }
+    const cuts = [type(64,900,FACE), type(52,700,FACE), type(32), type(30,500,TEXT,true), type(22,700,LABEL)];
+    await Promise.all(cuts.map(cut => document.fonts.load(font(cut), sample)));
+  };
   let id: ReturnType<typeof setTimeout> | undefined;
-  try { await Promise.race([load,new Promise<void>(done=>{id=setTimeout(done,2500);})]); } catch { /* Offline: use system serif. */ }
+  try { await Promise.race([load(),new Promise<void>(done=>{id=setTimeout(done,2500);})]); } catch { /* Offline: use system serif. */ }
   finally { clearTimeout(id); }
 }
 export function newsprint(c: Ink) {
@@ -70,6 +105,19 @@ export function newsprint(c: Ink) {
 export function diamond(c: Ink,x: number,y: number,r: number) {
   c.fillStyle=INK;c.beginPath();c.moveTo(x,y-r);c.lineTo(x+r,y);c.lineTo(x,y+r);c.lineTo(x-r,y);c.closePath();c.fill();
 }
+export function dateline(c: Ink, d: SessionShareCardData, y: number) {
+  let place = d.locationName || '', game = d.gameTitle;
+  const ruleName = d.mode === 'coop' ? 'Co-operative' : d.mode === 'win_only' ? 'Win only' : d.lowestScoreWins ? 'Low wins' : 'High wins';
+  const fields = () => [game,place,d.durationFormatted,d.playerCountFormatted,d.dateFormatted,d.issueLabel,ruleName].filter(Boolean).join('  ·  ');
+  const t = fit(c,fields(),INNER,type(27,600,TEXT),19);
+  // A single dateline has finite space. Keep every field and shorten only free-form metadata.
+  while (width(c,fields(),t)>INNER && (place.length>8 || game.length>12)) {
+    if (place.length>8 && (game.length<=12 || width(c,place,t)>width(c,game,t)*.62)) place=place.slice(0,-2)+'…';
+    else game=game.slice(0,-2)+'…';
+  }
+  line(c,fields(),W/2,y,t,'center');
+}
+
 // An engraved die, drawn as three facets rather than an emoji or an avatar sticker.
 export function die(c: Ink,x: number,y: number,r: number) {
   c.save(); c.translate(x,y); c.scale(r,r); c.strokeStyle=INK;c.lineWidth=.055;
