@@ -1,4 +1,4 @@
-import type { SessionShareCardData } from './shareCard';
+import type { SessionShareCardData, ShareCardFormat } from './shareCard';
 
 // Primitives in print pixels; no dependency on viewport, theme or device pixel ratio.
 export const W = 1080, H = 1350, M = 38, INNER = W - 2 * M;
@@ -7,6 +7,13 @@ const serif = 'Georgia, "Times New Roman", serif';
 export const FACE = { family: `"Playfair Display", ${serif}`, trackingEm: 0 };
 export const TEXT = { family: `"EB Garamond", ${serif}`, trackingEm: 0 };
 export const LABEL = { ...TEXT, trackingEm: 0.055 };
+export const NAMEPLATE = ['THỜI BÁO', 'BÀN GAME'] as const;
+const editionLabel: Record<ShareCardFormat, string> = {
+  broadsheet: 'Số thường', cover_extra: 'Bản phóng sự ảnh', gazette: 'Tin buổi tối', almanac: 'Bản tổng kết',
+};
+export const TEAM_RESULT = 'KẾT QUẢ CỦA ĐỘI';
+export const teamVerdict = (won: boolean) => won ? 'Thắng' : 'Thua';
+export const plateCaption = (kind: 'photo' | 'cover' | 'dice') => kind === 'photo' ? 'Ảnh tại bàn chơi.' : '';
 export type Ink = CanvasRenderingContext2D;
 export interface Type { size: number; weight: number; italic: boolean; face: typeof TEXT }
 export function type(size: number, weight = 500, face = TEXT, italic = false): Type {
@@ -105,17 +112,51 @@ export function newsprint(c: Ink) {
 export function diamond(c: Ink,x: number,y: number,r: number) {
   c.fillStyle=INK;c.beginPath();c.moveTo(x,y-r);c.lineTo(x+r,y);c.lineTo(x,y+r);c.lineTo(x-r,y);c.closePath();c.fill();
 }
-export function dateline(c: Ink, d: SessionShareCardData, y: number) {
-  let place = d.locationName || '', game = d.gameTitle;
-  const ruleName = d.mode === 'coop' ? 'Co-operative' : d.mode === 'win_only' ? 'Win only' : d.lowestScoreWins ? 'Low wins' : 'High wins';
-  const fields = () => [game,place,d.durationFormatted,d.playerCountFormatted,d.dateFormatted,d.issueLabel,ruleName].filter(Boolean).join('  ·  ');
-  const t = fit(c,fields(),INNER,type(27,600,TEXT),19);
-  // A single dateline has finite space. Keep every field and shorten only free-form metadata.
-  while (width(c,fields(),t)>INNER && (place.length>8 || game.length>12)) {
-    if (place.length>8 && (game.length<=12 || width(c,place,t)>width(c,game,t)*.62)) place=place.slice(0,-2)+'…';
-    else game=game.slice(0,-2)+'…';
+export function dateline(c: Ink, d: SessionShareCardData, y: number, w = INNER) {
+  const ruleName = d.mode === 'coop' ? 'Đồng đội' : d.mode === 'win_only' ? 'Không tính điểm'
+    : d.lowestScoreWins ? 'Điểm thấp thắng' : 'Điểm cao thắng';
+  const text = [d.gameTitle, d.locationName, d.durationFormatted, d.playerCountFormatted, d.dateFormatted, d.issueLabel, ruleName]
+    .filter(Boolean).join(' · ');
+  const t = fit(c, text, w, type(27, 600), 19);
+  if (width(c, text, t) <= w) {
+    const m = c.measureText(text), baseline = y + 15 + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
+    line(c, text, W / 2, baseline - t.size * .94, t, 'center'); return;
   }
-  line(c,fields(),W/2,y,t,'center');
+  // Keep even a long imported game or venue name intact inside the same dateline band.
+  for (let size = 17; size >= 1; size--) {
+    const small = type(size), rows = wrap(c, text, w, small, true);
+    const step = safeLeading(c, rows, small, size + 1);
+    const ascent = c.measureText(rows[0]).actualBoundingBoxAscent;
+    const depth = ascent + (rows.length - 1) * step + c.measureText(rows[rows.length - 1]).actualBoundingBoxDescent;
+    if (depth <= 32 || size === 1) {
+      lines(c, rows, W / 2, y + 14 - depth / 2 + ascent - size * .94, small, step, 'center');
+      break;
+    }
+  }
+}
+
+/** Print the complete running head, including the dateline's closing rule. */
+export function pressMasthead(c: Ink, format: ShareCardFormat, d: SessionShareCardData): number {
+  const mid = W / 2, label = editionLabel[format], kicker = type(23, 500, TEXT, true);
+  const half = width(c, label, kicker) / 2 + 15;
+  pair(c, M, 31, mid - half - M); pair(c, mid + half, 31, mid - half - M);
+  line(c, label, mid, 19, kicker, 'center', RED);
+
+  const [left, right] = NAMEPLATE, gutter = 76;
+  const title = fit(c, left + right, INNER - gutter - 12, type(65, 900, FACE), 38);
+  const crest = mid + (width(c, left, title) - width(c, right, title)) / 2;
+  // Centre the actual capitals (including the stacked accents) around the engraved mark.
+  const m = c.measureText(left + right), cy = 83;
+  const top = cy + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2 - title.size * .94;
+  line(c, left, crest - gutter / 2, top, title, 'right');
+  line(c, right, crest + gutter / 2, top, title);
+  die(c, crest, cy - 1, 22);
+
+  rule(c, M, 127, W - M, 127, 1.8);
+  dateline(c, d, 132);
+  const bottom = 168;
+  rule(c, M, bottom, W - M, bottom);
+  return bottom;
 }
 
 // An engraved die, drawn as three facets rather than an emoji or an avatar sticker.

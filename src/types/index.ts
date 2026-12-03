@@ -78,6 +78,7 @@ export interface Player {
   name: string;
   nickname?: string;             // Nickname / Title (e.g. "The Dice King", "Euro Mastermind")
   avatar?: string;               // emoji, image URL, or base64 data
+  avatarIsDefault?: boolean;     // Generated preset, not a personal portrait; absent on older profiles.
   color: string;                 // hex color for charts/badges
   createdAt: string;
   bio?: string;                  // Quote / Personal bio

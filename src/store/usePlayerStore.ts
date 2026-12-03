@@ -31,6 +31,7 @@ export const usePlayerStore = create<PlayerStore>()(
         const newPlayer: Player = {
           ...playerData,
           avatar: playerData.avatar?.trim() || defaultBg.emoji,
+          avatarIsDefault: playerData.avatar?.trim() ? playerData.avatarIsDefault : true,
           color: playerData.color || defaultBg.color,
           id: generateId(),
           createdAt: new Date().toISOString(),
@@ -49,6 +50,7 @@ export const usePlayerStore = create<PlayerStore>()(
           const registeredGuest: Player = {
             ...guest,
             avatar: guest.avatar?.trim() || bg?.emoji || '🎲',
+            avatarIsDefault: bg ? true : guest.avatarIsDefault,
             color: guest.color || bg?.color || '#a855f7',
             isGuest: true,
           };
@@ -67,7 +69,7 @@ export const usePlayerStore = create<PlayerStore>()(
             const mapped = newPlayers.map((p) => {
               if (!p.avatar || !p.avatar.trim()) {
                 const bg = getDeterministicAvatar(p.name || p.id);
-                return { ...p, avatar: bg.emoji, color: p.color || bg.color };
+                return { ...p, avatar: bg.emoji, avatarIsDefault: true, color: p.color || bg.color };
               }
               return p;
             });
@@ -82,7 +84,7 @@ export const usePlayerStore = create<PlayerStore>()(
             .map((p) => {
               if (!p.avatar || !p.avatar.trim()) {
                 const bg = getDeterministicAvatar(p.name || p.id);
-                return { ...p, avatar: bg.emoji, color: p.color || bg.color };
+                return { ...p, avatar: bg.emoji, avatarIsDefault: true, color: p.color || bg.color };
               }
               return p;
             });

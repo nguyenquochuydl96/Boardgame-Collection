@@ -56,7 +56,7 @@ const scoringSheetSnapshot = (value: unknown): boolean =>
 const gameRequired = { ...ids('id', 'name'), thumbnail: portableMedia, image: portableMedia, description: text, minPlayers: finite, maxPlayers: finite, playingTime: finite, yearPublished: finite, status: oneOf('own', 'lent_out', 'borrowed', 'rented', 'sold', 'wishlist', 'previously_owned'), addedDate: date };
 const gameOptional = { bggId: nonempty, bggRating: finite, scoringMode: oneOf('points', 'win_only', 'coop'), lowestScoreWins: bool, purchasePrice: finite, sellPrice: finite, ...strings('lentToName', 'lentDate', 'notes'), tags: stringArray };
 const playerRequired = { ...ids('id', 'name'), color: nonempty, createdAt: date };
-const playerOptional = { ...strings('nickname', 'bio', 'playStyle', 'specialtyGameId', 'specialtyGameName', 'weaknessGameId', 'weaknessGameName', 'favoriteGameId', 'favoriteGameName'), avatar: portableMedia, isGuest: bool };
+const playerOptional = { ...strings('nickname', 'bio', 'playStyle', 'specialtyGameId', 'specialtyGameName', 'weaknessGameId', 'weaknessGameName', 'favoriteGameId', 'favoriteGameName'), avatar: portableMedia, avatarIsDefault: bool, isGuest: bool };
 const locationRequired = { ...ids('id', 'name'), createdAt: date };
 const locationOptional = { ...strings('address', 'notes'), isDefault: bool };
 const sessionRequired = { ...ids('id', 'gameId', 'gameName'), gameThumbnail: portableMedia, datePlayed: date, players: Array.isArray, firstPlayerMethod: oneOf('random_wheel', 'manual', 'previous_loser', 'previous_winner'), createdAt: date };

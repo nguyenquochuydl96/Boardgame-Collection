@@ -70,6 +70,7 @@ export const PlayerFormModal: React.FC<PlayerFormModalProps> = ({
   const [name, setName] = useState('');
   const [nickname, setNickname] = useState('');
   const [avatar, setAvatar] = useState('');
+  const [avatarIsDefault, setAvatarIsDefault] = useState<boolean | undefined>(true);
   const [avatarTab, setAvatarTab] = useState<'preset' | 'upload' | 'url'>('preset');
   const [urlInput, setUrlInput] = useState('');
   const [color, setColor] = useState(PLAYER_COLORS[0]);
@@ -88,6 +89,7 @@ export const PlayerFormModal: React.FC<PlayerFormModalProps> = ({
       setName(player.name || '');
       setNickname(player.nickname || '');
       setAvatar(player.avatar || '');
+      setAvatarIsDefault(player.avatarIsDefault);
       setColor(player.color || PLAYER_COLORS[0]);
       setPlayStyle(player.playStyle || '');
       setSpecialtyGameId(player.specialtyGameId || '');
@@ -112,6 +114,7 @@ export const PlayerFormModal: React.FC<PlayerFormModalProps> = ({
       setName('');
       setNickname('');
       setAvatar(defaultBg.emoji);
+      setAvatarIsDefault(true);
       setColor(defaultBg.color || PLAYER_COLORS[0]);
       setPlayStyle('');
       setSpecialtyGameId('');
@@ -134,6 +137,7 @@ export const PlayerFormModal: React.FC<PlayerFormModalProps> = ({
       const compressedDataUrl = await compressImageToDataUrl(file, 480, 0.85);
       const idbRef = await saveMediaImage(compressedDataUrl);
       setAvatar(idbRef);
+      setAvatarIsDefault(false);
     } catch (err) {
       console.error('Failed to compress or store avatar image:', err);
       setUploadError('Could not save avatar image to IndexedDB storage. Free up device storage or check browser storage permissions before trying again.');
@@ -146,6 +150,7 @@ export const PlayerFormModal: React.FC<PlayerFormModalProps> = ({
   const handleApplyUrl = () => {
     if (!urlInput.trim()) return;
     setAvatar(urlInput.trim());
+    setAvatarIsDefault(false);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -160,6 +165,7 @@ export const PlayerFormModal: React.FC<PlayerFormModalProps> = ({
       name: name.trim(),
       nickname: nickname.trim() || undefined,
       avatar: avatar || getDeterministicAvatar(name).emoji,
+      avatarIsDefault: avatar ? avatarIsDefault : true,
       color,
       playStyle: playStyle || undefined,
       specialtyGameId: specialtyGameId || undefined,
@@ -305,6 +311,7 @@ export const PlayerFormModal: React.FC<PlayerFormModalProps> = ({
                   title={item.name}
                   onClick={() => {
                     setAvatar(item.emoji);
+                    setAvatarIsDefault(false);
                     if (!player) setColor(item.color);
                   }}
                   className={cn(

@@ -348,13 +348,14 @@ export function parseBGCatalogJsonObject(
   const players: Player[] = Array.from(playerMap.values()).map((p) => {
     // Resolve avatar: check if in imageMap (from zip), else fallback
     const imageName = p.image ? p.image.replace(/^.*[\\/]/, '') : null;
-    const avatar =
-      (imageName && imageMap[imageName]) || (p.me === 1 ? '👑' : '🎲');
+    const portrait = imageName && imageMap[imageName];
+    const avatar = portrait || (p.me === 1 ? '👑' : '🎲');
 
     return {
       id: `player-${p.id}`,
       name: (p.name || 'Player').trim(),
       avatar,
+      avatarIsDefault: !portrait,
       color: PLAYER_COLORS[colorIdx++ % PLAYER_COLORS.length],
       createdAt: new Date().toISOString(),
     };

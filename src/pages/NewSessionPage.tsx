@@ -792,6 +792,7 @@ export const NewSessionPage: React.FC = () => {
       const created = addPlayerToStore({
         name: trimmed,
         avatar: '🎲',
+        avatarIsDefault: true,
         color,
       });
       setSelectedPlayerIds((prev) => [...prev, created.id]);

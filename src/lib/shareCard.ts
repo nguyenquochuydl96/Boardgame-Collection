@@ -1,17 +1,16 @@
 import { BoardGame, GameLocation, PlaySession, Player } from '../types';
 import { getDeterministicAvatar } from './boardgameAvatars';
 import {
-  formatCount,
-  formatDate,
-  formatDuration,
-  formatNumber,
   normalizeLocationKey,
   resolveAvatarImage,
 } from './utils';
 import { resolveSessionLowestScoreWins, resolveSessionTeamScore } from './sessionResults';
 import { resolveShareResult } from './sessionShareEligibility';
 import { editions, type Desk } from './shareCardEditions';
-import { musicBank } from './shareCardMusic';
+import { getSoundtrackVi } from './shareCardSoundtrackVi';
+
+const numberVi = new Intl.NumberFormat('vi-VN');
+const formatNumber = (n: number) => numberVi.format(n);
 
 export type ShareCardMode = 'points' | 'win_only' | 'coop';
 export type ShareCardResultStatus = 'resolved' | 'pending';
@@ -44,7 +43,7 @@ export interface ShareCardPointsPlayer extends ShareCardPlayerAvatar {
   scoreFormatted: string;
   isWinner: boolean;
   scorePercentage: number; // 0 to 100
-  microTag?: string; // e.g. "+32 pts margin", "Photo Finish · +1 pt", "Shared Victory"
+  microTag?: string; // e.g. "+32 điểm cách biệt", "Sát nút · +1 pt", "Đồng hạng nhất"
   gapFromLeaderText?: string; // e.g. "-32" or "+4"
 }
 
@@ -81,7 +80,7 @@ export interface SessionShareCardData {
   playNumber: number;
   isNewRecord: boolean;
   lowestScoreWins: boolean;
-  calloutBadge: string; // e.g. "★ NEW RECORD", "BLOWOUT · +32", "PHOTO FINISH · +1", "3 WINNERS"
+  calloutBadge: string; // e.g. "★ KỶ LỤC MỚI", "THẮNG ĐẬM · +32", "SÁT NÚT · +1", "3 NGƯỜI CÙNG THẮNG"
   winnerGameStreak?: number; // e.g. 3 for 3-win streak on this specific game
   ticketSerial: string; // e.g. "NO. 0041"
   ticketBarcode: string; // e.g. "HEO-41-20261122"
@@ -163,20 +162,27 @@ export function buildProxiedImageUrl(url?: string | null, width = 800): string {
   return trimmed;
 }
 
-/**
- * Resolves avatar data (photo url, emoji, custom color, and initials monogram)
- * for a player using the player store or deterministic boardgame fallbacks.
- */
+/** A shared win has either one/two equal cameos or none. Never single out two
+ * people from a larger group, and never fetch personal photos for an open result. */
+export function getShareCardHonourees(card: SessionShareCardData): ShareCardWinnerPlayer[] {
+  if (card.resultStatus !== 'resolved' || card.mode === 'coop') return [];
+  const group = card.mode === 'points' ? card.leaderboard?.filter(p => p.isWinner) : card.winners;
+  return group && group.length <= 2 ? group : [];
+}
+
+/** A generated app avatar is not a personal portrait. Keep the monogram for print. */
 function resolvePlayerAvatar(
   player: Player | undefined,
   name: string
 ): ShareCardPlayerAvatar {
   const defaultBg = getDeterministicAvatar(name);
-  const rawAvatar = player?.avatar || defaultBg.emoji;
+  const rawAvatar = player?.avatar?.trim();
   const color = player?.color || defaultBg.color;
   const avatarImageUrl = resolveAvatarImage(rawAvatar);
-  const avatarEmoji =
-    !avatarImageUrl && rawAvatar ? rawAvatar : !avatarImageUrl ? defaultBg.emoji : undefined;
+  const automatic = player?.avatarIsDefault ?? (player?.isGuest && rawAvatar === '🎲');
+  const avatarEmoji = !avatarImageUrl && !automatic && rawAvatar && rawAvatar.length <= 32 &&
+    /[\p{Extended_Pictographic}\p{Regional_Indicator}\u20E3]/u.test(rawAvatar) && !/\s/u.test(rawAvatar)
+    ? rawAvatar : undefined;
 
   const words = name.normalize('NFC').trim().split(/\s+/);
   const initials = words.length > 1 ? [words[0], words[words.length - 1]] : words;
@@ -217,17 +223,36 @@ function selectFormat(sessionKey: number, shuffle: number, hasImage: boolean, pa
   return pool[modulo(stableHash(`format:${sessionKey}`) % pool.length + modulo(shuffle, pool.length) + run, pool.length)];
 }
 
-function selectEdition(desk: Desk, sessionKey: number, shuffle: number, customHeadline?: string) {
-  const articles = editions[desk], music = musicBank[desk];
-  // The music wheel visits every track once per lap. Start the next lap one
-  // article further along: even when the wheel sizes share factors, a song
-  // meets every article before an article/song pairing is repeated.
-  const slot = modulo(shuffle, music.length);
-  const lap = Math.floor(shuffle / music.length);
-  const article = articles[modulo(sessionKey % articles.length + slot + lap, articles.length)];
-  const track = music[(stableHash(`music:${sessionKey}`) % music.length + slot) % music.length];
-  return { ...article, musicTitle: track.musicTitle, musicArtist: track.musicArtist,
-    musicQuote: track.musicQuote, headline: customHeadline ?? article.headline };
+type Newsroom = Parameters<typeof getSoundtrackVi>[0];
+
+function selectEdition(facts: Newsroom, sessionKey: number, shuffle: number, customHeadline?: string) {
+  const articles = editions[facts.desk], tracks = getSoundtrackVi(facts);
+  // A historical sheet can refer to an absent winner. Print the issue without
+  // a dedication rather than inventing a recipient or wrapping a zero-length list.
+  const a = articles.length, m = Math.max(1, tracks.length);
+  // Visit every issue once per 12 shuffles, and every feasible article/song
+  // pair before repeating. Advance one article when both wheels realign.
+  let gcd = a, n = m;
+  while (n) [gcd, n] = [n, gcd % n];
+  const lap = Math.floor(modulo(shuffle, a * m) / (a * m / gcd));
+  // A two-lap cycle uses three places instead of one so its wrap does not
+  // repeat the last headline. Three is odd, hence still visits both residues.
+  const phase = lap * (gcd === 2 ? 3 : 1);
+  const article = articles[modulo(sessionKey % a + modulo(shuffle, a) + phase, a)];
+  const track = tracks[modulo(shuffle, m)]; // best match opens the issue; Shuffle cycles only through valid alternatives
+  const names = facts.roster.filter(p => p.won).map(p => p.name);
+  const first = facts.mode === 'coop' ? 'cả bàn' : names.length > 2 ? 'nhóm về nhất' : names.join(' và ');
+  const runners = facts.roster.filter(p => !p.won && Number.isFinite(p.score))
+    .sort((a, b) => facts.lowest ? a.score! - b.score! : b.score! - a.score!);
+  const score = facts.roster.find(p => p.won)?.score, next = runners[0];
+  const words = { nhat: first, soNguoi: String(facts.roster.length), van: facts.gameTitle,
+    // Score-specific placeholders are used only on a single-winner, measured close/blowout desk.
+    nhi: next && runners[1]?.score !== next.score ? next.name : 'nhóm về nhì',
+    cach: score !== undefined && next?.score !== undefined ? formatNumber(Math.abs(score - next.score)) : '',
+    diemNhat: score === undefined ? '' : formatNumber(score) };
+  const fill = (copy: string) => copy.replace(/\{(nhat|soNguoi|van|nhi|cach|diemNhat)\}/g, (_, k: keyof typeof words) => words[k]);
+  return { ...(track ?? { musicTitle: '', musicArtist: '' }), headline: customHeadline ?? fill(article.headline), subhead: fill(article.subhead),
+    dispatch: fill(article.dispatch), footer: fill(article.footer), pairCount: a * m };
 }
 
 /** The eighth row becomes an overflow notice only when the roster exceeds eight. */
@@ -258,13 +283,13 @@ export function buildSessionShareCardData(
   const { mode, resolved, winnerIds, coopOutcome } = resolveShareResult(session, game);
 
   // 2. Resolve common metadata
-  const gameTitle = (game?.name || session.gameName || 'Unknown Game').trim();
+  const gameTitle = (game?.name || session.gameName || 'Trò chơi chưa rõ tên').trim();
   const coverUrl = game?.image?.trim() || game?.thumbnail?.trim() || session.gameThumbnail?.trim() || '';
   const tablePhotoUrl = Array.isArray(session.photos)
     ? session.photos.find((photo) => typeof photo === 'string' && photo.trim())?.trim() : undefined;
   const hasPlate = Boolean(coverUrl || tablePhotoUrl);
   const calendarDate = extractCalendarDate(session.datePlayed);
-  const dateFormatted = formatDate(calendarDate || session.datePlayed);
+  const dateFormatted = calendarDate ? calendarDate.split('-').reverse().join('/') : 'Chưa rõ ngày';
   const filenameDate = calendarDate || 'play';
 
   // Canonical venue lookup
@@ -277,18 +302,19 @@ export function buildSessionShareCardData(
   }
 
   const venueDateFormatted = locationName
-    ? `Played at ${locationName} · ${dateFormatted}`
-    : `Played on ${dateFormatted}`;
+    ? `${locationName} · ${dateFormatted}`
+    : dateFormatted;
 
   // Duration
   let durationFormatted: string | undefined;
-  if (typeof session.durationMinutes === 'number' && session.durationMinutes > 0) {
-    durationFormatted = formatDuration(session.durationMinutes);
+  if (typeof session.durationMinutes === 'number' && Number.isFinite(session.durationMinutes) && session.durationMinutes > 0) {
+    const minutes = Math.round(session.durationMinutes), hours = Math.floor(minutes / 60);
+    durationFormatted = [hours && `${hours} giờ`, minutes % 60 && `${minutes % 60} phút`].filter(Boolean).join(' ') || undefined;
   }
 
   // Player count
   const rawPlayers = Array.isArray(session.players) ? session.players : [];
-  const playerCountFormatted = formatCount(rawPlayers.length, 'player');
+  const playerCountFormatted = `${rawPlayers.length} người`;
 
   // Player map lookup
   const playerStoreMap = new Map<string, Player>();
@@ -300,7 +326,7 @@ export function buildSessionShareCardData(
 
   const getPlayerDetails = (p: { playerId: string; playerName?: string }) => {
     const storePlayer = playerStoreMap.get(p.playerId);
-    const resolvedName = (storePlayer?.name || p.playerName || 'Player').trim();
+    const resolvedName = (storePlayer?.name || p.playerName || 'Người chơi').trim();
     const avatar = resolvePlayerAvatar(storePlayer, resolvedName);
     return { playerId: p.playerId, playerName: resolvedName, ...avatar };
   };
@@ -327,10 +353,10 @@ export function buildSessionShareCardData(
 
   const sessionIndex = orderedSessions.findIndex((s) => s.id === session.id);
   const playNumber = sessionIndex >= 0 ? sessionIndex + 1 : orderedSessions.length;
-  const playIndexFormatted = `Play #${formatNumber(playNumber)}`;
+  const playIndexFormatted = `Ván số ${formatNumber(playNumber)}`;
 
   // Clean print serial, barcode, and colophon (never raw ISO timestamp)
-  const ticketSerial = `NO. ${String(playNumber).padStart(4, '0')}`;
+  const ticketSerial = `SỐ ${String(playNumber).padStart(4, '0')}`;
   const dateCompact = (calendarDate || '').replace(/-/g, '') || '20261124';
   const ticketBarcode = `HEO-${playNumber}-${dateCompact}`;
   const colophonText = `${playIndexFormatted.toUpperCase()} · ${dateFormatted.toUpperCase()}`;
@@ -338,22 +364,24 @@ export function buildSessionShareCardData(
   const resultStatus: ShareCardResultStatus = resolved ? 'resolved' : 'pending';
   const base = {
     mode, gameTitle, coverUrl, tablePhotoUrl, dateFormatted, filenameDate, colophonText,
-    issueLabel: `No. ${playNumber}${resolvedShuffleSeed ? `.${Math.abs(resolvedShuffleSeed) + 1}` : ''}`,
+    issueLabel: `Số ${playNumber}${resolvedShuffleSeed ? `.${Math.abs(resolvedShuffleSeed) + 1}` : ''}`,
     locationName, venueDateFormatted, durationFormatted, playerCountFormatted, playIndexFormatted,
     playNumber, ticketSerial, ticketBarcode,
     resultStatus,
     isNewRecord: false, lowestScoreWins: false,
     shuffleSeed: resolvedShuffleSeed, customHeadline: resolvedCustomHeadline, customCaption: resolvedCustomHeadline,
   };
-  const presentation = (desk: Desk, calloutBadge: string) => resolved ? {
-    ...selectEdition(desk, sessionKey, resolvedShuffleSeed, resolvedCustomHeadline),
-    format: context.format ?? selectFormat(sessionKey, resolvedShuffleSeed, hasPlate, editions[desk].length * musicBank[desk].length),
-    kicker: 'THE TABLE CHRONICLE', stamp: calloutBadge, calloutBadge,
-  } : {
-    format: context.format,
-    kicker: 'SESSION REPORT', stamp: 'PENDING', calloutBadge: 'RESULT PENDING',
-    headline: resolvedCustomHeadline ?? 'Result pending', subhead: 'No final result is available.',
-    dispatch: '', musicTitle: '', musicArtist: '', footer: '',
+  const presentation = (desk: Desk, calloutBadge: string) => {
+    if (!resolved) return { format: context.format, kicker: 'TIN BÀN ĐẤU', stamp: 'CHƯA CHỐT',
+      calloutBadge: 'CHƯA CHỐT KẾT QUẢ', headline: resolvedCustomHeadline ?? 'Chưa chốt kết quả',
+      subhead: 'Ván này chưa có kết quả cuối cùng.', dispatch: '', musicTitle: '', musicArtist: '', footer: '' };
+    const { pairCount, ...copy } = selectEdition({ desk, mode, gameTitle,
+      roster: rawPlayers.map(p => ({ name: getPlayerDetails(p).playerName, score: Number.isFinite(p.score) ? p.score : undefined, won: winnerIds.has(p.playerId) })),
+      lowest: mode === 'points' && resolveSessionLowestScoreWins(session, game),
+      durationMinutes: session.durationMinutes, teamScore: mode === 'coop' ? resolveSessionTeamScore(session) : undefined,
+    }, sessionKey, resolvedShuffleSeed, resolvedCustomHeadline);
+    return { ...copy, format: context.format ?? selectFormat(sessionKey, resolvedShuffleSeed, hasPlate, pairCount),
+      kicker: 'THỜI BÁO BÀN GAME', stamp: calloutBadge, calloutBadge };
   };
   const tableDesk = rawPlayers.length >= 5 ? 'crowded' : 'standard';
 
@@ -361,7 +389,7 @@ export function buildSessionShareCardData(
     const teamScore = resolveSessionTeamScore(session);
     const team = visibleRoster(rawPlayers.map(getPlayerDetails));
     return {
-      ...base, ...presentation(coopOutcome === 'won' ? 'coopWon' : 'coopLost', coopOutcome === 'won' ? 'TEAM VICTORY' : 'TEAM DEFEAT'),
+      ...base, ...presentation(coopOutcome === 'won' ? 'coopWon' : 'coopLost', coopOutcome === 'won' ? 'CẢ BÀN THẮNG' : 'CẢ BÀN THUA'),
       coopOutcome, teamScoreFormatted: teamScore === undefined ? undefined : formatNumber(teamScore),
       teamPlayers: team.rows, overflowTeamCount: team.overflow,
     };
@@ -385,7 +413,7 @@ export function buildSessionShareCardData(
     const visible = visibleRoster([...winners, ...others]);
     const rows = visible.rows.map(getPlayerDetails);
     return {
-      ...base, ...presentation(tableDesk, winners.length > 1 ? `${formatNumber(winners.length)} WINNERS` : 'SOLO VICTORY'),
+      ...base, ...presentation(tableDesk, winners.length > 1 ? `${formatNumber(winners.length)} NGƯỜI CÙNG THẮNG` : 'QUÁN QUÂN'),
       winnerGameStreak, winners: rows.slice(0, winners.length), otherPlayers: rows.slice(winners.length),
       overflowOtherCount: visible.overflow,
     };
@@ -427,11 +455,11 @@ export function buildSessionShareCardData(
     }
   }
   const isNewRecord = previousBest !== undefined && topScore !== undefined && (lowestScoreWins ? topScore < previousBest : topScore > previousBest);
-  const calloutBadge = isNewRecord ? '★ NEW RECORD' : shared ? 'SHARED VICTORY'
-    : close ? `PHOTO FINISH · +${formatNumber(margin)}` : blowout ? `BLOWOUT · +${formatNumber(margin)}`
-    : margin === 0 ? 'TIEBREAKER' : margin !== undefined ? `+${formatNumber(margin)} PTS MARGIN` : 'SOLO VICTORY';
-  const microTag = shared ? 'Shared Victory' : close ? `Photo Finish · +${formatCount(margin, 'pt')}`
-    : margin === 0 ? 'Tiebreaker' : margin !== undefined ? `+${formatNumber(margin)} pts margin` : undefined;
+  const calloutBadge = isNewRecord ? '★ KỶ LỤC MỚI' : shared ? 'ĐỒNG HẠNG NHẤT'
+    : close ? `SÁT NÚT · +${formatNumber(margin)}` : blowout ? `THẮNG ĐẬM · +${formatNumber(margin)}`
+    : margin === 0 ? 'PHÂN ĐỊNH HÒA' : margin !== undefined ? `+${formatNumber(margin)} ĐIỂM CÁCH BIỆT` : 'QUÁN QUÂN';
+  const microTag = shared ? 'Đồng hạng nhất' : close ? `Sát nút · +${formatNumber(margin)} điểm`
+    : margin === 0 ? 'Phân định hòa' : margin !== undefined ? `+${formatNumber(margin)} điểm cách biệt` : undefined;
   let rank = 1;
   const leaderboard = visibleRoster(sorted.map((p, i): ShareCardPointsPlayer => {
     const isWinner = winnerIds.has(p.playerId);

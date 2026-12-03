@@ -1,9 +1,10 @@
 import type { SessionShareCardData as Card } from './shareCard';
-import { W, M, INNER, FACE, TEXT, LABEL, INK, RED, GREEN, type Ink, type Type, type, line, lines, width, fit, wrap, safeLeading, rule, pair, dateline, diamond, die } from './shareCardPrint';
+import { W, M, INNER, FACE, TEXT, LABEL, INK, RED, GREEN, TEAM_RESULT, teamVerdict, pressMasthead, type Ink, type Type, type, set, line, lines, width, fit, wrap, safeLeading, rule, pair, diamond } from './shareCardPrint';
+import { drawCameo, engravedMusic, type Cameo } from './shareCardOrnaments';
 import { scoreRows, type Row, honoursSeal, ledgerFigures, leaders, wrapLedgerName } from './shareCardLedger';
 
-// A block is measured using the same line breaks and font as its final impression.
-// In particular, measuring a long roll never writes a second set of names to the canvas.
+// A block owns its ink bounds. Measuring a second possible setting never paints a
+// second impression; a long roster and an unusually tall accent are both real space.
 export interface Block { h: number; draw: (x: number, y: number) => void }
 const blank: Block = { h: 0, draw() {} };
 function stack(gap: number, ...items: Block[]): Block {
@@ -12,60 +13,105 @@ function stack(gap: number, ...items: Block[]): Block {
     for (const b of blocks) { b.draw(x, y); y += b.h + gap; }
   } };
 }
-function paragraph(c: Ink, s: string, w: number, font: Type, align: 'left'|'center' = 'left', leading = 1.22, color = INK): Block {
-  const rows = wrap(c, s, w - 4, font, align === 'center'), step = safeLeading(c, rows, font, Math.ceil(font.size * leading));
-  return { h: rows.length * step, draw(x, y) {
-    lines(c, rows, x + (align === 'center' ? w / 2 : 0), y, font, step, align, color);
+function inset(block: Block, dx: number): Block {
+  return { h: block.h, draw(x, y) { block.draw(x + dx, y); } };
+}
+function paragraph(c: Ink, s: string, w: number, font: Type, align: 'left'|'center' = 'left', leading = 1.19, color = INK, balanced = align === 'center'): Block {
+  const rows = wrap(c, s, w - 4, font, balanced);
+  if (!rows.length) return blank;
+  const step = safeLeading(c, rows, font, Math.ceil(font.size * leading));
+  const ascent = Math.max(c.measureText(rows[0]).actualBoundingBoxAscent, font.size * .79);
+  const descent = Math.max(c.measureText(rows[rows.length - 1]).actualBoundingBoxDescent, font.size * .15);
+  return { h: Math.ceil(ascent + (rows.length - 1) * step + descent), draw(x, y) {
+    lines(c, rows, x + (align === 'center' ? w / 2 : 0), y + ascent - font.size * .94, font, step, align, color);
   } };
 }
-export function fitBlock(max: number, height: number, make: (size: number) => Block): Block {
+export function fitBlock(c: Ink, max: number, height: number, make: (size: number) => Block): Block {
   let block = make(max);
-  // The small sizes are a safety net for imported copy/rosters, not a fixed card scale.
   for (let size = max - 1; block.h > height && size >= 14; size--) block = make(size);
-  return block;
+  if (block.h <= height || !block.h) return block;
+  // For pathological imports retain every line at the same aspect ratio.
+  const scale = Math.max(0, height) / block.h;
+  return { h: block.h * scale, draw(x, y) {
+    c.save(); c.translate(x, y); c.scale(scale, scale); block.draw(0, 0); c.restore();
+  } };
 }
-function section(c: Ink, title: string, w: number, size = 21): Block {
-  const t = fit(c, title, w, type(size, 700, LABEL), 16);
-  return { h: t.size + 7, draw(x, y) {
-    line(c, title, x, y, t);
-    const start = x + width(c, title, t) + 13, end = x + w, mid = y + t.size * .56;
-    if (start < end - 10) { rule(c, start, mid, end, mid); diamond(c, end - 3, mid, 3); }
+function section(c: Ink, title: string, w: number, size = 23): Block {
+  const t = fit(c, title, w - 4, type(size, 700, LABEL), 14);
+  const heading = paragraph(c, title, w, t), start = width(c, title, t) + 14;
+  return { h: heading.h, draw(x, y) {
+    heading.draw(x, y);
+    if (start < w - 12) {
+      const mid = y + heading.h * .54;
+      rule(c, x + start, mid, x + w, mid); diamond(c, x + w - 3, mid, 3);
+    }
   } };
 }
 const quoted = (s: string) => `“${s.trim().replace(/^[“"](.*)[”"]$/us, '$1')}”`;
-export function musicDesk(c: Ink, d: Card, w: number, size: number): Block {
-  const quote = d.musicQuote?.trim();
-  const credit = [d.musicArtist?.trim(), d.musicTitle?.trim() && quoted(d.musicTitle)].filter(Boolean).join(' — ');
-  if (!credit) return blank;
-  const words = quote ? paragraph(c, quoted(quote), w, type(size, 400, TEXT, true)) : blank;
-  return stack(7, section(c, 'MUSICAL ACCOMPANIMENT', w), words,
-    paragraph(c, credit, w, type(quote ? Math.max(21, size - 4) : size, 600)));
+export function musicDesk(c: Ink, d: Card, w: number, size: number, wide = false): Block {
+  const title = d.musicTitle?.trim(), artist = d.musicArtist?.trim(), lyric = d.musicQuote?.trim();
+  if (!title && !artist && !lyric) return blank;
+  // In a column put notation beside the kicker so the title gets the entire measure.
+  const noteW = wide ? Math.min(w * .26, 260) : 46;
+  const measure = wide ? w - noteW - 26 : w;
+  const heading = section(c, 'GÓC ÂM NHẠC', wide ? measure : w - noteW - 12, Math.min(24, Math.max(19, size * .72)));
+  const primary = lyric ? quoted(lyric) : title ? quoted(title) : undefined;
+  const credit = lyric ? [artist, title && quoted(title)].filter(Boolean).join(' — ') : artist;
+  let titleSize = Math.min(wide ? 48 : 42, size * 1.08);
+  // Keep an ordinary title in one or two phrases, not a tower of single words.
+  if (primary && !lyric) while (titleSize > 26 && wrap(c, primary, measure - 4, type(titleSize, 700)).length > 2) titleSize--;
+  const gap = Math.max(5, Math.round(size * .20));
+  const labelH = Math.max(heading.h, wide ? 0 : 34);
+  const label: Block = { h: labelH, draw(x, y) {
+    heading.draw(x, y + (labelH - heading.h) / 2);
+    if (!wide) engravedMusic(c, x + w - noteW, y + labelH / 2, noteW, true);
+  } };
+  const music = stack(gap, label,
+    primary ? paragraph(c, primary, measure, type(titleSize, 700), 'left', 1.14, INK, true) : blank,
+    credit ? paragraph(c, credit, measure, type(Math.round(size * .80), 500, TEXT, true)) : blank);
+  if (!wide) return music;
+  const h = Math.max(80, music.h);
+  return { h, draw(x, y) {
+    music.draw(x, y + (h - music.h) / 2);
+    engravedMusic(c, x + w - noteW, y + h / 2, noteW, false);
+  } };
 }
 export function correspondent(c: Ink, d: Card, w: number, size: number): Block {
-  return stack(8, section(c, 'FROM OUR CORRESPONDENT', w), paragraph(c, d.dispatch, w, type(size), 'left', 1.31));
+  if (!d.dispatch.trim()) return blank;
+  return stack(10, section(c, 'TIN BÀN ĐẤU', w), paragraph(c, d.dispatch, w, type(size)));
 }
+export function editorial(c: Ink, d: Card, w: number, size: number): Block {
+  return stack(24, correspondent(c, d, w, size), musicDesk(c, d, w, size));
+}
+
 function field(c: Ink, rows: Row[], w: number, size: number, points: boolean): Block {
-  const font = type(size), note = type(Math.round(size * .83)), leading = Math.ceil(size * 1.25);
-  const score = ledgerFigures(c, font), delta = ledgerFigures(c, note);
+  const font = type(size), note = type(Math.round(size * .79));
+  // The overhanging 7 in the print face can touch an adjacent 4 when
+  // individually centred in tabular cells. Reserve a little sidebearing.
+  const figures = (t: Type) => ledgerFigures(c, { ...t, face: { ...t.face, trackingEm: .06 } });
+  const score = figures(font), delta = figures(note);
   const gap = (p: Row) => p.gap && p.gap !== '—' ? `(${p.gap.replace('-', '−')})` : '';
   const noteW = Math.max(0, ...rows.map(p => delta.measure(gap(p))));
   const right = w - (noteW ? noteW + 12 : 0);
-  const indent = points ? Math.max(...rows.map(p => width(c, `${p.pos}.`, font))) + 10 : 20;
+  const indent = points ? Math.max(...rows.map(p => width(c, `${p.pos}.`, font))) + 10 : 19;
   const items = rows.map(p => {
     const left = points ? right - score.measure(p.value) : w;
-    const names = points ? wrapLedgerName(p.name, left - indent, s => width(c, s, font))
-      : wrap(c, p.name, w - indent - 2, font);
-    return { h: names.length * leading, draw(x: number, y: number) {
-      if (points) line(c, `${p.pos}.`, x + indent - 10, y, font, 'right');
-      else diamond(c, x + 6, y + size * .60, 3);
-      lines(c, names, x + indent, y, font, leading);
+    const names = points ? wrapLedgerName(p.name, left - indent, s => width(c, s, font)) : wrap(c, p.name, w - indent - 2, font);
+    const leading = safeLeading(c, names, font, size * 1.16);
+    const ascent = Math.max(size * .85, c.measureText(names[0] || '').actualBoundingBoxAscent);
+    const descent = Math.max(size * .23, c.measureText(names.at(-1) || '').actualBoundingBoxDescent);
+    return { h: ascent + Math.max(0, names.length - 1) * leading + descent, draw(x: number, y: number) {
+      const top = y + ascent - size * .94;
+      if (points) line(c, `${p.pos}.`, x + indent - 10, top, font, 'right');
+      else diamond(c, x + 5, y + ascent - size * .27, 3);
+      lines(c, names, x + indent, top, font, leading);
       if (!points) return;
-      const last = y + (names.length - 1) * leading;
+      const last = top + (names.length - 1) * leading;
       leaders(c, x + indent + width(c, names.at(-1) || '', font), x + left, last + size * .94 - 3);
       score.draw(p.value, x + right, last); delta.draw(gap(p), x + w, last + (size - note.size) * .94);
     } };
   });
-  return stack(Math.ceil(size * .24), ...items);
+  return stack(Math.ceil(size * .36), ...items);
 }
 function roll(c: Ink, rows: Row[], w: number, size: number, points: boolean, broad: boolean): Block {
   if (!rows.length) return blank;
@@ -74,165 +120,198 @@ function roll(c: Ink, rows: Row[], w: number, size: number, points: boolean, bro
   const a = field(c, rows.slice(0, half), cw, size, points), b = field(c, rows.slice(half), cw, size, points);
   return { h: Math.max(a.h, b.h), draw(x, y) { a.draw(x, y); b.draw(x + cw + gutter, y); } };
 }
-export function ledger(c: Ink, d: Card, w: number, size: number, broad = false): Block {
-  const gap = Math.max(8, Math.round(size * .32));
-  const sectionSize = Math.min(23, Math.max(18, size - 4));
-  const overflow = d.overflowPlayerCount || d.overflowOtherCount || d.overflowTeamCount;
-  const further = overflow ? paragraph(c, `And ${overflow} further at table.`, w, type(size * .8, 400, TEXT, true)) : blank;
-  if (d.mode === 'coop') {
-    const players = (d.teamPlayers || []).map(p => ({ name: p.playerName, pos: '', gap: '', value: '', winner: false }));
-    const victory = d.coopOutcome === 'won';
-    return stack(gap, section(c, 'THE COMPANY’S VERDICT', w, sectionSize),
-      paragraph(c, victory ? 'Victory' : 'Defeat', w, type(size * 1.72, 700, FACE), 'left', 1.19, victory ? GREEN : RED),
-      d.teamScoreFormatted !== undefined ? paragraph(c, `Team score: ${d.teamScoreFormatted}`, w, type(size, 600)) : blank,
-      section(c, 'COMPANY ROLL', w, sectionSize), roll(c, players, w, size, false, broad && players.length >= 4), further);
-  }
-  const rows = scoreRows(d), winners = rows.filter(p => p.winner), others = rows.filter(p => !p.winner);
-  const points = d.mode === 'points', same = winners.every(p => p.value === winners[0]?.value);
-  const nameFont = type(Math.round(size * (winners.length > 2 ? 1.04 : 1.23)), 700);
-  const name = (p: Row) => p.name + (points && !same ? ` (${p.value})` : '');
-  // Give tied winners separate entries. An eight-way tie may use two equal columns
-  // on a broad page; a narrow page wraps names, never the list of people as prose.
-  const namesAt = (group: Row[], cw: number) => stack(2, ...group.map(p => paragraph(c, name(p), cw, nameFont, 'center')));
-  let names = namesAt(winners, w);
-  if (broad && winners.length >= 4) {
-    const gutter = 34, cw = (w - gutter) / 2, half = Math.ceil(winners.length / 2);
-    const a = namesAt(winners.slice(0, half), cw), b = namesAt(winners.slice(half), cw);
-    names = { h: Math.max(a.h, b.h), draw(x, y) { a.draw(x, y); b.draw(x + cw + gutter, y); } };
-  }
-  const award = winners.length > 1 ? 'JOINT HONOURS' : 'FIRST HONOURS', af = type(sectionSize, 600);
-  const awardHead: Block = { h: 38, draw(x, y) {
-    const span = width(c, award, af) + 39, left = x + (w - span) / 2;
-    honoursSeal(c, left + 14, y + 18); line(c, award, left + 39, y + (34 - af.size) / 2, af, 'left', RED);
+export function companyRoll(c: Ink, d: Card, w: number, size: number, columns: boolean): Block {
+  const players = (d.teamPlayers || []).map(p => ({ name: p.playerName, pos: '', gap: '', value: '', winner: false }));
+  return stack(14, section(c, 'DANH SÁCH ĐỘI', w), roll(c, players, w, size, false, columns),
+    d.overflowTeamCount ? paragraph(c, `Còn ${d.overflowTeamCount} thành viên khác.`, w, type(size * .8, 500, TEXT, true)) : blank);
+}
+function standings(c: Ink, d: Card, w: number, size: number, broad = false): Block {
+  if (d.mode === 'coop') return companyRoll(c, d, w, size, broad && (d.teamPlayers?.length || 0) >= 4);
+  const rows = scoreRows(d), others = rows.filter(p => !p.winner);
+  const overflow = d.overflowPlayerCount || d.overflowOtherCount;
+  if (!others.length && !overflow) return blank;
+  // Even on a broad page a small field is a short ledger, never a metre of dots.
+  const columns = broad && rows.length >= 5 && others.length > 1;
+  const measure = columns ? w : Math.min(w, 555);
+  return inset(stack(14, section(c, 'XẾP HẠNG BÀN ĐẤU', measure),
+    roll(c, others, measure, Math.min(size, 42), d.mode === 'points', columns),
+    overflow ? paragraph(c, `Còn ${overflow} người chơi khác.`, measure, type(size * .8, 500, TEXT, true)) : blank), (w - measure) / 2);
+}
+
+/** One baseline for the score and its unit, independent of the fonts' em boxes. */
+function scoreLine(c: Ink, value: string, w: number, size: number, each = false): Block {
+  const unit = each ? 'điểm mỗi người' : 'điểm';
+  let digits: Type, small: Type, dw: number, sw: number, space: number;
+  do {
+    digits = type(size, 700); small = type(Math.round(size * .47)); space = Math.max(4, size * .13);
+    dw = width(c, value, digits); sw = width(c, unit, small);
+    if (dw + space + sw <= w - 4) break;
+    size--;
+  } while (size >= 8);
+  set(c, digits); const a = c.measureText(value); set(c, small); const b = c.measureText(unit);
+  const asc = Math.max(a.actualBoundingBoxAscent, b.actualBoundingBoxAscent), desc = Math.max(a.actualBoundingBoxDescent, b.actualBoundingBoxDescent);
+  return { h: asc + desc + 4, draw(x, y) {
+    const left = x + (w - dw - space - sw) / 2, baseline = y + 2 + asc;
+    line(c, value, left, baseline - digits.size * .94, digits); line(c, unit, left + dw + space, baseline - small.size * .94, small);
   } };
-  const unit = Math.abs(d.leaderboard?.[0]?.score ?? 0) === 1 ? 'pt' : 'pts';
-  const result = points && same && winners[0] ? `${winners[0].value} ${unit}${winners.length > 1 ? ' each' : ''}` : '';
-  const margin = others[0]?.gap || '';
+}
+function honours(c: Ink, d: Card, w: number, size: number, broad: boolean, cameos: readonly Cameo[]): Block {
+  const gap = Math.max(7, Math.round(size * .22));
+  if (d.mode === 'coop') {
+    const won = d.coopOutcome === 'won';
+    return stack(gap, paragraph(c, TEAM_RESULT, w, type(Math.min(24, size * .72), 700, LABEL), 'center'),
+      paragraph(c, teamVerdict(won), w, type(size * 1.84, 700, FACE), 'center', 1.2, won ? GREEN : RED),
+      d.teamScoreFormatted !== undefined ? scoreLine(c, d.teamScoreFormatted, w, size * 1.65) : blank);
+  }
+  const rows = scoreRows(d), winners = rows.filter(p => p.winner);
+  if (!winners.length) return blank;
+  const points = d.mode === 'points', same = winners.every(p => p.value === winners[0].value);
+  const award = winners.length > 1 ? 'ĐỒNG QUÁN QUÂN' : 'QUÁN QUÂN';
+  const af = fit(c, award, w - 44, type(Math.min(25, Math.max(18, size * .70)), 700, LABEL), 14);
+  const span = width(c, award, af) + 42, sealHead: Block = { h: 38, draw(x, y) {
+    const left = x + (w - span) / 2; honoursSeal(c, left + 15, y + 19);
+    line(c, award, left + 42, y + 19 - af.size * .55, af, 'left', RED);
+  } };
+  const multi = winners.length > 2, font = type(Math.round(size * (multi ? 1.07 : winners.length === 2 ? 1.26 : 1.54)), 700);
+  const namesAt = (group: Row[], cw: number, index: number) => stack(gap, ...group.map((p, i) => {
+    // The order is that of getShareCardHonourees, including in win-only games;
+    // two people with the same printed name are still distinct portraits.
+    const portrait = cameos[index + i];
+    const ph = Math.min(winners.length === 1 ? 114 : 94, Math.max(42, size * (winners.length === 1 ? 2.42 : 1.98)));
+    const pw = Math.round(ph * .84), gutter = 14;
+    const textW = portrait ? Math.min(cw - pw - gutter, Math.ceil(width(c, p.name, font)) + 5) : cw;
+    const name = paragraph(c, p.name, textW, font, 'center', 1.15);
+    const h = Math.max(portrait ? ph : 0, name.h);
+    const entry: Block = { h, draw(x, y) {
+      if (!portrait) { name.draw(x, y); return; }
+      const left = x + (cw - pw - gutter - textW) / 2;
+      drawCameo(c, portrait, left, y + (h - ph) / 2, pw, ph);
+      name.draw(left + pw + gutter, y + (h - name.h) / 2);
+    } };
+    return stack(5, entry, points && !same ? scoreLine(c, p.value, cw, size * 1.24) : blank);
+  }));
+  let names: Block;
+  if (winners.length >= 2 && (broad || (multi && w >= 420 && winners.length >= 5))) {
+    const gutter = 22, cw = (w - gutter) / 2, half = Math.ceil(winners.length / 2);
+    const a = namesAt(winners.slice(0, half), cw, 0), b = namesAt(winners.slice(half), cw, half);
+    names = { h: Math.max(a.h, b.h), draw(x, y) { a.draw(x, y); b.draw(x + cw + gutter, y); } };
+  } else names = namesAt(winners, w, 0);
+  const margin = rows.find(p => !p.winner)?.gap || '';
   const note = points && winners.length === 1 && margin.startsWith(d.lowestScoreWins ? '+' : '-')
-    ? `${margin.slice(1)} ${d.lowestScoreWins ? 'below the next' : 'clear of the field'}` : '';
-  return stack(gap, awardHead, names, paragraph(c, result, w, type(size * 1.29, 600), 'center'),
-    paragraph(c, note, w, type(size * .81, 400, TEXT, true), 'center'),
-    others.length ? section(c, points ? 'THE FIELD' : 'ALSO AT TABLE', w, sectionSize) : blank,
-    roll(c, others, w, size, points, broad && rows.length >= 5), further);
+    ? `${d.lowestScoreWins ? 'ít hơn' : 'hơn'} người về nhì ${margin.slice(1)} điểm` : '';
+  return stack(gap, sealHead, names, points && same ? scoreLine(c, winners[0].value, w, size * 1.84, winners.length > 1) : blank,
+    note ? paragraph(c, note, w, type(Math.round(size * .74), 500, TEXT, true), 'center') : blank);
+}
+/** The broadsheet can use the entire ledger; the other editions can set each half once. */
+export function ledger(c: Ink, d: Card, w: number, size: number, broad = false, cameos: readonly Cameo[] = []): Block {
+  return stack(18, honours(c, d, w, size, broad, cameos), standings(c, d, w, size, broad));
 }
 
 function headline(c: Ink, d: Card, w: number, h: number, size: number, align: 'left'|'center'): Block {
-  return fitBlock(size, h, s => stack(12,
-    paragraph(c, d.customHeadline || d.headline, w, type(s, 700, FACE), align, 1.19),
-    paragraph(c, d.subhead, w, type(Math.min(34, Math.max(25, s * .54)), 400, TEXT, true), align, 1.24)));
+  return fitBlock(c, size, h, s => stack(12,
+    paragraph(c, d.customHeadline || d.headline, w, type(s, 700, FACE), align, 1.14, INK, true),
+    paragraph(c, d.subhead, w, type(Math.min(35, s * .55), 500, TEXT, true), align)));
 }
-function picture(c: Ink, img: HTMLImageElement, photo: boolean, x: number, y: number, w: number, h: number) {
-  const iw = img.naturalWidth, ih = img.naturalHeight;
-  const scale = Math.min((w - 12) / iw, (h - 12) / ih);
-  const dw = photo ? w - 12 : iw * scale, dh = photo ? h - 12 : ih * scale;
-  const xx = x + (w - dw) / 2, yy = y + (h - dh) / 2;
-  c.strokeStyle = INK; c.lineWidth = 1; c.strokeRect(xx - 5, yy - 5, dw + 10, dh + 10);
-  if (photo) {
-    const factor = Math.max(dw / iw, dh / ih), sw = dw / factor, sh = dh / factor;
-    c.drawImage(img, (iw - sw) / 2, (ih - sh) / 2, sw, sh, xx, yy, dw, dh);
-  } else c.drawImage(img, xx, yy, dw, dh); // No cover is ever cropped, not even a wide box.
-  c.lineWidth = 1.5; c.strokeRect(xx - 1, yy - 1, dw + 2, dh + 2);
-  return yy + dh;
+// All plates use the original aspect ratio. Their block height follows the actual
+// mounted print: the next story isn't laid out against an invisible slot or caption.
+function plate(c: Ink, img: HTMLImageElement, w: number, maxH: number): Block {
+  const scale = Math.min((w - 12) / img.naturalWidth, Math.max(1, maxH - 12) / img.naturalHeight);
+  const dw = img.naturalWidth * scale, dh = img.naturalHeight * scale;
+  return { h: dh + 12, draw(x, y) {
+    const left = x + (w - dw) / 2, top = y + 6;
+    c.strokeStyle = INK; c.lineWidth = 1; c.strokeRect(left - 5, top - 5, dw + 10, dh + 10);
+    c.drawImage(img, left, top, dw, dh);
+    c.lineWidth = 1.5; c.strokeRect(left - 1, top - 1, dw + 2, dh + 2);
+  } };
 }
-const caption = (photo: boolean) => photo ? 'Plate I.  A view from the table.' : 'Plate I.  The publisher’s cover.';
-// Mount the illustration and its catalogue caption as a single group. The mount
-// follows the actual box, not a half-page slot that a tall box can never fill.
-function coverPlate(c: Ink, d: Card, img: HTMLImageElement, y: number, h: number) {
-  const aspect = img.naturalWidth / img.naturalHeight;
-  const w = Math.min(INNER * .52, (h - 12) * aspect + 12);
-  const gap = 34, cw = Math.min(364, INNER - w - gap);
-  const legend = fitBlock(43, h - 12, s => stack(8, section(c, 'PLATE I', cw),
-    paragraph(c, d.gameTitle, cw, type(s, 600)),
-    paragraph(c, 'The publisher’s box front.', cw, type(30, 400, TEXT, true))));
-  const x = (W - w - gap - cw) / 2;
-  picture(c, img, false, x, y, w, h);
-  legend.draw(x + w + gap, y + (h - legend.h) / 2);
+function columns(a: Block, b: Block, offset: number, middle = false): Block {
+  const h = Math.max(a.h, b.h);
+  return { h, draw(x, y) {
+    a.draw(x, y + (middle ? (h - a.h) / 2 : 0));
+    b.draw(x + offset, y + (middle ? (h - b.h) / 2 : 0));
+  } };
 }
-function coverExtra(c: Ink, d: Card, img: HTMLImageElement, photo: boolean, bottom: number) {
-  pair(c, M, 28, INNER);
-  const title = 'The Table Chronicle', titleFont = fit(c, title, INNER - 356, type(64, 900, FACE), 42);
-  line(c, title, W / 2, 43, titleFont, 'center');
-  line(c, 'ILLUSTRATED', M, 68, type(21, 700, LABEL));
-  line(c, 'COVER EXTRA', W - M, 68, type(21, 700, LABEL), 'right', RED);
-  rule(c, M, 119, W - M, 119); dateline(c, d, 126); pair(c, M, 160, INNER);
-  const top = 181;
-  const wide = photo || img.naturalWidth / img.naturalHeight >= 1.7;
-  const head = fitBlock(56, 155, s => paragraph(c, d.customHeadline || d.headline, INNER, type(s, 700, FACE), 'center', 1.18));
-  head.draw(M, top);
-  const deckY = top + head.h + 16;
-  const deck = fitBlock(31, 70, s => paragraph(c, d.subhead, INNER, type(s, 400, TEXT, true), 'center'));
-  deck.draw(M, deckY);
-  const py = deckY + deck.h + 12;
-  const fold = 715;
-  if (wide) {
-    const end = picture(c, img, photo, M, py, INNER, fold - py - 44);
-    line(c, caption(photo), W / 2, end + 9, type(23, 400, TEXT, true), 'center');
-  } else {
-    rule(c, M, py, W - M, py);
-    coverPlate(c, d, img, py + 14, fold - py - 28);
+function coverExtra(c: Ink, d: Card, img: HTMLImageElement | null, photo: boolean, bottom: number, cameos: readonly Cameo[]) {
+  const top = pressMasthead(c, 'cover_extra', d) + 18;
+  const head = headline(c, d, INNER, 199, 65, 'center'); head.draw(M, top);
+  const y = top + head.h + 23, h = bottom - y, gutter = 40;
+  // A landscape table gets a wider uninterrupted print; the box itself is never cropped.
+  const split = photo && img && img.naturalWidth / img.naturalHeight >= 1.42 ? .65 : .58;
+  const pw = Math.round((INNER - gutter) * split), aw = img ? INNER - pw - gutter : INNER;
+  const hasField = standings(c, d, 450, 32).h > 0;
+  const dense = (d.teamPlayers?.length ?? scoreRows(d).filter(r => !r.winner).length) >= 5;
+  const lw = Math.round((INNER - gutter) * (hasField ? dense ? .47 : .40 : .51)), rw = INNER - gutter - lw;
+  const first = (s: number) => hasField ? standings(c, d, lw, s) : correspondent(c, d, lw, s);
+  const second = (s: number) => hasField ? editorial(c, d, rw, s) : musicDesk(c, d, rw, s);
+  const lowerNeed = Math.max(first(38).h, second(34).h);
+  const lowerRoom = Math.max(h * .35, Math.min(h * .56, lowerNeed));
+  const upperRoom = h - lowerRoom - 37;
+  const award = fitBlock(c, 52, upperRoom, s => honours(c, d, aw, s, !img, cameos));
+  const upper = img ? columns(plate(c, img, pw, upperRoom), award, pw + gutter, true) : award;
+  upper.draw(M, y);
+  const fold = y + upper.h + 16; pair(c, M, fold, INNER);
+  const start = fold + 21, room = bottom - start;
+  const a = fitBlock(c, 43, room, first), b = fitBlock(c, 38, room, second);
+  const lower = columns(a, b, lw + gutter, true);
+  const lowerY = start + Math.max(0, room - lower.h) * .36;
+  lower.draw(M, lowerY);
+  rule(c, M + lw + gutter / 2, lowerY, M + lw + gutter / 2, lowerY + lower.h);
+}
+function gazette(c: Ink, d: Card, img: HTMLImageElement | null, bottom: number, cameos: readonly Cameo[]) {
+  const top = pressMasthead(c, 'gazette', d) + 17;
+  const head = headline(c, d, INNER, 200, 65, 'left'); head.draw(M, top);
+  const fold = top + head.h + 17; rule(c, M, fold, W - M, fold, 2);
+  const y = fold + 19, h = bottom - y, gutter = 42;
+  const lw = Math.round((INNER - gutter) * .50), rw = INNER - lw - gutter;
+  if (!img) {
+    const a = fitBlock(c, 43, h, s => ledger(c, d, lw, s, false, cameos));
+    const b = fitBlock(c, 40, h, s => editorial(c, d, rw, s));
+    const group = columns(a, b, lw + gutter, true); group.draw(M, y + (h - group.h) / 2); return;
   }
-  pair(c, M, fold, INNER);
-  const gutter = 38, lw = 469, rw = INNER - lw - gutter, rx = M + lw + gutter;
+  // Set the left column first. Give the plate the *remaining* depth alongside
+  // it, rather than growing the picture to the footer and pushing the winner
+  // down the page. The last music line and last report line then share a foot.
+  const columnGap = 26;
+  const song = (s: number) => musicDesk(c, d, lw, Math.min(42, s));
+  const left = fitBlock(c, 49, h, s => stack(columnGap, ledger(c, d, lw, s, false, cameos), song(s)));
+  const naturalArt = plate(c, img, rw, h);
+  const article = fitBlock(c, 46, Math.max(h * .44, left.h - Math.min(naturalArt.h, h * .39) - columnGap), s => correspondent(c, d, rw, s));
+  const art = plate(c, img, rw, Math.min(h, Math.max(left.h, article.h + Math.min(naturalArt.h, h * .32) + columnGap)) - article.h - columnGap);
+  const depth = Math.max(left.h, art.h + article.h + columnGap), start = y + (h - depth) / 2;
+  const rx = M + lw + gutter;
+  left.draw(M, start + depth - left.h);
+  art.draw(rx, start + Math.max(0, depth - article.h - columnGap - art.h) / 2);
+  article.draw(rx, start + depth - article.h);
+  rule(c, M + lw + gutter / 2, start, M + lw + gutter / 2, start + depth);
+}
+function almanac(c: Ink, d: Card, img: HTMLImageElement | null, bottom: number, cameos: readonly Cameo[]) {
+  const left = M + 20, w = INNER - 40, gutter = 44;
+  const top = pressMasthead(c, 'almanac', d) + 18;
+  const head = headline(c, d, w, 184, 59, 'center'); head.draw(left, top);
+  const fold = top + head.h + 17; pair(c, left, fold, w);
   const y = fold + 22, h = bottom - y;
-  rule(c, rx - gutter / 2, y, rx - gutter / 2, bottom);
-  const results = fitBlock(39, h, s => ledger(c, d, lw, s));
-  results.draw(M, y + Math.min(18, Math.max(0, (h - results.h) / 3)));
-  const story = fitBlock(36, h, s => stack(23, correspondent(c, d, rw, s), musicDesk(c, d, rw, s)));
-  story.draw(rx, y + Math.min(18, Math.max(0, (h - story.h) / 3)));
-}
-
-function gazette(c: Ink, d: Card, img: HTMLImageElement | null, photo: boolean, bottom: number) {
-  pair(c, M, 28, INNER);
-  const brand = 'The Table Chronicle';
-  line(c, brand, M, 38, fit(c, brand, INNER - 296, type(73, 900, FACE), 48));
-  const right = W - M;
-  line(c, 'Evening Edition', right, 63, type(37, 600, TEXT, true), 'right', RED);
-  rule(c, M, 128, right, 128); dateline(c, d, 135); pair(c, M, 170, INNER);
-  const head = headline(c, d, INNER, 207, 66, 'left'); head.draw(M, 188);
-  const topRule = 206 + head.h; rule(c, M, topRule, right, topRule, 2);
-  const y = topRule + 21, h = bottom - y, gutter = 42, cw = (INNER - gutter) / 2, rx = M + cw + gutter;
-  rule(c, W / 2, y, W / 2, bottom);
-  // A short company roll has room for larger type. Fit both desks to the
-  // actual column rather than leaving the lower third of a short roll blank.
-  const left = fitBlock(d.mode === 'coop' ? 59 : 49, h, s => stack(36, ledger(c, d, cw, s), musicDesk(c, d, cw, s)));
-  left.draw(M, y);
-  const article = fitBlock(39, h - (img ? 285 : 100), s => correspondent(c, d, cw, s));
-  if (img) {
-    const frameH = Math.min(cw + 52, h - article.h - 64);
-    const end = picture(c, img, photo, rx, y, cw, frameH);
-    line(c, caption(photo), rx + cw / 2, end + 12, type(24, 400, TEXT, true), 'center');
-    article.draw(rx, end + 60);
-  } else { die(c, rx + cw / 2, y + 46, 32); article.draw(rx, y + 108); }
-}
-function almanac(c: Ink, d: Card, img: HTMLImageElement | null, photo: boolean, bottom: number) {
-  const inset = 24, left = M + inset, w = INNER - 2 * inset, right = left + w;
-  pair(c, left, 32, w);
-  line(c, 'THE TABLE CHRONICLE', left, 42, type(21, 700, LABEL));
-  line(c, 'THE ANNUAL REGISTER', right, 42, type(21, 700, LABEL), 'right');
-  rule(c, left, 78, right, 78);
-  line(c, 'The Table Almanac', W / 2, 83, type(78, 700, FACE), 'center');
-  dateline(c, d, 183); pair(c, left, 221, w);
-  const top = 247, tiny = 102, gap = 30, cw = w - tiny - gap;
-  const head = headline(c, d, cw, 192, 55, 'left');
-  const headH = Math.max(tiny, head.h);
-  if (img) picture(c, img, photo, left, top + (headH - tiny) / 2, tiny, tiny);
-  else die(c, left + tiny / 2, top + headH / 2, 32);
-  head.draw(left + tiny + gap, top + (headH - head.h) / 2);
-  const ledgerTop = top + headH + 21; pair(c, left, ledgerTop, w);
-  const y = ledgerTop + 22, h = bottom - y;
+  const artW = 282, aw = img ? w - artW - gutter : w;
+  const fieldW = Math.round((w - gutter) * .51), storyW = w - gutter - fieldW;
   const build = (s: number) => {
-    const standings = ledger(c, d, w, s, true), body = correspondent(c, d, w, s), music = musicDesk(c, d, w, s);
-    const gap = 22;
-    return { h: standings.h + body.h + music.h + gap * 2, draw(x: number, yy: number) {
-      const spacing = Math.max(gap, Math.min(45, (h - standings.h - body.h - music.h) / 2));
-      standings.draw(x, yy); yy += standings.h + spacing;
-      body.draw(x, yy); yy += body.h + spacing; music.draw(x, yy);
+    const award = honours(c, d, aw, s * 1.10, aw >= 620, cameos);
+    const art = img ? plate(c, img, artW, 282) : blank;
+    const upper = columns(award, art, aw + gutter, true);
+    const field = standings(c, d, fieldW, s);
+    const report = correspondent(c, d, field.h ? storyW : w, Math.min(40, s));
+    const middle = field.h ? columns(field, report, fieldW + gutter) : report;
+    const music = musicDesk(c, d, w, Math.min(43, s + 3), true);
+    const bands = [upper, middle, music].filter(b => b.h), bandGap = 32;
+    return { h: bands.reduce((n, b) => n + b.h, 0) + (bands.length - 1) * bandGap, draw(x: number, yy: number) {
+      for (const [i, b] of bands.entries()) {
+        if (i) { rule(c, x, yy + bandGap / 2, x + w, yy + bandGap / 2); yy += bandGap; }
+        b.draw(x, yy); yy += b.h;
+      }
     } };
   };
-  fitBlock(44, h, build).draw(left, y);
+  const page = fitBlock(c, 43, h, build); page.draw(left, y + (h - page.h) / 2);
 }
-export function drawFolio(c: Ink, d: Card, img: HTMLImageElement | null, photo: boolean, bottom: number) {
-  if (d.format === 'cover_extra' && img) coverExtra(c, d, img, photo, bottom);
-  else if (d.format === 'gazette') gazette(c, d, img, photo, bottom);
-  else almanac(c, d, img, photo, bottom); // A failed hero plate is reset as a literary page.
+export function drawFolio(c: Ink, d: Card, img: HTMLImageElement | null, photo: boolean, bottom: number, cameos: readonly Cameo[] = []) {
+  if (d.format === 'cover_extra') coverExtra(c, d, img, photo, bottom, cameos);
+  else if (d.format === 'gazette') gazette(c, d, img, bottom, cameos);
+  else almanac(c, d, img, bottom, cameos);
 }
