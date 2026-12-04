@@ -1,5 +1,6 @@
 import type { Desk } from './shareCardEditions';
-import { musicBank, type MusicEntry } from './shareCardMusic';
+import { contextMusic, musicBank, type MusicEntry } from './shareCardMusic';
+import type { ContextPool } from './shareCardEditions';
 
 type Player = { name: string; score?: number; won: boolean };
 export interface SoundtrackContextVi {
@@ -17,9 +18,10 @@ export interface SoundtrackContextVi {
 }
 export type SoundtrackOptionVi = Pick<MusicEntry, 'musicTitle' | 'musicArtist' | 'musicQuote'>;
 
-export function getSoundtrackVi(ctx: SoundtrackContextVi): SoundtrackOptionVi[] {
+export function getSoundtrackVi(ctx: SoundtrackContextVi, context?: ContextPool): SoundtrackOptionVi[] {
   if (!ctx.roster.length || (ctx.mode !== 'coop' && !ctx.roster.some(p => p.won))) return [];
-  return musicBank[ctx.desk].map(({ musicTitle, musicArtist, musicQuote }) => ({
+  const source = context ? contextMusic[context] : musicBank[ctx.desk];
+  return source.map(({ musicTitle, musicArtist, musicQuote }) => ({
     musicTitle, musicArtist, ...(musicQuote ? { musicQuote } : {}),
   }));
 }

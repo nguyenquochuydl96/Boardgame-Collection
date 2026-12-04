@@ -7,7 +7,7 @@ import {
 import { resolveSessionLowestScoreWins, resolveSessionTeamScore } from './sessionResults';
 import { resolveShareResult } from './sessionShareEligibility';
 import { contextEditions, editions, type ContextPool, type Desk } from './shareCardEditions';
-import { musicTrackKey } from './shareCardMusic';
+import { contextMusic, musicTrackKey } from './shareCardMusic';
 import { getSoundtrackVi } from './shareCardSoundtrackVi';
 
 const numberEn = new Intl.NumberFormat('en-US');
@@ -343,22 +343,22 @@ function selectEdition(facts: Newsroom, sessionKey: number, shuffle: number, cho
   const seenEditions = new Set(choice.seenEditionIds ?? []), seenMusic = new Set(choice.seenMusicKeys ?? []);
   const unseenEditions = everyEdition.filter(item => !seenEditions.has(item.id));
   const articles = unseenEditions.length ? unseenEditions : everyEdition;
-  const everyTrack = getSoundtrackVi(facts);
-  const unseenTracks = everyTrack.filter(item => !seenMusic.has(musicTrackKey(item)));
-  // A historical sheet can refer to an absent winner. Print the issue without
-  // a dedication rather than inventing a recipient or wrapping a zero-length list.
-  const tracks = unseenTracks.length ? unseenTracks : everyTrack;
-  const a = articles.length, m = Math.max(1, tracks.length);
-  // Visit every feasible article/song pair before repeating. Advance one article
-  // when both wheels realign.
-  let gcd = a, n = m;
+  // Preserve the full desk article/music cycle. Once its issue is known, a
+  // matching context shelf replaces only the soundtrack choice for that issue.
+  const deskTracks = getSoundtrackVi(facts);
+  const a = articles.length, deskM = Math.max(1, deskTracks.length);
+  let gcd = a, n = deskM;
   while (n) [gcd, n] = [n, gcd % n];
-  const lap = Math.floor(modulo(shuffle, a * m) / (a * m / gcd));
-  // A two-lap cycle uses three places instead of one so its wrap does not
-  // repeat the last headline. Three is odd, hence still visits both residues.
+  const lap = Math.floor(modulo(shuffle, a * deskM) / (a * deskM / gcd));
   const phase = lap * (gcd === 2 ? 3 : 1);
   const article = articles[modulo(sessionKey % a + modulo(shuffle, a) + phase, a)];
-  const track = tracks[modulo(shuffle, m)]; // best match opens the issue; Shuffle cycles only through valid alternatives
+  const activeContexts = resolveActiveContextPools(facts);
+  const selectedContext = activeContexts.find(pool => contextEditions[pool].some(item => item.id === article.id));
+  const everyTrack = selectedContext ? contextMusic[selectedContext] : deskTracks;
+  const unseenTracks = everyTrack.filter(item => !seenMusic.has(musicTrackKey(item)));
+  const tracks = unseenTracks.length ? unseenTracks : everyTrack;
+  const m = Math.max(1, tracks.length);
+  const track = tracks[modulo(shuffle, m)]; // Context shelf first; desk shelf is fallback.
   const words = resolveShareEditorialWords(facts);
   const fill = (copy: string) => interpolateShareEditorial(copy, words);
   return { ...(track ?? { musicTitle: '', musicArtist: '' }), musicKey: track ? musicTrackKey(track) : undefined,

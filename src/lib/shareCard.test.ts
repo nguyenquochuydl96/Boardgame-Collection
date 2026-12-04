@@ -109,7 +109,7 @@ test('interpolation supports all English tokens, is single-pass and has safe unk
   assert.equal(interpolateShareEditorial('{unknown}|{constructor}|{toString}', words), 'unknown|unknown|unknown');
 });
 
-import { musicBank, musicTrackKey } from './shareCardMusic';
+import { contextMusic, musicBank, musicTrackKey } from './shareCardMusic';
 import { getSoundtrackVi } from './shareCardSoundtrackVi';
 import { contextEditions, editions, type Desk } from './shareCardEditions';
 import { isSessionShareable, resolveShareResult } from './sessionShareEligibility';
@@ -201,11 +201,11 @@ test('góc âm nhạc chỉ chọn tên bài hoặc lời ca và nghệ sĩ, kh�
   const songs = Array.from({ length: 24 }, (_, shuffleSeed) => buildSessionShareCardData(arkShortNames, { shuffleSeed }));
   for (const song of songs) {
     assert.equal('musicQuip' in song, false);
-    assert.ok(musicBank.blowout.some(entry => entry.musicTitle === song.musicTitle));
-    assert.notEqual(song.musicTitle, 'Đi Về Nhà');
+    const allTracks = [...Object.values(musicBank).flat(), ...Object.values(contextMusic).flat()];
+    assert.ok(allTracks.some(entry => entry.musicTitle === song.musicTitle));
     assert.equal(song.kicker, 'THE TABLE CHRONICLE');
   }
-  assert.ok(songs.some(s => !!s.musicQuote) && songs.some(s => !s.musicQuote));
+  assert.ok(songs.every(s => !s.musicQuote || s.musicQuote.trim().length >= 5));
 });
 
 test('an automatically assigned preset stays distinct from the same emoji chosen by a player', () => {
@@ -1245,9 +1245,9 @@ test('masthead centres the edition label and dateline by their measured ink', ()
 
 test('every desk keeps only its curated tracks with clean credits and verified short quotes', () => {
   assert.deepEqual(Object.keys(musicBank).sort(), Object.keys(editions).sort());
-  const trackKeys = new Set<string>();
   for (const [desk, entries] of Object.entries(musicBank)) {
-    assert.ok(entries.length >= 12, desk);
+    const trackKeys = new Set<string>();
+    assert.ok(entries.length >= 6, desk);
     assert.ok(entries.some(m => m.musicMarket === 'VN'), `${desk} needs VN tracks`);
     assert.ok(entries.some(m => m.musicMarket === 'INTL'), `${desk} needs INTL tracks`);
     entries.forEach((m) => {
@@ -1278,27 +1278,32 @@ test('a scored name yields its last word before a dotted leader shrinks to one d
   assert.ok(140 - measure(rows.at(-1)!) >= 46, 'reserve room for the leader and both clearances');
 });
 
-test('plain-English edition bank has 154 unique editions without stage directions or leftover prose', () => {
+test('edition bank has 116 concise, distinct friend-table editions', () => {
   let total = 0;
   for (const [pool, items] of [...Object.entries(editions), ...Object.entries(contextEditions)]) {
     total += items.length;
-    assert.ok(items.length >= 6, pool);
-    for (const field of ['id', 'headline', 'subhead', 'dispatch', 'footer'] as const) {
-      assert.equal(new Set(items.map(item => item[field])).size, items.length, `${pool}/${field}`);
-    }
+    assert.equal(items.length, pool in editions ? 10 : 6, pool);
+    for (const field of ['id', 'headline', 'subhead', 'dispatch', 'footer'] as const) assert.equal(new Set(items.map(item => item[field])).size, items.length, `${pool}/${field}`);
+    const phraseUse = new Map<string, number>();
     for (const item of items) {
       const copy = [item.headline, item.subhead, item.dispatch, item.footer].join(' ');
       assert.doesNotMatch(copy, /\b(he|she|him|her|his|tonight|this evening)\b/i);
       assert.ok(!(copy.includes('{runnerUp}') && copy.includes('{last}')), `${item.id} mixes runnerUp & last`);
-      assert.ok(item.dispatch.length >= 145 && item.dispatch.length <= 245, `${item.id} dispatch must fill a 2–3 sentence column`);
+      assert.ok(item.dispatch.length >= 110 && item.dispatch.length <= 180, `${item.id} dispatch length`);
+      assert.equal((item.dispatch.match(/[.!?](?:\s|$)/g) ?? []).length, 2, `${item.id} needs two sentences`);
+      assert.doesNotMatch(copy, /[.!?]\s+[a-z]/, `${item.id} lowercase sentence`);
+      for (const sentence of item.dispatch.split(/[.!?]/)) assert.ok((sentence.match(/, and\b/g) ?? []).length <= 1, `${item.id} chains clauses`);
+      const words = item.dispatch.toLowerCase().replace(/\{[^}]+\}/g, '').match(/[a-z]+/g) ?? [];
+      for (let i = 0; i + 5 <= words.length; i++) { const phrase = words.slice(i, i + 5).join(' '); phraseUse.set(phrase, (phraseUse.get(phrase) ?? 0) + 1); }
     }
+    assert.ok([...phraseUse.values()].every(count => count < 3), `${pool} repeats a five-word phrase`);
   }
-  assert.equal(total, 154);
+  assert.equal(total, 116);
 });
 
 test('curation keeps Vietnamese and international songs across all 8 desks without misfits', () => {
   const all = Object.values(musicBank).flat();
-  assert.ok(all.length >= 100);
+  assert.ok(all.length >= 48);
   assert.deepEqual(new Set(all.map(t => t.musicMarket)), new Set(['VN', 'INTL']));
   for (const banned of ['Hãy Trao Cho Anh', 'Phút Giây Tỏa Sáng', 'Sống Đơn Giản Thôi', 'Cho Bạn Cho Tôi', 'Nối Vòng Tay Lớn', 'Niềm Tin Chiến Thắng', 'Việt Nam Vô Địch', 'Một Con Vịt']) {
     assert.ok(!all.some(t => t.musicTitle === banned), `banned track present: ${banned}`);

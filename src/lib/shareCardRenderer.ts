@@ -170,7 +170,7 @@ function competitivePage(c: Ink, d: Card, img: HTMLImageElement|null, photo: boo
     const article = fitBlock(c, 39, h * .30, articleAt);
     const upper = beforeSong - article.h - 26;
     const results = fitBlock(c, 43, upper, resultsAt);
-    results.draw(M, y);
+    results.draw(M, y + Math.max(0, (upper - results.h) / 2));
     plate(c, img, px, y, pw, upper, photo);
     rule(c, px - gutter / 2, y, px - gutter / 2, y + upper - 3);
     pair(c, M, y + upper + 7, INNER); article.draw(M, y + upper + 26);

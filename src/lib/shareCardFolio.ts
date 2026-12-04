@@ -259,7 +259,9 @@ function coverExtra(c: Ink, d: Card, img: HTMLImageElement | null, photo: boolea
   const first = (s: number) => hasField ? standings(c, d, lw, s) : correspondent(c, d, lw, s);
   const second = (s: number) => hasField ? editorial(c, d, rw, s) : musicDesk(c, d, rw, s);
   const lowerNeed = Math.max(first(38).h, second(34).h);
-  const lowerRoom = Math.max(h * .48, Math.min(h * .64, lowerNeed));
+  // Let the actual score, dispatch and soundtrack depth set this band. Portrait
+  // covers receive the remaining height instead of losing it to an empty minimum.
+  const lowerRoom = Math.min(h * .56, lowerNeed);
   const upperRoom = h - lowerRoom - 31;
   const award = fitBlock(c, 52, upperRoom, s => honours(c, d, aw, s, !img, cameos));
   const upper = img ? columns(plate(c, img, pw, upperRoom, photo), award, pw + gutter, true) : award;
@@ -268,7 +270,7 @@ function coverExtra(c: Ink, d: Card, img: HTMLImageElement | null, photo: boolea
   const start = fold + 21, room = bottom - start;
   const a = fitBlock(c, 43, room, first), b = fitBlock(c, 38, room, second);
   const lower = columns(a, b, lw + gutter, true);
-  const lowerY = start + Math.max(0, room - lower.h) * .66;
+  const lowerY = start + Math.max(0, room - lower.h) * .50;
   lower.draw(M, lowerY);
   rule(c, M + lw + gutter / 2, lowerY, M + lw + gutter / 2, lowerY + lower.h);
 }
@@ -283,21 +285,18 @@ function gazette(c: Ink, d: Card, img: HTMLImageElement | null, photo: boolean, 
     const b = fitBlock(c, 40, h, s => editorial(c, d, rw, s));
     const group = columns(a, b, lw + gutter, true); group.draw(M, y + (h - group.h) / 2); return;
   }
-  // Set the left column first. Give the plate the *remaining* depth alongside
-  // it, rather than growing the picture to the footer and pushing the winner
-  // down the page. The last music line and last report line then share a foot.
+  // Use the full body: winner/scoreboard begin at the top, soundtrack anchors
+  // the left foot, and the portrait plate fills the right column above dispatch.
   const columnGap = 26;
   const song = (s: number) => musicDesk(c, d, lw, Math.min(42, s));
-  const left = fitBlock(c, 49, h, s => stack(columnGap, ledger(c, d, lw, s, false, cameos), song(s)));
-  const naturalArt = plate(c, img, rw, h, photo);
-  const article = fitBlock(c, 46, Math.max(h * .44, left.h - Math.min(naturalArt.h, h * .39) - columnGap), s => correspondent(c, d, rw, s));
-  const art = plate(c, img, rw, Math.min(h, Math.max(left.h, article.h + Math.min(naturalArt.h, h * .32) + columnGap)) - article.h - columnGap, photo);
-  const depth = Math.max(left.h, art.h + article.h + columnGap), start = y + (h - depth) / 2;
+  const left = fitBlock(c, 49, h, s => stack(Math.max(24, h - ledger(c, d, lw, s, false, cameos).h - song(s).h), ledger(c, d, lw, s, false, cameos), song(s)));
+  const article = fitBlock(c, 46, h * .38, s => correspondent(c, d, rw, s));
+  const art = plate(c, img, rw, h - article.h - columnGap, photo);
   const rx = M + lw + gutter;
-  left.draw(M, start + depth - left.h);
-  art.draw(rx, start + Math.max(0, depth - article.h - columnGap - art.h) / 2);
-  article.draw(rx, start + depth - article.h);
-  rule(c, M + lw + gutter / 2, start, M + lw + gutter / 2, start + depth);
+  left.draw(M, y);
+  art.draw(rx, y);
+  article.draw(rx, y + h - article.h);
+  rule(c, M + lw + gutter / 2, y, M + lw + gutter / 2, bottom);
 }
 function almanac(c: Ink, d: Card, img: HTMLImageElement | null, photo: boolean, bottom: number, cameos: readonly Cameo[]) {
   const left = M + 20, w = INNER - 40, gutter = 44;
@@ -306,11 +305,11 @@ function almanac(c: Ink, d: Card, img: HTMLImageElement | null, photo: boolean, 
   const fold = top + head.h + 14; pair(c, left, fold, w);
   const y = fold + 20, h = bottom - y;
   // The Almanac plate is a real editorial illustration, not a postage stamp.
-  const artW = 414, aw = img ? w - artW - gutter : w;
+  const artW = 350, aw = img ? w - artW - gutter : w;
   const fieldW = Math.round((w - gutter) * .51), storyW = w - gutter - fieldW;
   const build = (s: number) => {
     const award = honours(c, d, aw, s * 1.10, aw >= 620, cameos);
-    const art = img ? plate(c, img, artW, 520, photo) : blank;
+    const art = img ? plate(c, img, artW, 380, photo) : blank;
     const upper = columns(award, art, aw + gutter, true);
     const field = standings(c, d, fieldW, s);
     const report = correspondent(c, d, field.h ? storyW : w, Math.min(40, s));
@@ -327,7 +326,7 @@ function almanac(c: Ink, d: Card, img: HTMLImageElement | null, photo: boolean, 
       }
     } };
   };
-  const page = fitBlock(c, 49, h, build); page.draw(left, y + Math.max(0, h - page.h) / 2);
+  const page = fitBlock(c, 54, h, build); page.draw(left, y);
 }
 export function drawFolio(c: Ink, d: Card, img: HTMLImageElement | null, photo: boolean, bottom: number, cameos: readonly Cameo[] = []) {
   if (d.format === 'cover_extra') coverExtra(c, d, img, photo, bottom, cameos);
