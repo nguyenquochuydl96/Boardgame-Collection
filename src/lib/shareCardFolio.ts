@@ -214,14 +214,26 @@ function headline(c: Ink, d: Card, w: number, h: number, size: number, align: 'l
 }
 // All plates use the original aspect ratio. Their block height follows the actual
 // mounted print: the next story isn't laid out against an invisible slot or caption.
-function plate(c: Ink, img: HTMLImageElement, w: number, maxH: number): Block {
-  const scale = Math.min((w - 12) / img.naturalWidth, Math.max(1, maxH - 12) / img.naturalHeight);
-  const dw = img.naturalWidth * scale, dh = img.naturalHeight * scale;
-  return { h: dh + 12, draw(x, y) {
-    const left = x + (w - dw) / 2, top = y + 6;
-    c.strokeStyle = INK; c.lineWidth = 1; c.strokeRect(left - 5, top - 5, dw + 10, dh + 10);
-    c.drawImage(img, left, top, dw, dh);
-    c.lineWidth = 1.5; c.strokeRect(left - 1, top - 1, dw + 2, dh + 2);
+function plate(c: Ink, img: HTMLImageElement, w: number, maxH: number, photo = false): Block {
+  const maxW = w - 12, frameH = Math.max(1, maxH - 12);
+  if (!photo) {
+    const scale = Math.min(maxW / img.naturalWidth, frameH / img.naturalHeight);
+    const dw = img.naturalWidth * scale, dh = img.naturalHeight * scale;
+    return { h: dh + 12, draw(x, y) {
+      const left = x + (w - dw) / 2, top = y + 6;
+      c.strokeStyle = INK; c.lineWidth = 1; c.strokeRect(left - 5, top - 5, dw + 10, dh + 10);
+      c.drawImage(img, left, top, dw, dh);
+      c.lineWidth = 1.5; c.strokeRect(left - 1, top - 1, dw + 2, dh + 2);
+    } };
+  }
+  // Table photographs fill a purposeful frame. Crop centrally, never stretch.
+  const scale = Math.max(maxW / img.naturalWidth, frameH / img.naturalHeight);
+  const sw = maxW / scale, sh = frameH / scale, sx = (img.naturalWidth - sw) / 2, sy = (img.naturalHeight - sh) / 2;
+  return { h: frameH + 12, draw(x, y) {
+    const left = x + 6, top = y + 6;
+    c.strokeStyle = INK; c.lineWidth = 1; c.strokeRect(left - 5, top - 5, maxW + 10, frameH + 10);
+    c.drawImage(img, sx, sy, sw, sh, left, top, maxW, frameH);
+    c.lineWidth = 1.5; c.strokeRect(left - 1, top - 1, maxW + 2, frameH + 2);
   } };
 }
 function columns(a: Block, b: Block, offset: number, middle = false): Block {
@@ -232,9 +244,9 @@ function columns(a: Block, b: Block, offset: number, middle = false): Block {
   } };
 }
 function coverExtra(c: Ink, d: Card, img: HTMLImageElement | null, photo: boolean, bottom: number, cameos: readonly Cameo[]) {
-  const top = pressMasthead(c, 'cover_extra', d) + 18;
-  const head = headline(c, d, INNER, 199, 65, 'center'); head.draw(M, top);
-  const y = top + head.h + 23, h = bottom - y, gutter = 40;
+  const top = pressMasthead(c, 'cover_extra', d) + 14;
+  const head = headline(c, d, INNER, 176, 65, 'center'); head.draw(M, top);
+  const y = top + head.h + 18, h = bottom - y, gutter = 40;
   // A landscape table gets a wider uninterrupted print; the box itself is never cropped.
   const split = photo && img && img.naturalWidth / img.naturalHeight >= 1.42 ? .65 : .58;
   const pw = Math.round((INNER - gutter) * split), aw = img ? INNER - pw - gutter : INNER;
@@ -247,7 +259,7 @@ function coverExtra(c: Ink, d: Card, img: HTMLImageElement | null, photo: boolea
   const lowerRoom = Math.max(h * .35, Math.min(h * .56, lowerNeed));
   const upperRoom = h - lowerRoom - 37;
   const award = fitBlock(c, 52, upperRoom, s => honours(c, d, aw, s, !img, cameos));
-  const upper = img ? columns(plate(c, img, pw, upperRoom), award, pw + gutter, true) : award;
+  const upper = img ? columns(plate(c, img, pw, upperRoom, photo), award, pw + gutter, true) : award;
   upper.draw(M, y);
   const fold = y + upper.h + 16; pair(c, M, fold, INNER);
   const start = fold + 21, room = bottom - start;
@@ -257,11 +269,11 @@ function coverExtra(c: Ink, d: Card, img: HTMLImageElement | null, photo: boolea
   lower.draw(M, lowerY);
   rule(c, M + lw + gutter / 2, lowerY, M + lw + gutter / 2, lowerY + lower.h);
 }
-function gazette(c: Ink, d: Card, img: HTMLImageElement | null, bottom: number, cameos: readonly Cameo[]) {
-  const top = pressMasthead(c, 'gazette', d) + 17;
-  const head = headline(c, d, INNER, 200, 65, 'left'); head.draw(M, top);
-  const fold = top + head.h + 17; rule(c, M, fold, W - M, fold, 2);
-  const y = fold + 19, h = bottom - y, gutter = 42;
+function gazette(c: Ink, d: Card, img: HTMLImageElement | null, photo: boolean, bottom: number, cameos: readonly Cameo[]) {
+  const top = pressMasthead(c, 'gazette', d) + 14;
+  const head = headline(c, d, INNER, 178, 65, 'left'); head.draw(M, top);
+  const fold = top + head.h + 14; rule(c, M, fold, W - M, fold, 2);
+  const y = fold + 20, h = bottom - y, gutter = 42;
   const lw = Math.round((INNER - gutter) * .50), rw = INNER - lw - gutter;
   if (!img) {
     const a = fitBlock(c, 43, h, s => ledger(c, d, lw, s, false, cameos));
@@ -274,9 +286,9 @@ function gazette(c: Ink, d: Card, img: HTMLImageElement | null, bottom: number, 
   const columnGap = 26;
   const song = (s: number) => musicDesk(c, d, lw, Math.min(42, s));
   const left = fitBlock(c, 49, h, s => stack(columnGap, ledger(c, d, lw, s, false, cameos), song(s)));
-  const naturalArt = plate(c, img, rw, h);
+  const naturalArt = plate(c, img, rw, h, photo);
   const article = fitBlock(c, 46, Math.max(h * .44, left.h - Math.min(naturalArt.h, h * .39) - columnGap), s => correspondent(c, d, rw, s));
-  const art = plate(c, img, rw, Math.min(h, Math.max(left.h, article.h + Math.min(naturalArt.h, h * .32) + columnGap)) - article.h - columnGap);
+  const art = plate(c, img, rw, Math.min(h, Math.max(left.h, article.h + Math.min(naturalArt.h, h * .32) + columnGap)) - article.h - columnGap, photo);
   const depth = Math.max(left.h, art.h + article.h + columnGap), start = y + (h - depth) / 2;
   const rx = M + lw + gutter;
   left.draw(M, start + depth - left.h);
@@ -284,34 +296,38 @@ function gazette(c: Ink, d: Card, img: HTMLImageElement | null, bottom: number, 
   article.draw(rx, start + depth - article.h);
   rule(c, M + lw + gutter / 2, start, M + lw + gutter / 2, start + depth);
 }
-function almanac(c: Ink, d: Card, img: HTMLImageElement | null, bottom: number, cameos: readonly Cameo[]) {
+function almanac(c: Ink, d: Card, img: HTMLImageElement | null, photo: boolean, bottom: number, cameos: readonly Cameo[]) {
   const left = M + 20, w = INNER - 40, gutter = 44;
-  const top = pressMasthead(c, 'almanac', d) + 18;
-  const head = headline(c, d, w, 184, 59, 'center'); head.draw(left, top);
-  const fold = top + head.h + 17; pair(c, left, fold, w);
-  const y = fold + 22, h = bottom - y;
-  const artW = 282, aw = img ? w - artW - gutter : w;
+  const top = pressMasthead(c, 'almanac', d) + 14;
+  const head = headline(c, d, w, 168, 59, 'center'); head.draw(left, top);
+  const fold = top + head.h + 14; pair(c, left, fold, w);
+  const y = fold + 20, h = bottom - y;
+  // The Almanac plate is a real editorial illustration, not a postage stamp.
+  const artW = 360, aw = img ? w - artW - gutter : w;
   const fieldW = Math.round((w - gutter) * .51), storyW = w - gutter - fieldW;
   const build = (s: number) => {
     const award = honours(c, d, aw, s * 1.10, aw >= 620, cameos);
-    const art = img ? plate(c, img, artW, 282) : blank;
+    const art = img ? plate(c, img, artW, 430, photo) : blank;
     const upper = columns(award, art, aw + gutter, true);
     const field = standings(c, d, fieldW, s);
     const report = correspondent(c, d, field.h ? storyW : w, Math.min(40, s));
     const middle = field.h ? columns(field, report, fieldW + gutter) : report;
     const music = musicDesk(c, d, w, Math.min(43, s + 3), true);
-    const bands = [upper, middle, music].filter(b => b.h), bandGap = 32;
-    return { h: bands.reduce((n, b) => n + b.h, 0) + (bands.length - 1) * bandGap, draw(x: number, yy: number) {
+    const bands = [upper, middle, music].filter(b => b.h);
+    const inkHeight = bands.reduce((n, b) => n + b.h, 0);
+    // Spread concise copy through the page instead of leaving a vacant footer well.
+    const bandGap = bands.length > 1 ? Math.min(72, Math.max(28, (h - inkHeight) / (bands.length - 1))) : 0;
+    return { h: inkHeight + (bands.length - 1) * bandGap, draw(x: number, yy: number) {
       for (const [i, b] of bands.entries()) {
         if (i) { rule(c, x, yy + bandGap / 2, x + w, yy + bandGap / 2); yy += bandGap; }
         b.draw(x, yy); yy += b.h;
       }
     } };
   };
-  const page = fitBlock(c, 43, h, build); page.draw(left, y + (h - page.h) / 2);
+  const page = fitBlock(c, 43, h, build); page.draw(left, y + Math.max(0, h - page.h) / 2);
 }
 export function drawFolio(c: Ink, d: Card, img: HTMLImageElement | null, photo: boolean, bottom: number, cameos: readonly Cameo[] = []) {
   if (d.format === 'cover_extra') coverExtra(c, d, img, photo, bottom, cameos);
-  else if (d.format === 'gazette') gazette(c, d, img, bottom, cameos);
-  else almanac(c, d, img, bottom, cameos);
+  else if (d.format === 'gazette') gazette(c, d, img, photo, bottom, cameos);
+  else almanac(c, d, img, photo, bottom, cameos);
 }

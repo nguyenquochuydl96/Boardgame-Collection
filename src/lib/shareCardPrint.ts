@@ -112,27 +112,32 @@ export function newsprint(c: Ink) {
 export function diamond(c: Ink,x: number,y: number,r: number) {
   c.fillStyle=INK;c.beginPath();c.moveTo(x,y-r);c.lineTo(x+r,y);c.lineTo(x,y+r);c.lineTo(x-r,y);c.closePath();c.fill();
 }
-export function dateline(c: Ink, d: SessionShareCardData, y: number, w = INNER) {
+function verticallyCentreRows(c: Ink, rows: string[], t: Type, top: number, bottom: number) {
+  const first = c.measureText(rows[0] || '');
+  const last = c.measureText(rows.at(-1) || '');
+  const ascent = Math.max(first.actualBoundingBoxAscent, t.size * .72);
+  const descent = Math.max(last.actualBoundingBoxDescent, t.size * .20);
+  const step = safeLeading(c, rows, t, Math.ceil(t.size * 1.12));
+  const depth = ascent + Math.max(0, rows.length - 1) * step + descent;
+  return { ascent, step, depth, firstBaseline: top + (bottom - top - depth) / 2 + ascent };
+}
+
+/** Centre the dateline's measured ink between its two enclosing rules. */
+export function dateline(c: Ink, d: SessionShareCardData, top = 127, bottom = 168, w = INNER) {
   const ruleName = d.mode === 'coop' ? 'Co-op' : d.mode === 'win_only' ? 'Win only'
     : d.lowestScoreWins ? 'Low wins' : 'High wins';
   const text = [d.gameTitle, d.locationName, d.durationFormatted, d.playerCountFormatted, d.dateFormatted, d.issueLabel, ruleName]
     .filter(Boolean).join(' · ');
-  const t = fit(c, text, w, type(27, 600), 19);
-  if (width(c, text, t) <= w) {
-    const m = c.measureText(text), baseline = y + 15 + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
-    line(c, text, W / 2, baseline - t.size * .94, t, 'center'); return;
-  }
-  // Keep even a long imported game or venue name intact inside the same dateline band.
-  for (let size = 17; size >= 1; size--) {
-    const small = type(size), rows = wrap(c, text, w, small, true);
-    const step = safeLeading(c, rows, small, size + 1);
-    const ascent = c.measureText(rows[0]).actualBoundingBoxAscent;
-    const depth = ascent + (rows.length - 1) * step + c.measureText(rows[rows.length - 1]).actualBoundingBoxDescent;
-    if (depth <= 32 || size === 1) {
-      lines(c, rows, W / 2, y + 14 - depth / 2 + ascent - size * .94, small, step, 'center');
-      break;
+  let chosen = type(27, 600), rows = wrap(c, text, w, chosen, true);
+  for (let size = 27; size >= 1; size--) {
+    const candidate = type(size, 600), candidateRows = wrap(c, text, w, candidate, true);
+    const measured = verticallyCentreRows(c, candidateRows, candidate, top, bottom);
+    if (measured.depth <= bottom - top - 8 || size === 1) {
+      chosen = candidate; rows = candidateRows; break;
     }
   }
+  const measured = verticallyCentreRows(c, rows, chosen, top, bottom);
+  lines(c, rows, W / 2, measured.firstBaseline - chosen.size * .94, chosen, measured.step, 'center');
 }
 
 /** Print the complete running head, including the dateline's closing rule. */
@@ -140,7 +145,8 @@ export function pressMasthead(c: Ink, format: ShareCardFormat, d: SessionShareCa
   const mid = W / 2, label = editionLabel[format], kicker = type(23, 500, TEXT, true);
   const half = width(c, label, kicker) / 2 + 15;
   pair(c, M, 31, mid - half - M); pair(c, mid + half, 31, mid - half - M);
-  line(c, label, mid, 19, kicker, 'center', RED);
+  const labelInk = verticallyCentreRows(c, [label], kicker, 0, 31);
+  line(c, label, mid, labelInk.firstBaseline - kicker.size * .94, kicker, 'center', RED);
 
   const [left, right] = NAMEPLATE, gutter = 76;
   const title = fit(c, left + right, INNER - gutter - 12, type(65, 900, FACE), 38);
@@ -153,8 +159,8 @@ export function pressMasthead(c: Ink, format: ShareCardFormat, d: SessionShareCa
   die(c, crest, cy - 1, 22);
 
   rule(c, M, 127, W - M, 127, 1.8);
-  dateline(c, d, 132);
-  const bottom = 168;
+  const datelineTop = 127, bottom = 168;
+  dateline(c, d, datelineTop, bottom);
   rule(c, M, bottom, W - M, bottom);
   return bottom;
 }

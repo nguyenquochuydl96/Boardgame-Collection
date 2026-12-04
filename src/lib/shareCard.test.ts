@@ -6,7 +6,8 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { SessionDetailPage } from '../pages/SessionDetailPage';
 import { useSessionStore } from '../store/useSessionStore';
 import { usePlayerStore } from '../store/usePlayerStore';
-import { musicDesk } from './shareCardFolio';
+import { correspondent, drawFolio, musicDesk } from './shareCardFolio';
+import { pressMasthead } from './shareCardPrint';
 import { BoardGame, PlaySession, Player, GameLocation } from '../types';
 import {
   resolveGameScoringMode,
@@ -1177,6 +1178,50 @@ test('music desk prints the quote or title before the artist, at a larger, heavi
     const px = (i: number) => Number(ink[i].font.match(/([\d.]+)px/)?.[1]);
     assert.ok(px(primary) > px(artist)); assert.match(ink[primary].font, /(?:bold|700|900)/);
   }
+});
+
+test('folio uses a filled crop for landscape table photos and preserves portrait covers', () => {
+  const calls: unknown[][] = [];
+  const image = (width: number, height: number) => ({ naturalWidth: width, naturalHeight: height } as HTMLImageElement);
+  const surface = {
+    font: '', letterSpacing: '', textAlign: 'left' as CanvasTextAlign, textBaseline: 'alphabetic' as CanvasTextBaseline,
+    measureText(text: string) { const size = Number(this.font.match(/([\d.]+)px/)?.[1] ?? 20); return { width: Array.from(text).length * size * .48, actualBoundingBoxAscent: size * .72, actualBoundingBoxDescent: size * .20 }; },
+    fillText() {}, drawImage(...args: unknown[]) { calls.push(args); },
+  };
+  const ctx = new Proxy(surface, { get: (target, key) => Reflect.get(target, key) ?? (() => {}) }) as unknown as CanvasRenderingContext2D;
+  const card = buildSessionShareCardData(arkShortNames, { format: 'almanac' });
+  drawFolio(ctx, card, image(1600, 900), true, 1268);
+  assert.ok(calls.some(args => args.length === 9), 'landscape photos draw from a cropped source rectangle');
+  calls.length = 0;
+  drawFolio(ctx, card, image(900, 1400), false, 1268);
+  assert.ok(calls.some(args => args.length === 5), 'portrait covers retain their whole source aspect ratio');
+});
+
+test('masthead centres the edition label and dateline by their measured ink', () => {
+  const ink: { text: string; x: number; baseline: number }[] = [];
+  const surface = {
+    font: '', letterSpacing: '', textAlign: 'left' as CanvasTextAlign, textBaseline: 'alphabetic' as CanvasTextBaseline,
+    measureText(text: string) {
+      const size = Number(this.font.match(/([\d.]+)px/)?.[1] ?? 20);
+      return { width: Array.from(text).length * size * .48, actualBoundingBoxAscent: size * .72, actualBoundingBoxDescent: size * .20 };
+    },
+    fillText(text: string, x: number, baseline: number) { ink.push({ text, x, baseline }); },
+  };
+  const ctx = new Proxy(surface, { get: (target, key) => Reflect.get(target, key) ?? (() => {}) }) as unknown as CanvasRenderingContext2D;
+  const card = buildSessionShareCardData(arkShortNames, { format: 'broadsheet' });
+  pressMasthead(ctx, 'broadsheet', card);
+  const edition = ink.find(run => run.text === 'Front Page')!;
+  const dateline = ink.find(run => run.text.startsWith('Ark Nova · Lafam'))!;
+  assert.ok(edition, 'edition label should be printed');
+  assert.ok(dateline, 'dateline should be printed');
+  const labelAscent = 23 * .72, labelDescent = 23 * .20;
+  assert.ok(edition.baseline - labelAscent >= 3, 'label clears the top trim');
+  assert.ok(edition.baseline + labelDescent <= 28, 'label clears the masthead rule at 31');
+  const dateAscent = 27 * .72, dateDescent = 27 * .20;
+  const topGap = dateline.baseline - dateAscent - 127;
+  const bottomGap = 168 - (dateline.baseline + dateDescent);
+  assert.ok(topGap >= 4 && bottomGap >= 4, 'dateline leaves breathing room at both rules');
+  assert.ok(Math.abs(topGap - bottomGap) <= 1, 'dateline is vertically centred by actual ink');
 });
 
 test('every desk keeps only its curated tracks with clean credits and verified short quotes', () => {

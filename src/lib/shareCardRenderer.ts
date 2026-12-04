@@ -69,7 +69,7 @@ function broadsheetHeadline(c: Ink, d: Card, top: number) {
   let y=top; lines(c,he,center,y,ht,leading,'center');y+=he.length*leading+8;
   const st=type(31,400,TEXT,true), sl=wrap(c,d.subhead,INNER-20,st,true);
   const subLeading = safeLeading(c,sl,st,39);
-  lines(c,sl,center,y,st,subLeading,'center');return y+sl.length*subLeading+20;
+  lines(c,sl,center,y,st,subLeading,'center');return y+sl.length*subLeading+14;
 }
 function plate(c: Ink,img: HTMLImageElement,x: number,y: number,w: number,h: number, photo:boolean) {
   // The frame fits the actual print, not an empty image slot. Photos may be cropped; covers never are.
