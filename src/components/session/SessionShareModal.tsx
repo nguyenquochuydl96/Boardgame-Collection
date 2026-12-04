@@ -1,4 +1,4 @@
-import React, { useDeferredValue, useEffect, useRef, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
   Check,
@@ -6,6 +6,7 @@ import {
   Download,
   Image as ImageIcon,
   Loader2,
+  PenLine,
   RefreshCw,
   Share2,
   Shuffle,
@@ -13,7 +14,8 @@ import {
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
 import { BoardGame, PlaySession } from '../../types';
-import { buildSessionShareCardData, extractCalendarDate } from '../../lib/shareCard';
+import { MAX_CUSTOM_DISPATCH, buildSessionShareCardData, extractCalendarDate } from '../../lib/shareCard';
+import { readSeenShareHistory, recordSeenShareHistory } from '../../lib/shareCardHistory';
 import { renderSessionShareCard } from '../../lib/shareCardRenderer';
 import { useLocationStore } from '../../store/useLocationStore';
 import { usePlayerStore } from '../../store/usePlayerStore';
@@ -34,6 +36,9 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
 }) => {
   const [headline, setHeadline] = useState('');
   const deferredHeadline = useDeferredValue(headline);
+  const [showCustomNote, setShowCustomNote] = useState(false);
+  const [customNote, setCustomNote] = useState('');
+  const deferredNote = useDeferredValue(customNote);
   const [shuffleSeed, setShuffleSeed] = useState(0);
   const [photoSource, setPhotoSource] = useState<'box' | 'table'>('box');
   const [isRendering, setIsRendering] = useState(false);
@@ -48,6 +53,8 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
   const players = usePlayerStore((state) => state.players);
   const locations = useLocationStore((state) => state.locations);
   const hasPhotos = Array.isArray(session.photos) && session.photos.length > 0;
+  // Read once per opening so Shuffle and typing never change the pool mid-session.
+  const history = useMemo(() => (isOpen ? readSeenShareHistory() : { seenEditionIds: [], seenMusicKeys: [] }), [isOpen, session.id]);
 
   const releasePreviewUrl = () => {
     if (activeUrlRef.current) {
@@ -59,6 +66,8 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     setHeadline('');
+    setShowCustomNote(false);
+    setCustomNote('');
     setShuffleSeed(0);
     setPhotoSource('box');
     setCopied(false);
@@ -90,7 +99,11 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
           useTablePhoto,
           shuffleSeed,
           customHeadline: deferredHeadline,
+          customDispatch: deferredNote,
+          seenEditionIds: history.seenEditionIds,
+          seenMusicKeys: history.seenMusicKeys,
         });
+        if (data.resultStatus === 'resolved') recordSeenShareHistory(data.editionId, data.musicKey);
         const blob = await renderSessionShareCard(data, { useTablePhoto });
         if (cancelled) return;
         const nextUrl = URL.createObjectURL(blob);
@@ -115,8 +128,10 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
   }, [
     allSessions,
     deferredHeadline,
+    deferredNote,
     game,
     hasPhotos,
+    history,
     isOpen,
     locations,
     photoSource,
@@ -211,6 +226,27 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
                 <Shuffle className="h-4 w-4" /> Shuffle
               </button>
             </div>
+            <button
+              type="button"
+              aria-expanded={showCustomNote}
+              aria-controls="share-card-dispatch"
+              onClick={() => setShowCustomNote((open) => !open)}
+              className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg px-1 text-xs font-semibold text-[var(--accent)] hover:underline focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
+            >
+              <PenLine className="h-3.5 w-3.5" /> {showCustomNote ? 'Hide custom note' : 'Add custom note'}
+            </button>
+            {showCustomNote && (
+              <textarea
+                id="share-card-dispatch"
+                value={customNote}
+                maxLength={MAX_CUSTOM_DISPATCH}
+                rows={2}
+                onChange={(event) => setCustomNote(event.target.value)}
+                placeholder="Write your own line for the DISPATCH section..."
+                aria-label="Custom dispatch note"
+                className="min-w-0 w-full resize-none rounded-xl border border-[var(--line)] bg-[var(--card-2)] px-3 py-2.5 text-sm text-[var(--ink)] placeholder:text-[var(--muted)] focus:outline-none focus:ring-1 focus:ring-[var(--accent)]"
+              />
+            )}
           </div>
 
           {hasPhotos && (

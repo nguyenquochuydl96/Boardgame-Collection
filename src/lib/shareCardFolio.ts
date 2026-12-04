@@ -54,7 +54,7 @@ export function musicDesk(c: Ink, d: Card, w: number, size: number, wide = false
   // In a column put notation beside the kicker so the title gets the entire measure.
   const noteW = wide ? Math.min(w * .26, 260) : 46;
   const measure = wide ? w - noteW - 26 : w;
-  const heading = section(c, 'NHẠC NỀN', wide ? measure : w - noteW - 12, Math.min(24, Math.max(19, size * .72)));
+  const heading = section(c, 'SOUNDTRACK', wide ? measure : w - noteW - 12, Math.min(24, Math.max(19, size * .72)));
   const primary = lyric ? quoted(lyric) : title ? quoted(title) : undefined;
   const credit = lyric ? [artist, title && quoted(title)].filter(Boolean).join(' — ') : artist;
   let titleSize = Math.min(wide ? 48 : 42, size * 1.08);
@@ -78,7 +78,7 @@ export function musicDesk(c: Ink, d: Card, w: number, size: number, wide = false
 }
 export function correspondent(c: Ink, d: Card, w: number, size: number): Block {
   if (!d.dispatch.trim()) return blank;
-  return stack(10, section(c, 'TƯỜNG THUẬT', w), paragraph(c, d.dispatch, w, type(size)));
+  return stack(10, section(c, 'DISPATCH', w), paragraph(c, d.dispatch, w, type(size)));
 }
 export function editorial(c: Ink, d: Card, w: number, size: number): Block {
   return stack(24, correspondent(c, d, w, size), musicDesk(c, d, w, size));
@@ -122,8 +122,8 @@ function roll(c: Ink, rows: Row[], w: number, size: number, points: boolean, bro
 }
 export function companyRoll(c: Ink, d: Card, w: number, size: number, columns: boolean): Block {
   const players = (d.teamPlayers || []).map(p => ({ name: p.playerName, pos: '', gap: '', value: '', winner: false }));
-  return stack(14, section(c, 'DANH SÁCH ĐỘI', w), roll(c, players, w, size, false, columns),
-    d.overflowTeamCount ? paragraph(c, `Còn ${d.overflowTeamCount} thành viên khác.`, w, type(size * .8, 500, TEXT, true)) : blank);
+  return stack(14, section(c, 'PLAYERS', w), roll(c, players, w, size, false, columns),
+    d.overflowTeamCount ? paragraph(c, `Plus ${d.overflowTeamCount} more.`, w, type(size * .8, 500, TEXT, true)) : blank);
 }
 function standings(c: Ink, d: Card, w: number, size: number, broad = false): Block {
   if (d.mode === 'coop') return companyRoll(c, d, w, size, broad && (d.teamPlayers?.length || 0) >= 4);
@@ -133,14 +133,14 @@ function standings(c: Ink, d: Card, w: number, size: number, broad = false): Blo
   // Even on a broad page a small field is a short ledger, never a metre of dots.
   const columns = broad && rows.length >= 5 && others.length > 1;
   const measure = columns ? w : Math.min(w, 555);
-  return inset(stack(14, section(c, 'BẢNG ĐIỂM', measure),
+  return inset(stack(14, section(c, 'SCOREBOARD', measure),
     roll(c, others, measure, Math.min(size, 42), d.mode === 'points', columns),
-    overflow ? paragraph(c, `Còn ${overflow} người chơi khác.`, measure, type(size * .8, 500, TEXT, true)) : blank), (w - measure) / 2);
+    overflow ? paragraph(c, `Plus ${overflow} more.`, measure, type(size * .8, 500, TEXT, true)) : blank), (w - measure) / 2);
 }
 
 /** One baseline for the score and its unit, independent of the fonts' em boxes. */
 function scoreLine(c: Ink, value: string, w: number, size: number, each = false): Block {
-  const unit = each ? 'điểm mỗi người' : 'điểm';
+  const unit = each ? 'pts each' : 'pts';
   let digits: Type, small: Type, dw: number, sw: number, space: number;
   do {
     digits = type(size, 700); small = type(Math.round(size * .47)); space = Math.max(4, size * .13);
@@ -166,7 +166,7 @@ function honours(c: Ink, d: Card, w: number, size: number, broad: boolean, cameo
   const rows = scoreRows(d), winners = rows.filter(p => p.winner);
   if (!winners.length) return blank;
   const points = d.mode === 'points', same = winners.every(p => p.value === winners[0].value);
-  const award = winners.length > 1 ? 'ĐỒNG HẠNG NHẤT' : 'VỀ NHẤT';
+  const award = winners.length > 1 ? 'SHARED WIN' : 'WINNER';
   const af = fit(c, award, w - 44, type(Math.min(25, Math.max(18, size * .70)), 700, LABEL), 14);
   const span = width(c, award, af) + 42, sealHead: Block = { h: 38, draw(x, y) {
     const left = x + (w - span) / 2; honoursSeal(c, left + 15, y + 19);
@@ -198,7 +198,7 @@ function honours(c: Ink, d: Card, w: number, size: number, broad: boolean, cameo
   } else names = namesAt(winners, w, 0);
   const margin = rows.find(p => !p.winner)?.gap || '';
   const note = points && winners.length === 1 && margin.startsWith(d.lowestScoreWins ? '+' : '-')
-    ? `${d.lowestScoreWins ? 'ít hơn' : 'hơn'} người về nhì ${margin.slice(1)} điểm` : '';
+    ? `${margin.slice(1)} ${d.lowestScoreWins ? 'pts lower' : 'pts ahead'}` : '';
   return stack(gap, sealHead, names, points && same ? scoreLine(c, winners[0].value, w, size * 1.84, winners.length > 1) : blank,
     note ? paragraph(c, note, w, type(Math.round(size * .74), 500, TEXT, true), 'center') : blank);
 }

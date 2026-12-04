@@ -14,7 +14,8 @@ import {
   isWinOnlySession,
   resolveLowestScoreWins,
 } from './utils';
-import { buildSessionShareCardData, buildProxiedImageUrl, getShareCardHonourees, resolveShareEditorialWords, interpolateShareEditorial, type Newsroom, type ShareCardFormat } from './shareCard';
+import { buildSessionShareCardData, buildProxiedImageUrl, getShareCardHonourees, resolveShareEditorialWords, interpolateShareEditorial, resolveActiveContextPools, MAX_CUSTOM_DISPATCH, type Newsroom, type ShareCardFormat } from './shareCard';
+import { pushRecent } from './shareCardHistory';
 
 const editorialFacts = (overrides: Partial<Newsroom> = {}): Newsroom => ({
   mode: 'points', desk: 'standard', gameTitle: 'Ark Nova', lowest: false,
@@ -46,12 +47,12 @@ test('editorial words group tied runners and last places and retain every shared
     { name: 'Hà', score: 20, won: false },
   ];
   const words = resolveShareEditorialWords(editorialFacts({ roster }));
-  assert.equal(words.winner, 'An và Bình và Chi');
+  assert.equal(words.winner, 'An & Bình & Chi');
   assert.equal(words.winner1, 'An'); assert.equal(words.winner2, 'Bình');
-  assert.equal(words.runnerUp, 'Dũng và Em'); assert.equal(words.last, 'Giang và Hà');
-  assert.equal(words.score, '100'); assert.equal(words.margin, 'không áp dụng');
+  assert.equal(words.runnerUp, 'Dũng & Em'); assert.equal(words.last, 'Giang & Hà');
+  assert.equal(words.score, '100'); assert.equal(words.margin, 'n/a');
   const low = resolveShareEditorialWords(editorialFacts({ roster, lowest: true }));
-  assert.equal(low.runnerUp, 'Giang và Hà'); assert.equal(low.last, 'Dũng và Em');
+  assert.equal(low.runnerUp, 'Giang & Hà'); assert.equal(low.last, 'Dũng & Em');
 });
 
 test('editorial words respect recorded wins and never invent missing or non-finite scalars', () => {
@@ -61,11 +62,11 @@ test('editorial words respect recorded wins and never invent missing or non-fini
   ] }));
   assert.equal(override.winner, 'Recorded'); assert.equal(override.score, '3');
   assert.equal(override.runnerUp, 'High'); assert.equal(override.last, 'High');
-  assert.equal(override.margin, 'không áp dụng');
+  assert.equal(override.margin, 'n/a');
   for (const score of [undefined, NaN, Infinity, -Infinity]) {
     const words = resolveShareEditorialWords(editorialFacts({ roster: [{ name: 'An', won: true, score }] }));
-    assert.equal(words.score, 'chưa ghi'); assert.equal(words.lastScore, 'chưa ghi');
-    assert.equal(words.margin, 'không áp dụng');
+    assert.equal(words.score, 'unknown'); assert.equal(words.lastScore, 'unknown');
+    assert.equal(words.margin, 'n/a');
     assert.ok(Object.values(words).every(value => value.length > 0));
   }
   const empty = resolveShareEditorialWords(editorialFacts({ roster: [] }));
@@ -75,35 +76,40 @@ test('editorial words respect recorded wins and never invent missing or non-fini
 test('co-op uses group roles and only finite team scores including zero, never individual rankings', () => {
   for (const teamScore of [undefined, 0, 145, NaN, Infinity]) for (const desk of ['coopWon', 'coopLost'] as const) {
     const words = resolveShareEditorialWords(editorialFacts({ mode: 'coop', desk, teamScore }));
-    for (const role of ['winner', 'winner1', 'winner2', 'runnerUp', 'last'] as const) assert.equal(words[role], 'cả bàn');
-    assert.equal(words.score, Number.isFinite(teamScore) ? String(teamScore) : 'chưa ghi');
-    assert.equal(words.lastScore, 'chưa ghi'); assert.equal(words.margin, 'không áp dụng');
+    for (const role of ['winner', 'winner1', 'winner2', 'runnerUp', 'last'] as const) assert.equal(words[role], 'the team');
+    assert.equal(words.score, Number.isFinite(teamScore) ? String(teamScore) : 'unknown');
+    assert.equal(words.lastScore, 'unknown'); assert.equal(words.margin, 'n/a');
   }
 });
 
-test('win-only ignores even stale numeric scores and does not invent second or last ranks', () => {
-  const words = resolveShareEditorialWords(editorialFacts({ mode: 'win_only' }));
-  assert.equal(words.winner, 'Hằng');
-  assert.equal(words.runnerUp, 'những người còn lại'); assert.equal(words.last, words.runnerUp);
-  assert.equal(words.score, 'chưa ghi'); assert.equal(words.lastScore, 'chưa ghi');
-  assert.equal(words.margin, 'không áp dụng');
+test('win-only ignores even stale numeric scores and exposes sole runner-up only in two-player duels', () => {
+  const duel = resolveShareEditorialWords(editorialFacts({ mode: 'win_only' }));
+  assert.equal(duel.winner, 'Hằng');
+  assert.equal(duel.runnerUp, 'Huy'); assert.equal(duel.last, 'Huy');
+  assert.equal(duel.score, 'unknown'); assert.equal(duel.lastScore, 'unknown');
+  assert.equal(duel.margin, 'n/a');
+
+  const multi = resolveShareEditorialWords(editorialFacts({ mode: 'win_only', roster: [
+    { name: 'Hằng', score: 100, won: true }, { name: 'Huy', score: 90, won: false }, { name: 'Heo', score: 80, won: false },
+  ] }));
+  assert.equal(multi.runnerUp, 'the rest of the table'); assert.equal(multi.last, 'the rest of the table');
 });
 
-test('interpolation supports new tokens and legacy aliases, is single-pass and has safe unknown fallback', () => {
+test('interpolation supports all English tokens, is single-pass and has safe unknown fallback', () => {
   const name = '$& $$ $1 {runnerUp}', gameTitle = 'Game {winner} $&';
-  const words = resolveShareEditorialWords(editorialFacts({ gameTitle, roster: [
+  const words = resolveShareEditorialWords(editorialFacts({ gameTitle, durationMinutes: 137, winnerGameStreak: 3, roster: [
     { name, score: 1250, won: true }, { name: 'Other {score}', score: 1000, won: false },
   ] }));
   assert.equal(interpolateShareEditorial('{winner} / {game}', words), `${name} / ${gameTitle}`);
   assert.equal(interpolateShareEditorial('{runnerUp} / {last}', words), 'Other {score} / Other {score}');
-  assert.equal(interpolateShareEditorial('{score}|{lastScore}|{margin}', words), '1.250|1.000|250');
-  assert.equal(interpolateShareEditorial('{nhat}|{nhi}|{cach}|{diemNhat}|{van}|{soNguoi}', words), `${name}|Other {score}|250|1.250|${gameTitle}|2`);
-  assert.equal(interpolateShareEditorial('{unknown}|{constructor}|{toString}', words), 'chưa ghi|chưa ghi|chưa ghi');
+  assert.equal(interpolateShareEditorial('{score}|{lastScore}|{margin}', words), '1,250|1,000|250');
+  assert.equal(interpolateShareEditorial('{playerCount}|{duration}|{streak}', words), '2|2h 17m|3');
+  assert.equal(interpolateShareEditorial('{unknown}|{constructor}|{toString}', words), 'unknown|unknown|unknown');
 });
 
-import { musicBank } from './shareCardMusic';
+import { musicBank, musicTrackKey } from './shareCardMusic';
 import { getSoundtrackVi } from './shareCardSoundtrackVi';
-import { editions, type Desk } from './shareCardEditions';
+import { contextEditions, editions, type Desk } from './shareCardEditions';
 import { isSessionShareable, resolveShareResult } from './sessionShareEligibility';
 import { renderSessionShareCard } from './shareCardRenderer';
 import { wrapLedgerName } from './shareCardLedger';
@@ -176,7 +182,7 @@ test('Ark Nova at Lafam: print the recorded winner and signed scores, with a rea
   const profile: Player = { id: 'hang', name: 'Hằng', color: '#654321', createdAt: '2026-11-01' };
   for (const avatar of ['idb://hang-photo', 'data:image/png;base64,AA==', 'https://example.test/hang.jpg', 'http://localhost/hang.jpg', '🦊', undefined, '   ', 'invalid legacy text']) {
     const d = buildSessionShareCardData(arkShortNames, { players: [{ ...profile, avatar }] });
-    assert.deepEqual([d.gameTitle, d.locationName, d.durationFormatted, d.playerCountFormatted], ['Ark Nova', 'Lafam', '2 giờ 17 phút', '4 người']);
+    assert.deepEqual([d.gameTitle, d.locationName, d.durationFormatted, d.playerCountFormatted], ['Ark Nova', 'Lafam', '2h 17m', '4 players']);
     assert.deepEqual(d.leaderboard?.map(p => [p.scoreFormatted, p.gapFromLeaderText]),
       [['32', undefined], ['6', '-26'], ['1', '-31'], ['-23', '-55']]);
     const [winner, ...others] = getShareCardHonourees(d);
@@ -252,10 +258,10 @@ test('Victorian broadsheet: every editorial desk produces twelve materially dist
   };
   const player = (id: string, name: string, score?: number, isWinner = false) => ({ playerId: id, playerName: name, score, isWinner });
   const cases: (PlaySession & { id: Desk })[] = [
-    { ...core, id: 'standard', scoringMode: 'points', players: [player('a', 'Anh Huy', 100, true), player('b', 'Bảo Lộc', 94)] },
-    { ...core, id: 'close', scoringMode: 'points', players: [player('a', 'Anh Huy', 10, true), player('b', 'Bảo Lộc', 9)] },
-    { ...core, id: 'blowout', scoringMode: 'points', players: [player('a', 'Nguyễn Thị Hằng', 108, true), player('b', 'Bảo Lộc', 76)] },
-    { ...core, id: 'lowest', scoringMode: 'points', lowestScoreWins: true, players: [player('a', 'Vũ Thảo Vy', 2, true), player('b', 'Heo', 9)] },
+    { ...core, id: 'standard', scoringMode: 'points', players: [player('a', 'Anh Huy', 100, true), player('b', 'Bảo Lộc', 94), player('c', 'Heo', 90)] },
+    { ...core, id: 'close', scoringMode: 'points', players: [player('a', 'Anh Huy', 10, true), player('b', 'Bảo Lộc', 9), player('c', 'Heo', 5)] },
+    { ...core, id: 'blowout', scoringMode: 'points', players: [player('a', 'Nguyễn Thị Hằng', 108, true), player('b', 'Bảo Lộc', 76), player('c', 'Heo', 70)] },
+    { ...core, id: 'lowest', scoringMode: 'points', lowestScoreWins: true, players: [player('a', 'Vũ Thảo Vy', 2, true), player('b', 'Heo', 9), player('c', 'Huy', 14)] },
     { ...core, id: 'tie', scoringMode: 'points', players: [player('a', 'Anh Huy', 10, true), player('b', 'Bảo Lộc', 10, true)] },
     { ...core, id: 'coopWon', scoringMode: 'coop', coopOutcome: 'won', players: [player('a', 'Anh Huy', undefined, true), player('b', 'Bảo Lộc', undefined, true)] },
     { ...core, id: 'coopLost', scoringMode: 'coop', coopOutcome: 'lost', players: [player('a', 'Anh Huy'), player('b', 'Bảo Lộc')] },
@@ -264,7 +270,7 @@ test('Victorian broadsheet: every editorial desk produces twelve materially dist
 
   cases.forEach((session) => {
     const choices = editions[session.id];
-    const selected = Array.from({ length: 12 }, (_, shuffleSeed) => {
+    const selected = Array.from({ length: choices.length }, (_, shuffleSeed) => {
       const card = buildSessionShareCardData(session, { shuffleSeed });
       const edition = choices.find(e => (['headline', 'subhead', 'dispatch', 'footer'] as const)
         .every(k => renderExpected(e[k], session) === card[k]));
@@ -274,7 +280,7 @@ test('Victorian broadsheet: every editorial desk produces twelve materially dist
       assert.deepEqual(buildSessionShareCardData(session, { shuffleSeed }), card);
       return edition;
     });
-    assert.equal(new Set(selected.map((e) => JSON.stringify(e))).size, 12, `expected 12 distinct editions for ${session.id}`);
+    assert.equal(new Set(selected.map((e) => JSON.stringify(e))).size, choices.length, `expected ${choices.length} distinct editions for ${session.id}`);
   });
 });
 
@@ -409,7 +415,7 @@ test('buildSessionShareCardData: points mode formats ranks, ties, comma scores, 
     allSessions: [oldSession],
   });
   assert.equal(data1.mode, 'points');
-  assert.equal(data1.playIndexFormatted, 'Ván số 1');
+  assert.equal(data1.playIndexFormatted, 'Play #1');
   assert.equal(data1.isNewRecord, false);
 
   // Second session where Heo scores 1,250 (beats previous best 110)
@@ -458,11 +464,11 @@ test('buildSessionShareCardData: points mode formats ranks, ties, comma scores, 
   });
 
   assert.equal(data2.mode, 'points');
-  assert.equal(data2.playIndexFormatted, 'Ván số 2');
+  assert.equal(data2.playIndexFormatted, 'Play #2');
   assert.equal(data2.locationName, 'Lafam');
-  assert.equal(data2.venueDateFormatted, 'Lafam · 15/05/2026');
-  assert.equal(data2.durationFormatted, '2 giờ 5 phút');
-  assert.equal(data2.playerCountFormatted, '3 người');
+  assert.equal(data2.venueDateFormatted, 'Lafam · May 15, 2026');
+  assert.equal(data2.durationFormatted, '2h 5m');
+  assert.equal(data2.playerCountFormatted, '3 players');
   assert.equal(data2.isNewRecord, true); // 1,250 > 110 with >= 2 points sessions
 
   // Check leaderboard ranks, avatars & formatting
@@ -470,10 +476,10 @@ test('buildSessionShareCardData: points mode formats ranks, ties, comma scores, 
   assert.equal(lb.length, 3);
   assert.equal(lb[0].playerName, 'Heo (Pro)'); // Uses updated name from store
   assert.equal(lb[0].rank, 1);
-  assert.equal(lb[0].scoreFormatted, '1.250');
+  assert.equal(lb[0].scoreFormatted, '1,250');
   assert.equal(lb[0].isWinner, true);
   assert.equal(lb[0].scorePercentage, 100);
-  assert.equal(lb[0].microTag, '+300 điểm cách biệt');
+  assert.equal(lb[0].microTag, '+300 pts ahead');
   assert.equal(lb[0].avatarUrl, 'idb://avatar-heo');
 
   // Tied 2nd place (alphabetically A Kha then Hằng)
@@ -489,10 +495,10 @@ test('buildSessionShareCardData: points mode formats ranks, ties, comma scores, 
   assert.equal(lb[2].avatarEmoji, '👑');
 });
 
-test('buildSessionShareCardData: detects Photo Finish and Đồng hạng nhất correctly', () => {
+test('buildSessionShareCardData: detects Photo Finish and Shared Win correctly', () => {
   const game = { id: 'g-catan', name: 'Catan', status: 'own' } as unknown as BoardGame;
 
-  // 1. Sát nút · +1 điểm
+  // 1. Close call · +1 pts
   const closeSession1: PlaySession = {
     id: 's-close-1',
     gameId: 'g-catan',
@@ -507,9 +513,9 @@ test('buildSessionShareCardData: detects Photo Finish and Đồng hạng nhất 
     ],
   };
   const dataClose1 = buildSessionShareCardData(closeSession1, { game });
-  assert.equal(dataClose1.leaderboard?.[0].microTag, 'Sát nút · +1 điểm');
+  assert.equal(dataClose1.leaderboard?.[0].microTag, 'Close call · +1 pts');
 
-  // 2. Sát nút · +2 điểm
+  // 2. Close call · +2 pts
   const closeSession2: PlaySession = {
     id: 's-close-2',
     gameId: 'g-catan',
@@ -524,9 +530,9 @@ test('buildSessionShareCardData: detects Photo Finish and Đồng hạng nhất 
     ],
   };
   const dataClose2 = buildSessionShareCardData(closeSession2, { game });
-  assert.equal(dataClose2.leaderboard?.[0].microTag, 'Sát nút · +2 điểm');
+  assert.equal(dataClose2.leaderboard?.[0].microTag, 'Close call · +2 pts');
 
-  // 3. Đồng hạng nhất
+  // 3. Shared win
   const tiedSession: PlaySession = {
     id: 's-tie',
     gameId: 'g-catan',
@@ -541,8 +547,8 @@ test('buildSessionShareCardData: detects Photo Finish and Đồng hạng nhất 
     ],
   };
   const dataTied = buildSessionShareCardData(tiedSession, { game });
-  assert.equal(dataTied.leaderboard?.[0].microTag, 'Đồng hạng nhất');
-  assert.equal(dataTied.leaderboard?.[1].microTag, 'Đồng hạng nhất');
+  assert.equal(dataTied.leaderboard?.[0].microTag, 'Shared win');
+  assert.equal(dataTied.leaderboard?.[1].microTag, 'Shared win');
 });
 
 test('buildSessionShareCardData: lowestScoreWins (Durian) ranks lowest score #1 and inverts score percentage', () => {
@@ -787,10 +793,10 @@ test('buildSessionShareCardData: computes calloutBadge for BLOWOUT, PHOTO FINISH
     game,
     allSessions: [blowoutSession],
   });
-  assert.equal(dataBlowout.calloutBadge, 'THẮNG ĐẬM · +32');
+  assert.equal(dataBlowout.calloutBadge, 'BIG WIN · +32');
   assert.equal(dataBlowout.leaderboard?.[1].gapFromLeaderText, '-32');
 
-  // 2. SÁT NÚT · +1 (10 vs 9 -> margin 1 <= 2)
+  // 2. CLOSE CALL · +1 (10 vs 9 -> margin 1 <= 2)
   const photoSession: PlaySession = {
     id: 's-castle-2',
     gameId: 'g-castle',
@@ -808,10 +814,10 @@ test('buildSessionShareCardData: computes calloutBadge for BLOWOUT, PHOTO FINISH
     game,
     allSessions: [blowoutSession, photoSession],
   });
-  assert.equal(dataPhoto.calloutBadge, 'SÁT NÚT · +1');
+  assert.equal(dataPhoto.calloutBadge, 'CLOSE CALL · +1');
   assert.equal(dataPhoto.leaderboard?.[1].gapFromLeaderText, '-1');
 
-  // 3. ★ KỶ LỤC MỚI (150 beats 108 with >= 2 points sessions)
+  // 3. ★ NEW RECORD (150 beats 108 with >= 2 points sessions)
   const recordSession: PlaySession = {
     id: 's-castle-3',
     gameId: 'g-castle',
@@ -829,9 +835,9 @@ test('buildSessionShareCardData: computes calloutBadge for BLOWOUT, PHOTO FINISH
     game,
     allSessions: [blowoutSession, photoSession, recordSession],
   });
-  assert.equal(dataRecord.calloutBadge, '★ KỶ LỤC MỚI');
+  assert.equal(dataRecord.calloutBadge, '★ NEW RECORD');
 
-  // 4. ĐỒNG HẠNG NHẤT (tie for rank 1)
+  // 4. SHARED WIN (tie for rank 1)
   const tieSession: PlaySession = {
     id: 's-castle-4',
     gameId: 'g-castle',
@@ -849,7 +855,7 @@ test('buildSessionShareCardData: computes calloutBadge for BLOWOUT, PHOTO FINISH
     game,
     allSessions: [blowoutSession, photoSession, recordSession, tieSession],
   });
-  assert.equal(dataTie.calloutBadge, 'ĐỒNG HẠNG NHẤT');
+  assert.equal(dataTie.calloutBadge, 'SHARED WIN');
 });
 
 test('buildSessionShareCardData: computes winnerGameStreak accurately for consecutive game wins', () => {
@@ -977,8 +983,8 @@ test('buildSessionShareCardData: ticketSerial and ticketBarcode format correctly
   });
 
   assert.equal(data.playNumber, 41);
-  assert.equal(data.playIndexFormatted, 'Ván số 41');
-  assert.equal(data.ticketSerial, 'SỐ 0041');
+  assert.equal(data.playIndexFormatted, 'Play #41');
+  assert.equal(data.ticketSerial, 'NO. 0041');
   assert.equal(data.ticketBarcode, 'HEO-41-20261122');
 });
 
@@ -1066,17 +1072,21 @@ test('Shuffle starts from the session and preserves an optional custom headline'
   for (const shuffleSeed of [0, 1, -1]) {
     const edition = buildSessionShareCardData(editionSession, { shuffleSeed });
     const custom = buildSessionShareCardData(editionSession, {
-      shuffleSeed, customHeadline: '  Hằng   thắng!  ', customCaption: 'Old caption',
+      shuffleSeed, customHeadline: '  Hằng   wins!  ', customCaption: 'Old caption',
     });
-    assert.deepEqual(custom, { ...edition, customHeadline: 'Hằng thắng!', customCaption: 'Hằng thắng!', headline: 'Hằng thắng!' });
+    assert.deepEqual(custom, { ...edition, customHeadline: 'Hằng wins!', customCaption: 'Hằng wins!', headline: 'Hằng wins!' });
   }
 });
 
 test('all authored tokens are supported and real cards resolve every field across 24 shuffles', () => {
   const supported = resolveShareEditorialWords(editorialFacts());
-  for (const entries of Object.values(editions)) for (const entry of entries) {
-    for (const text of Object.values(entry)) for (const [, token] of text.matchAll(/\{([^{}]*)\}/g)) {
-      assert.ok(Object.hasOwn(supported, token), `unsupported authored token: ${token}`);
+  const allPools = [...Object.values(editions).flat(), ...Object.values(contextEditions).flat()];
+  assert.equal(new Set(allPools.map(e => e.id)).size, allPools.length, 'every edition id must be globally unique');
+  for (const entry of allPools) {
+    for (const text of [entry.headline, entry.subhead, entry.dispatch, entry.footer]) {
+      for (const [, token] of text.matchAll(/\{([^{}]*)\}/g)) {
+        assert.ok(Object.hasOwn(supported, token), `unsupported authored token: ${token}`);
+      }
     }
   }
   for (const size of [2, 3, 4, 7]) {
@@ -1098,10 +1108,11 @@ test('all authored tokens are supported and real cards resolve every field acros
       assert.equal(card.resultStatus, 'resolved');
       for (const field of ['headline', 'subhead', 'dispatch', 'footer'] as const) {
         assert.ok(card[field].trim());
-        assert.doesNotMatch(card[field], /\{[^{}]*\}|undefined|NaN|Infinity/);
+        assert.doesNotMatch(card[field], /\{[^{}]*\}|\bundefined\b|\bNaN\b|\bInfinity\b|\bunknown\b|\bn\/a\b/);
       }
       if (session.winnerIds?.[0] === 'p1') {
-        assert.ok(editions[size >= 5 ? 'crowded' : 'standard'].some(entry => (['headline', 'subhead', 'dispatch', 'footer'] as const)
+        const allowed = [...editions[size >= 5 ? 'crowded' : 'standard'], ...(size === 2 ? contextEditions.duel : [])];
+        assert.ok(allowed.some(entry => (['headline', 'subhead', 'dispatch', 'footer'] as const)
           .every(field => renderExpected(entry[field], session) === card[field])));
       }
     }
@@ -1170,19 +1181,21 @@ test('music desk prints the quote or title before the artist, at a larger, heavi
 
 test('every desk keeps only its curated tracks with clean credits and verified short quotes', () => {
   assert.deepEqual(Object.keys(musicBank).sort(), Object.keys(editions).sort());
-  const titles = new Set<string>();
+  const trackKeys = new Set<string>();
   for (const [desk, entries] of Object.entries(musicBank)) {
-    assert.ok(entries.length >= 3, desk);
+    assert.ok(entries.length >= 12, desk);
+    assert.ok(entries.some(m => m.musicMarket === 'VN'), `${desk} needs VN tracks`);
+    assert.ok(entries.some(m => m.musicMarket === 'INTL'), `${desk} needs INTL tracks`);
     entries.forEach((m) => {
       assert.ok(m.musicTitle.trim() && m.musicArtist.trim());
-      const title = m.musicTitle.normalize('NFKC').trim().toLowerCase();
-      assert.ok(!titles.has(title), `repeated song: ${title}`);
-      titles.add(title);
+      const key = musicTrackKey(m);
+      assert.ok(!trackKeys.has(key), `repeated song: ${key}`);
+      trackKeys.add(key);
       assert.doesNotMatch(`${m.musicTitle} ${m.musicArtist}`, /\bfeat(?:uring)?\.|\bft\.|\([^)]*\b(?:remix|version)\b[^)]*\)/iu);
-      assert.ok(!m.musicArtist.includes(', '), `use a short print credit: ${m.musicArtist}`);
+      assert.ok(!m.musicArtist.includes(', ') || m.musicArtist === 'Earth, Wind & Fire', `use a short print credit: ${m.musicArtist}`);
       if (m.musicQuote) {
         const count = m.musicQuote.trim().split(/\s+/u).length;
-        assert.ok(count >= 5 && count <= 12, `${count} words: ${title}`);
+        assert.ok(count >= 5 && count <= 12, `${count} words: ${m.musicTitle}`);
       }
     });
   }
@@ -1201,45 +1214,54 @@ test('a scored name yields its last word before a dotted leader shrinks to one d
   assert.ok(140 - measure(rows.at(-1)!) >= 46, 'reserve room for the leader and both clearances');
 });
 
-test('tờ báo có 12 số mỗi nhóm, không văn xã giao hoặc nhắc lại bảng điểm', () => {
-  for (const [desk, items] of Object.entries(editions)) {
-    assert.equal(items.length, 12, desk);
-    for (const field of ['headline', 'subhead', 'dispatch', 'footer'] as const) {
-      assert.equal(new Set(items.map(item => item[field])).size, items.length, `${desk}/${field}`);
+test('plain-English edition bank has 154 unique editions without stage directions or leftover prose', () => {
+  let total = 0;
+  for (const [pool, items] of [...Object.entries(editions), ...Object.entries(contextEditions)]) {
+    total += items.length;
+    assert.ok(items.length >= 6, pool);
+    for (const field of ['id', 'headline', 'subhead', 'dispatch', 'footer'] as const) {
+      assert.equal(new Set(items.map(item => item[field])).size, items.length, `${pool}/${field}`);
     }
     for (const item of items) {
-      const copy = Object.values(item).join(' ');
-      assert.doesNotMatch(copy, /tiến bộ rõ rệt|thống nhất rằng|các kế hoạch đồng loạt|bỗng rất hào phóng|hội phía sau|giải dọn nhanh vẫn còn trống|chúc mừng|ai mà chẳng muốn hỏi|chơi hay thế này|thắng đẹp, kể nghe|cứ rủ đúng hội/iu);
-      const sentences = item.dispatch.match(/[.!?](?:[”"])?(?=\s|$)/g) ?? [];
-      assert.ok(sentences.length >= 2 && sentences.length <= 3, `${desk}: ${item.dispatch}`);
+      const copy = [item.headline, item.subhead, item.dispatch, item.footer].join(' ');
+      assert.doesNotMatch(copy, /\b(he|she|him|her|his|tonight|this evening)\b/i);
+      assert.ok(!(copy.includes('{runnerUp}') && copy.includes('{last}')), `${item.id} mixes runnerUp & last`);
+      assert.ok(item.dispatch.length <= 200, `${item.id} dispatch too long`);
     }
   }
+  assert.equal(total, 154);
 });
 
-test('curation keeps Vietnamese and international songs without padding each desk', () => {
+test('curation keeps Vietnamese and international songs across all 8 desks without misfits', () => {
   const all = Object.values(musicBank).flat();
+  assert.ok(all.length >= 100);
   assert.deepEqual(new Set(all.map(t => t.musicMarket)), new Set(['VN', 'INTL']));
-  for (const banned of ['Việt Nam Vô Địch', 'Bóng Đá', 'Rồng Rắn Lên Mây', 'Một Con Vịt', 'Mèo Đuổi Chuột', 'Ngày Tết Quê Em']) {
-    assert.ok(!all.some(t => t.musicTitle === banned));
+  for (const banned of ['Hãy Trao Cho Anh', 'Phút Giây Tỏa Sáng', 'Sống Đơn Giản Thôi', 'Cho Bạn Cho Tôi', 'Nối Vòng Tay Lớn', 'Niềm Tin Chiến Thắng', 'Việt Nam Vô Địch', 'Một Con Vịt']) {
+    assert.ok(!all.some(t => t.musicTitle === banned), `banned track present: ${banned}`);
   }
   assert.ok(!musicBank.blowout.some(t => t.musicTitle === 'Đi Về Nhà'));
   assert.ok(musicBank.coopLost.some(t => t.musicTitle === 'Đi Về Nhà'));
+  assert.ok(musicBank.crowded.some(t => t.musicMarket === 'VN'));
 });
 
 test('Shuffle visits every article/music pairing before repeating, rotating format and issue without losing the headline', () => {
-  const session = { ...editionSession, gameThumbnail: '/cover.jpg' };
-  const customHeadline = 'Hằng giữ trang nhất';
+  // 3-player close session has only core close pool (14 editions), isolating core pairing coverage.
+  const session = { ...editionSession, gameThumbnail: '/cover.jpg', players: [
+    ...editionSession.players, { playerId: 'c', playerName: 'Heo', score: 5, isWinner: false },
+  ] };
+  const articleCount = editions.close.length;
+  const trackCount = candidateTracks(session, 'close').length;
   const seen = new Set<string>();
-  let last = buildSessionShareCardData(session, { shuffleSeed: -1, customHeadline });
-  for (let shuffleSeed = 0; shuffleSeed < editions.close.length * candidateTracks(session, 'close').length; shuffleSeed++) {
-    const card = buildSessionShareCardData(session, { shuffleSeed, customHeadline });
-    assert.equal(card.headline, customHeadline);
+  let last = buildSessionShareCardData(session, { shuffleSeed: -1, customHeadline: 'Hằng holds page one' });
+  for (let shuffleSeed = 0; shuffleSeed < articleCount * trackCount; shuffleSeed++) {
+    const card = buildSessionShareCardData(session, { shuffleSeed, customHeadline: 'Hằng holds page one' });
+    assert.equal(card.headline, 'Hằng holds page one');
     assert.notEqual(card.dispatch, last.dispatch);
     assert.notEqual(card.musicTitle, last.musicTitle);
     assert.notEqual(card.format, last.format);
     assert.notEqual(card.issueLabel, last.issueLabel);
     assert.equal(card.playNumber, last.playNumber, 'a new issue is not a new play');
-    const key = JSON.stringify([card.dispatch, card.musicTitle]);
+    const key = JSON.stringify([card.editionId, card.musicTitle]);
     assert.ok(!seen.has(key), `early repeat on shuffle ${shuffleSeed}`);
     seen.add(key);
     last = card;
@@ -1247,16 +1269,67 @@ test('Shuffle visits every article/music pairing before repeating, rotating form
 });
 
 test('every article/song pairing eventually prints in each available format', () => {
+  const base = { ...editionSession, players: [...editionSession.players, { playerId: 'c', playerName: 'Heo', score: 5, isWinner: false }] };
   for (const gameThumbnail of ['/cover.jpg', '']) {
-    const session = { ...editionSession, gameThumbnail };
+    const session = { ...base, gameThumbnail };
     const seen = new Set<string>();
     const runs = (gameThumbnail ? 4 : 3) * editions.close.length * candidateTracks(session, 'close').length;
     for (let shuffleSeed = 0; shuffleSeed < runs; shuffleSeed++) {
-      const { headline, musicTitle, format } = buildSessionShareCardData(session, { shuffleSeed });
-      seen.add(JSON.stringify([headline, musicTitle, format]));
+      const { editionId, musicTitle, format } = buildSessionShareCardData(session, { shuffleSeed });
+      seen.add(JSON.stringify([editionId, musicTitle, format]));
     }
     assert.equal(seen.size, runs);
   }
+});
+
+test('context pools match negativeLast, streak, record, marathon, blitz, and duel accurately', () => {
+  assert.deepEqual(resolveActiveContextPools(editorialFacts({
+    durationMinutes: 137, winnerGameStreak: 2, isNewRecord: true,
+    roster: [{ name: 'Hằng', score: 32, won: true }, { name: 'Chị Quyên', score: -23, won: false }],
+  })), ['negativeLast', 'streak', 'record', 'marathon', 'duel']);
+  // Negative scores do not trigger negativeLast when lowestScoreWins is active
+  assert.deepEqual(resolveActiveContextPools(editorialFacts({
+    lowest: true, durationMinutes: 15,
+    roster: [{ name: 'Hằng', score: -5, won: true }, { name: 'Huy', score: -1, won: false }, { name: 'Heo', score: 4, won: false }],
+  })), ['blitz']);
+  assert.deepEqual(resolveActiveContextPools(editorialFacts({ mode: 'win_only' })), ['duel']);
+  assert.deepEqual(resolveActiveContextPools(editorialFacts({ mode: 'coop', durationMinutes: 180, winnerGameStreak: 4, isNewRecord: true })), []);
+});
+
+test('anti-repeat history avoids previously seen editions and tracks until pool exhaustion, then wraps cleanly', () => {
+  const session = arkShortNames;
+  const firstRun = Array.from({ length: 12 }, (_, shuffleSeed) => buildSessionShareCardData(session, { shuffleSeed }));
+  const seenEditionIds = firstRun.map(c => c.editionId!).filter(Boolean);
+  const seenMusicKeys = [firstRun[0].musicKey!];
+  const next = buildSessionShareCardData(session, { shuffleSeed: 0, seenEditionIds, seenMusicKeys });
+  assert.ok(next.editionId && !seenEditionIds.includes(next.editionId));
+  assert.ok(next.musicKey && !seenMusicKeys.includes(next.musicKey));
+
+  // Exhaust entire edition & music pool -> still deterministically produces a valid card
+  const allEdIds = [...Object.values(editions).flat(), ...Object.values(contextEditions).flat()].map(x => x.id);
+  const allMusicKeys = musicBank.blowout.map(musicTrackKey);
+  const wrapped = buildSessionShareCardData(session, { shuffleSeed: 0, seenEditionIds: allEdIds, seenMusicKeys: allMusicKeys });
+  assert.equal(wrapped.resultStatus, 'resolved');
+  assert.ok(wrapped.headline && wrapped.musicTitle);
+
+  assert.deepEqual(pushRecent(['b', 'c', 'a'], 'a', 3), ['a', 'b', 'c']);
+  assert.deepEqual(pushRecent(['b', 'c', 'd'], 'e', 3), ['e', 'b', 'c']);
+});
+
+test('customDispatch overrides dispatch safely, preserves other editorial fields, and ignores whitespace', () => {
+  const baseline = buildSessionShareCardData(arkShortNames, { shuffleSeed: 1 });
+  const blank = buildSessionShareCardData(arkShortNames, { shuffleSeed: 1, customDispatch: '   \n\t  ' });
+  assert.deepEqual(blank, baseline);
+
+  const longNote = '  Custom   banter\nwith   ' + 'A'.repeat(300);
+  const edited = buildSessionShareCardData(arkShortNames, { shuffleSeed: 1, customDispatch: longNote });
+  assert.equal(edited.headline, baseline.headline);
+  assert.equal(edited.subhead, baseline.subhead);
+  assert.equal(edited.footer, baseline.footer);
+  assert.equal(edited.musicTitle, baseline.musicTitle);
+  assert.equal(Array.from(edited.dispatch).length, MAX_CUSTOM_DISPATCH);
+  assert.ok(edited.dispatch.startsWith('Custom banter with '));
+  assert.equal(edited.customDispatch, edited.dispatch);
 });
 
 test('format overrides never turn a pending score sheet into an edition', async () => {
@@ -1282,7 +1355,7 @@ test('incomplete points, missing win-only winners and unknown co-op outcomes are
     const card = buildSessionShareCardData(session, { customHeadline: '  Waiting for Lộc  ' });
     assert.equal(card.resultStatus, 'pending');
     assert.equal(card.headline, 'Waiting for Lộc');
-    assert.equal(card.calloutBadge, 'CHƯA CHỐT KẾT QUẢ');
+    assert.equal(card.calloutBadge, 'RESULT PENDING');
     assert.equal(card.isNewRecord, false);
     assert.equal(card.winnerGameStreak, undefined);
     assert.ok(!card.leaderboard?.some((p) => p.isWinner || p.microTag));
@@ -1330,7 +1403,7 @@ test('overflow counts include every omitted player, even when all win-only playe
   assert.equal(winOnly.winners?.length, 7);
   assert.equal(winOnly.otherPlayers?.length, 0);
   assert.equal(winOnly.overflowOtherCount, 3);
-  assert.equal(winOnly.calloutBadge, '10 NGƯỜI CÙNG THẮNG');
+  assert.equal(winOnly.calloutBadge, '10 WINNERS');
   const coop = buildSessionShareCardData({ ...editionSession, players, scoringMode: 'coop', coopOutcome: 'won' });
   assert.equal(coop.teamPlayers?.length, 7);
   assert.equal(coop.overflowTeamCount, 3);
@@ -1357,6 +1430,6 @@ test('buildSessionShareCardData: strips raw ISO timestamps from barcode, colopho
   assert.equal(data.ticketBarcode, 'HEO-1-20261124');
   assert.ok(!data.ticketBarcode.includes('T'));
   assert.ok(!data.colophonText.includes('T13:07'));
-  assert.ok(data.colophonText.includes('VÁN SỐ 1'));
+  assert.ok(data.colophonText.includes('PLAY #1'));
   assert.equal(data.locationName, 'Quán Cà Phê Đá');
 });

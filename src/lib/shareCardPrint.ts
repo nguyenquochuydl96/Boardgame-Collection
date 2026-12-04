@@ -9,11 +9,11 @@ export const TEXT = { family: `"EB Garamond", ${serif}`, trackingEm: 0 };
 export const LABEL = { ...TEXT, trackingEm: 0.055 };
 export const NAMEPLATE = ['THE TABLE', 'CHRONICLE'] as const;
 const editionLabel: Record<ShareCardFormat, string> = {
-  broadsheet: 'Số thường', cover_extra: 'Bản phóng sự ảnh', gazette: 'Tin buổi tối', almanac: 'Bản tổng kết',
+  broadsheet: 'Front Page', cover_extra: 'Photo Edition', gazette: 'Special Edition', almanac: 'Almanac',
 };
-export const TEAM_RESULT = 'KẾT QUẢ CỦA ĐỘI';
-export const teamVerdict = (won: boolean) => won ? 'Cả đội thắng' : 'Cả đội thua';
-export const plateCaption = (kind: 'photo' | 'cover' | 'dice') => kind === 'photo' ? 'Ảnh tại bàn chơi.' : '';
+export const TEAM_RESULT = 'TEAM RESULT';
+export const teamVerdict = (won: boolean) => won ? 'Team Victory' : 'Team Defeat';
+export const plateCaption = (kind: 'photo' | 'cover' | 'dice') => kind === 'photo' ? 'Photo from the table.' : '';
 export type Ink = CanvasRenderingContext2D;
 export interface Type { size: number; weight: number; italic: boolean; face: typeof TEXT }
 export function type(size: number, weight = 500, face = TEXT, italic = false): Type {
@@ -113,8 +113,8 @@ export function diamond(c: Ink,x: number,y: number,r: number) {
   c.fillStyle=INK;c.beginPath();c.moveTo(x,y-r);c.lineTo(x+r,y);c.lineTo(x,y+r);c.lineTo(x-r,y);c.closePath();c.fill();
 }
 export function dateline(c: Ink, d: SessionShareCardData, y: number, w = INNER) {
-  const ruleName = d.mode === 'coop' ? 'Đồng đội' : d.mode === 'win_only' ? 'Không tính điểm'
-    : d.lowestScoreWins ? 'Điểm thấp thắng' : 'Điểm cao thắng';
+  const ruleName = d.mode === 'coop' ? 'Co-op' : d.mode === 'win_only' ? 'Win only'
+    : d.lowestScoreWins ? 'Low wins' : 'High wins';
   const text = [d.gameTitle, d.locationName, d.durationFormatted, d.playerCountFormatted, d.dateFormatted, d.issueLabel, ruleName]
     .filter(Boolean).join(' · ');
   const t = fit(c, text, w, type(27, 600), 19);

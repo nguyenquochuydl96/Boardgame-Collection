@@ -10,6 +10,10 @@ export interface SoundtrackContextVi {
   durationMinutes?: number;
   teamScore?: number;
   mode: 'points' | 'coop' | 'win_only';
+  /** Consecutive wins of the single winner on this game (only when >= 2 is it a streak). */
+  winnerGameStreak?: number;
+  /** The winning score beat every earlier settled score for this game. */
+  isNewRecord?: boolean;
 }
 export type SoundtrackOptionVi = Pick<MusicEntry, 'musicTitle' | 'musicArtist' | 'musicQuote'>;
 

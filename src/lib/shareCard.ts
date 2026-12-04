@@ -6,11 +6,13 @@ import {
 } from './utils';
 import { resolveSessionLowestScoreWins, resolveSessionTeamScore } from './sessionResults';
 import { resolveShareResult } from './sessionShareEligibility';
-import { editions, type Desk } from './shareCardEditions';
+import { contextEditions, editions, type ContextPool, type Desk } from './shareCardEditions';
+import { musicTrackKey } from './shareCardMusic';
 import { getSoundtrackVi } from './shareCardSoundtrackVi';
 
-const numberVi = new Intl.NumberFormat('vi-VN');
-const formatNumber = (n: number) => numberVi.format(n);
+const numberEn = new Intl.NumberFormat('en-US');
+const formatNumber = (n: number) => numberEn.format(n);
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export type ShareCardMode = 'points' | 'win_only' | 'coop';
 export type ShareCardResultStatus = 'resolved' | 'pending';
@@ -24,6 +26,12 @@ export interface ShareCardPresentationOptions {
   format?: ShareCardFormat;
   shuffleSeed?: number;
   customHeadline?: string;
+  /** Replaces the DISPATCH text (trimmed, one line, at most 260 characters). */
+  customDispatch?: string;
+  /** Editions this group already printed; unseen ones are preferred. */
+  seenEditionIds?: readonly string[];
+  /** Tracks this group already printed (see musicTrackKey); unseen ones are preferred. */
+  seenMusicKeys?: readonly string[];
   /** @deprecated Use customHeadline. Kept while existing callers migrate. */
   customCaption?: string;
 }
@@ -43,7 +51,7 @@ export interface ShareCardPointsPlayer extends ShareCardPlayerAvatar {
   scoreFormatted: string;
   isWinner: boolean;
   scorePercentage: number; // 0 to 100
-  microTag?: string; // e.g. "+32 điểm cách biệt", "Sát nút · +1 pt", "Đồng hạng nhất"
+  microTag?: string; // e.g. "+32 pts ahead", "Close call · +1 pt", "Shared win"
   gapFromLeaderText?: string; // e.g. "-32" or "+4"
 }
 
@@ -80,7 +88,7 @@ export interface SessionShareCardData {
   playNumber: number;
   isNewRecord: boolean;
   lowestScoreWins: boolean;
-  calloutBadge: string; // e.g. "★ KỶ LỤC MỚI", "THẮNG ĐẬM · +32", "SÁT NÚT · +1", "3 NGƯỜI CÙNG THẮNG"
+  calloutBadge: string; // e.g. "★ NEW RECORD", "BIG WIN · +32", "CLOSE CALL · +1", "3 WINNERS"
   winnerGameStreak?: number; // e.g. 3 for 3-win streak on this specific game
   ticketSerial: string; // e.g. "NO. 0041"
   ticketBarcode: string; // e.g. "HEO-41-20261122"
@@ -95,6 +103,11 @@ export interface SessionShareCardData {
   musicQuote?: string;
   footer: string;
   stamp: string;
+  /** Stable id of the printed edition (undefined for pending results). */
+  editionId?: string;
+  /** musicTrackKey of the printed track, for anti-repeat history. */
+  musicKey?: string;
+  customDispatch?: string;
   customHeadline?: string;
   /** @deprecated Alias retained for legacy callers. */
   customCaption?: string;
@@ -225,16 +238,25 @@ function selectFormat(sessionKey: number, shuffle: number, hasImage: boolean, pa
 
 export type Newsroom = Parameters<typeof getSoundtrackVi>[0];
 
+/** "2h 17m", "45m", "2h". Empty when there is nothing worth printing. */
+export function formatDuration(totalMinutes: number): string {
+  const minutes = Math.round(totalMinutes), hours = Math.floor(minutes / 60), rest = minutes % 60;
+  return [hours && `${hours}h`, rest && `${rest}m`].filter(Boolean).join(' ');
+}
+
 /** Resolve facts once, independently of copy. Recorded wins outrank score inference. */
 export function resolveShareEditorialWords(facts: Newsroom) {
-  const missing = 'chưa ghi', notApplicable = 'không áp dụng';
-  const group = 'cả bàn', remaining = 'những người còn lại';
-  const name = (player: Newsroom['roster'][number]) => player.name.trim() ? player.name : 'Người chơi';
-  const names = (players: Newsroom['roster']) => players.map(name).join(' và ');
+  const missing = 'unknown', notApplicable = 'n/a';
+  const group = 'the team', remaining = 'the rest of the table';
+  const name = (player: Newsroom['roster'][number]) => player.name.trim() ? player.name : 'Player';
+  const names = (players: Newsroom['roster']) => players.map(name).join(' & ');
   const winners = facts.roster.filter(player => player.won);
+  const nonWinners = facts.roster.filter(player => !player.won);
   const coop = facts.mode === 'coop', points = facts.mode === 'points';
-  const winner = coop ? group : names(winners) || 'người thắng chưa ghi';
-  const rankedOthers = points ? facts.roster.filter(player => !player.won && Number.isFinite(player.score))
+  const winner = coop ? group : names(winners) || 'the winner';
+  // With exactly one other player there is a clear loser even when no score was recorded.
+  const soleOther = !coop && nonWinners.length === 1 ? name(nonWinners[0]) : undefined;
+  const rankedOthers = points ? nonWinners.filter(player => Number.isFinite(player.score))
     .sort((a, b) => facts.lowest ? a.score! - b.score! : b.score! - a.score!) : [];
   const runnerScore = rankedOthers[0]?.score, lastScore = rankedOthers.at(-1)?.score;
   // A shared score is printable only if every recorded winner actually has it.
@@ -243,37 +265,92 @@ export function resolveShareEditorialWords(facts: Newsroom) {
   const score = coop ? facts.teamScore : winnerScore;
   const rawMargin = points && winners.length === 1 && winnerScore !== undefined && runnerScore !== undefined
     ? (facts.lowest ? runnerScore - winnerScore : winnerScore - runnerScore) : undefined;
-  const words = {
+  const minutes = facts.durationMinutes;
+  const duration = Number.isFinite(minutes) && minutes! > 0 ? formatDuration(minutes!) : '';
+  const streak = facts.winnerGameStreak;
+  return {
     winner,
     winner1: coop ? group : winners[0] ? name(winners[0]) : winner,
     winner2: coop ? group : winners[1] ? name(winners[1]) : winner,
-    runnerUp: coop ? group : names(rankedOthers.filter(player => player.score === runnerScore)) || remaining,
-    last: coop ? group : names(rankedOthers.filter(player => player.score === lastScore)) || remaining,
+    runnerUp: coop ? group : names(rankedOthers.filter(player => player.score === runnerScore)) || soleOther || remaining,
+    last: coop ? group : names(rankedOthers.filter(player => player.score === lastScore)) || soleOther || remaining,
     margin: rawMargin !== undefined && Number.isFinite(rawMargin) && rawMargin >= 0 ? formatNumber(rawMargin) : notApplicable,
     score: Number.isFinite(score) ? formatNumber(score!) : missing,
     lastScore: Number.isFinite(lastScore) ? formatNumber(lastScore!) : missing,
-    game: facts.gameTitle.trim() ? facts.gameTitle : 'Trò chơi chưa rõ tên',
-    soNguoi: String(facts.roster.length),
+    game: facts.gameTitle.trim() ? facts.gameTitle : 'Untitled Game',
+    playerCount: String(facts.roster.length),
+    duration: duration || missing,
+    streak: Number.isFinite(streak) && streak! >= 2 ? String(streak) : missing,
   };
-  return { ...words, nhat: words.winner, nhi: words.runnerUp, cach: words.margin, diemNhat: words.score, van: words.game };
 }
 
 export type ShareEditorialWords = ReturnType<typeof resolveShareEditorialWords>;
 
 /** Single-pass callback preserves literal dollars/braces in names. Unknown copy
- * tokens degrade safely in production; authored-token coverage lives in tests. */
+ *  tokens degrade safely in production; authored-token coverage lives in tests. */
 export function interpolateShareEditorial(copy: string, words: ShareEditorialWords): string {
   return copy.replace(/\{([^{}]*)\}/g, (_, token: string) =>
-    Object.prototype.hasOwnProperty.call(words, token) ? words[token as keyof ShareEditorialWords] : 'chưa ghi');
+    Object.prototype.hasOwnProperty.call(words, token) ? words[token as keyof ShareEditorialWords] : 'unknown');
 }
 
-function selectEdition(facts: Newsroom, sessionKey: number, shuffle: number, customHeadline?: string) {
-  const articles = editions[facts.desk], tracks = getSoundtrackVi(facts);
+/** Context pools join the outcome desk only when this game really matches them. */
+export function resolveActiveContextPools(facts: Newsroom): ContextPool[] {
+  const coop = facts.mode === 'coop', points = facts.mode === 'points';
+  const winners = facts.roster.filter(player => player.won);
+  const minutes = facts.durationMinutes ?? 0;
+  const others = points ? facts.roster.filter(player => !player.won && Number.isFinite(player.score)) : [];
+  const pools: ContextPool[] = [];
+  if (points && !facts.lowest && others.length && Math.min(...others.map(player => player.score!)) < 0) pools.push('negativeLast');
+  if (!coop && (facts.winnerGameStreak ?? 0) >= 2) pools.push('streak');
+  if (points && facts.isNewRecord && winners.length && Number.isFinite(winners[0].score) &&
+    winners.every(player => player.score === winners[0].score)) pools.push('record');
+  if (!coop && Number.isFinite(minutes) && minutes >= 120) pools.push('marathon');
+  if (!coop && Number.isFinite(minutes) && minutes > 0 && minutes <= 20) pools.push('blitz');
+  if (!coop && facts.roster.length === 2 && winners.length === 1) pools.push('duel');
+  return pools;
+}
+
+/** Two outcome editions, then one context edition, so a matching context shows up regularly. */
+function interleave<T>(core: readonly T[], extra: readonly T[]): T[] {
+  const out: T[] = [];
+  let i = 0, j = 0;
+  while (i < core.length || j < extra.length) {
+    for (let k = 0; k < 2 && i < core.length; k++) out.push(core[i++]);
+    if (j < extra.length) out.push(extra[j++]);
+  }
+  return out;
+}
+
+export const MAX_CUSTOM_DISPATCH = 260;
+function cleanCustomDispatch(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  const compact = value.normalize('NFC').trim().replace(/\s+/g, ' ');
+  return Array.from(compact).slice(0, MAX_CUSTOM_DISPATCH).join('') || undefined;
+}
+
+interface EditionChoice {
+  customHeadline?: string;
+  customDispatch?: string;
+  seenEditionIds?: readonly string[];
+  seenMusicKeys?: readonly string[];
+}
+
+function selectEdition(facts: Newsroom, sessionKey: number, shuffle: number, choice: EditionChoice = {}) {
+  const everyEdition = interleave(editions[facts.desk],
+    resolveActiveContextPools(facts).flatMap(pool => contextEditions[pool]));
+  // Prefer issues and songs this group has not printed yet; only when all of the
+  // candidates have been seen does the wheel start again from the full set.
+  const seenEditions = new Set(choice.seenEditionIds ?? []), seenMusic = new Set(choice.seenMusicKeys ?? []);
+  const unseenEditions = everyEdition.filter(item => !seenEditions.has(item.id));
+  const articles = unseenEditions.length ? unseenEditions : everyEdition;
+  const everyTrack = getSoundtrackVi(facts);
+  const unseenTracks = everyTrack.filter(item => !seenMusic.has(musicTrackKey(item)));
   // A historical sheet can refer to an absent winner. Print the issue without
   // a dedication rather than inventing a recipient or wrapping a zero-length list.
+  const tracks = unseenTracks.length ? unseenTracks : everyTrack;
   const a = articles.length, m = Math.max(1, tracks.length);
-  // Visit every issue once per 12 shuffles, and every feasible article/song
-  // pair before repeating. Advance one article when both wheels realign.
+  // Visit every feasible article/song pair before repeating. Advance one article
+  // when both wheels realign.
   let gcd = a, n = m;
   while (n) [gcd, n] = [n, gcd % n];
   const lap = Math.floor(modulo(shuffle, a * m) / (a * m / gcd));
@@ -284,8 +361,9 @@ function selectEdition(facts: Newsroom, sessionKey: number, shuffle: number, cus
   const track = tracks[modulo(shuffle, m)]; // best match opens the issue; Shuffle cycles only through valid alternatives
   const words = resolveShareEditorialWords(facts);
   const fill = (copy: string) => interpolateShareEditorial(copy, words);
-  return { ...(track ?? { musicTitle: '', musicArtist: '' }), headline: customHeadline ?? fill(article.headline), subhead: fill(article.subhead),
-    dispatch: fill(article.dispatch), footer: fill(article.footer), pairCount: a * m };
+  return { ...(track ?? { musicTitle: '', musicArtist: '' }), musicKey: track ? musicTrackKey(track) : undefined,
+    editionId: article.id, headline: choice.customHeadline ?? fill(article.headline), subhead: fill(article.subhead),
+    dispatch: choice.customDispatch ?? fill(article.dispatch), footer: fill(article.footer), pairCount: a * m };
 }
 
 /** The eighth row becomes an overflow notice only when the roster exceeds eight. */
@@ -309,20 +387,25 @@ export function buildSessionShareCardData(
     shuffleSeed,
     customHeadline,
     customCaption,
+    customDispatch,
+    seenEditionIds,
+    seenMusicKeys,
   } = context;
   const resolvedShuffleSeed = Number.isFinite(shuffleSeed) ? Math.trunc(shuffleSeed!) : 0;
   const sessionKey = stableHash(`${session.id}|${session.createdAt}|${session.gameId}`);
   const resolvedCustomHeadline = cleanCustomHeadline(customHeadline ?? customCaption);
+  const resolvedCustomDispatch = cleanCustomDispatch(customDispatch);
   const { mode, resolved, winnerIds, coopOutcome } = resolveShareResult(session, game);
 
   // 2. Resolve common metadata
-  const gameTitle = (game?.name || session.gameName || 'Trò chơi chưa rõ tên').trim();
+  const gameTitle = (game?.name || session.gameName || 'Untitled Game').trim();
   const coverUrl = game?.image?.trim() || game?.thumbnail?.trim() || session.gameThumbnail?.trim() || '';
   const tablePhotoUrl = Array.isArray(session.photos)
     ? session.photos.find((photo) => typeof photo === 'string' && photo.trim())?.trim() : undefined;
   const hasPlate = Boolean(coverUrl || tablePhotoUrl);
   const calendarDate = extractCalendarDate(session.datePlayed);
-  const dateFormatted = calendarDate ? calendarDate.split('-').reverse().join('/') : 'Chưa rõ ngày';
+  const [dateYear, dateMonth, dateDay] = calendarDate.split('-').map(Number);
+  const dateFormatted = calendarDate && MONTHS[dateMonth - 1] ? `${MONTHS[dateMonth - 1]} ${dateDay}, ${dateYear}` : 'Date unknown';
   const filenameDate = calendarDate || 'play';
 
   // Canonical venue lookup
@@ -341,13 +424,12 @@ export function buildSessionShareCardData(
   // Duration
   let durationFormatted: string | undefined;
   if (typeof session.durationMinutes === 'number' && Number.isFinite(session.durationMinutes) && session.durationMinutes > 0) {
-    const minutes = Math.round(session.durationMinutes), hours = Math.floor(minutes / 60);
-    durationFormatted = [hours && `${hours} giờ`, minutes % 60 && `${minutes % 60} phút`].filter(Boolean).join(' ') || undefined;
+    durationFormatted = formatDuration(session.durationMinutes) || undefined;
   }
 
   // Player count
   const rawPlayers = Array.isArray(session.players) ? session.players : [];
-  const playerCountFormatted = `${rawPlayers.length} người`;
+  const playerCountFormatted = `${rawPlayers.length} ${rawPlayers.length === 1 ? 'player' : 'players'}`;
 
   // Player map lookup
   const playerStoreMap = new Map<string, Player>();
@@ -359,7 +441,7 @@ export function buildSessionShareCardData(
 
   const getPlayerDetails = (p: { playerId: string; playerName?: string }) => {
     const storePlayer = playerStoreMap.get(p.playerId);
-    const resolvedName = (storePlayer?.name || p.playerName || 'Người chơi').trim();
+    const resolvedName = (storePlayer?.name || p.playerName || 'Player').trim();
     const avatar = resolvePlayerAvatar(storePlayer, resolvedName);
     return { playerId: p.playerId, playerName: resolvedName, ...avatar };
   };
@@ -386,10 +468,10 @@ export function buildSessionShareCardData(
 
   const sessionIndex = orderedSessions.findIndex((s) => s.id === session.id);
   const playNumber = sessionIndex >= 0 ? sessionIndex + 1 : orderedSessions.length;
-  const playIndexFormatted = `Ván số ${formatNumber(playNumber)}`;
+  const playIndexFormatted = `Play #${formatNumber(playNumber)}`;
 
   // Clean print serial, barcode, and colophon (never raw ISO timestamp)
-  const ticketSerial = `SỐ ${String(playNumber).padStart(4, '0')}`;
+  const ticketSerial = `NO. ${String(playNumber).padStart(4, '0')}`;
   const dateCompact = (calendarDate || '').replace(/-/g, '') || '20261124';
   const ticketBarcode = `HEO-${playNumber}-${dateCompact}`;
   const colophonText = `${playIndexFormatted.toUpperCase()} · ${dateFormatted.toUpperCase()}`;
@@ -397,22 +479,23 @@ export function buildSessionShareCardData(
   const resultStatus: ShareCardResultStatus = resolved ? 'resolved' : 'pending';
   const base = {
     mode, gameTitle, coverUrl, tablePhotoUrl, dateFormatted, filenameDate, colophonText,
-    issueLabel: `Số ${playNumber}${resolvedShuffleSeed ? `.${Math.abs(resolvedShuffleSeed) + 1}` : ''}`,
+    issueLabel: `No. ${playNumber}${resolvedShuffleSeed ? `.${Math.abs(resolvedShuffleSeed) + 1}` : ''}`,
     locationName, venueDateFormatted, durationFormatted, playerCountFormatted, playIndexFormatted,
     playNumber, ticketSerial, ticketBarcode,
     resultStatus,
     isNewRecord: false, lowestScoreWins: false,
-    shuffleSeed: resolvedShuffleSeed, customHeadline: resolvedCustomHeadline, customCaption: resolvedCustomHeadline,
+    shuffleSeed: resolvedShuffleSeed, customHeadline: resolvedCustomHeadline, customCaption: resolvedCustomHeadline, customDispatch: resolvedCustomDispatch,
   };
-  const presentation = (desk: Desk, calloutBadge: string) => {
-    if (!resolved) return { format: context.format, kicker: 'TIN BÀN ĐẤU', stamp: 'CHƯA CHỐT',
-      calloutBadge: 'CHƯA CHỐT KẾT QUẢ', headline: resolvedCustomHeadline ?? 'Chưa chốt kết quả',
-      subhead: 'Ván này chưa có kết quả cuối cùng.', dispatch: '', musicTitle: '', musicArtist: '', footer: '' };
+  const presentation = (desk: Desk, calloutBadge: string, extras: { winnerGameStreak?: number; isNewRecord?: boolean } = {}) => {
+    if (!resolved) return { format: context.format, kicker: 'TABLE NEWS', stamp: 'PENDING',
+      calloutBadge: 'RESULT PENDING', headline: resolvedCustomHeadline ?? 'Result pending',
+      subhead: 'This game has no final result yet.', dispatch: '', musicTitle: '', musicArtist: '', footer: '' };
     const { pairCount, ...copy } = selectEdition({ desk, mode, gameTitle,
       roster: rawPlayers.map(p => ({ name: getPlayerDetails(p).playerName, score: Number.isFinite(p.score) ? p.score : undefined, won: winnerIds.has(p.playerId) })),
       lowest: mode === 'points' && resolveSessionLowestScoreWins(session, game),
       durationMinutes: session.durationMinutes, teamScore: mode === 'coop' ? resolveSessionTeamScore(session) : undefined,
-    }, sessionKey, resolvedShuffleSeed, resolvedCustomHeadline);
+      winnerGameStreak: extras.winnerGameStreak, isNewRecord: extras.isNewRecord,
+    }, sessionKey, resolvedShuffleSeed, { customHeadline: resolvedCustomHeadline, customDispatch: resolvedCustomDispatch, seenEditionIds, seenMusicKeys });
     return { ...copy, format: context.format ?? selectFormat(sessionKey, resolvedShuffleSeed, hasPlate, pairCount),
       kicker: 'THE TABLE CHRONICLE', stamp: calloutBadge, calloutBadge };
   };
@@ -422,7 +505,7 @@ export function buildSessionShareCardData(
     const teamScore = resolveSessionTeamScore(session);
     const team = visibleRoster(rawPlayers.map(getPlayerDetails));
     return {
-      ...base, ...presentation(coopOutcome === 'won' ? 'coopWon' : 'coopLost', coopOutcome === 'won' ? 'CẢ BÀN THẮNG' : 'CẢ BÀN THUA'),
+      ...base, ...presentation(coopOutcome === 'won' ? 'coopWon' : 'coopLost', coopOutcome === 'won' ? 'TEAM WIN' : 'TEAM LOSS'),
       coopOutcome, teamScoreFormatted: teamScore === undefined ? undefined : formatNumber(teamScore),
       teamPlayers: team.rows, overflowTeamCount: team.overflow,
     };
@@ -446,7 +529,7 @@ export function buildSessionShareCardData(
     const visible = visibleRoster([...winners, ...others]);
     const rows = visible.rows.map(getPlayerDetails);
     return {
-      ...base, ...presentation(tableDesk, winners.length > 1 ? `${formatNumber(winners.length)} NGƯỜI CÙNG THẮNG` : 'VỀ NHẤT'),
+      ...base, ...presentation(tableDesk, winners.length > 1 ? `${formatNumber(winners.length)} WINNERS` : 'WINNER', { winnerGameStreak }),
       winnerGameStreak, winners: rows.slice(0, winners.length), otherPlayers: rows.slice(winners.length),
       overflowOtherCount: visible.overflow,
     };
@@ -488,11 +571,11 @@ export function buildSessionShareCardData(
     }
   }
   const isNewRecord = previousBest !== undefined && topScore !== undefined && (lowestScoreWins ? topScore < previousBest : topScore > previousBest);
-  const calloutBadge = isNewRecord ? '★ KỶ LỤC MỚI' : shared ? 'ĐỒNG HẠNG NHẤT'
-    : close ? `SÁT NÚT · +${formatNumber(margin)}` : blowout ? `THẮNG ĐẬM · +${formatNumber(margin)}`
-    : margin === 0 ? 'PHÂN ĐỊNH HÒA' : margin !== undefined ? `+${formatNumber(margin)} ĐIỂM CÁCH BIỆT` : 'VỀ NHẤT';
-  const microTag = shared ? 'Đồng hạng nhất' : close ? `Sát nút · +${formatNumber(margin)} điểm`
-    : margin === 0 ? 'Phân định hòa' : margin !== undefined ? `+${formatNumber(margin)} điểm cách biệt` : undefined;
+  const calloutBadge = isNewRecord ? '★ NEW RECORD' : shared ? 'SHARED WIN'
+    : close ? `CLOSE CALL · +${formatNumber(margin)}` : blowout ? `BIG WIN · +${formatNumber(margin)}`
+    : margin === 0 ? 'LEVEL ON POINTS' : margin !== undefined ? `+${formatNumber(margin)} POINTS AHEAD` : 'WINNER';
+  const microTag = shared ? 'Shared win' : close ? `Close call · +${formatNumber(margin)} pts`
+    : margin === 0 ? 'Level on points' : margin !== undefined ? `+${formatNumber(margin)} pts ahead` : undefined;
   let rank = 1;
   const leaderboard = visibleRoster(sorted.map((p, i): ShareCardPointsPlayer => {
     const isWinner = winnerIds.has(p.playerId);
@@ -510,7 +593,7 @@ export function buildSessionShareCardData(
     };
   }));
   return {
-    ...base, ...presentation(desk, calloutBadge), lowestScoreWins, isNewRecord, winnerGameStreak,
+    ...base, ...presentation(desk, calloutBadge, { winnerGameStreak, isNewRecord }), lowestScoreWins, isNewRecord, winnerGameStreak,
     leaderboard: leaderboard.rows, overflowPlayerCount: leaderboard.overflow,
   };
 }

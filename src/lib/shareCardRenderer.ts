@@ -119,11 +119,11 @@ function coopPage(c:Ink,d:Card,img:HTMLImageElement|null,photo:boolean,y:number,
   }
   if (d.teamScoreFormatted !== undefined) {
     const unit = type(33, 500, TEXT, true), right = W - M;
-    const numberRight = right - width(c, 'điểm', unit) - 12;
+    const numberRight = right - width(c, 'pts', unit) - 12;
     const figures = fit(c, d.teamScoreFormatted, numberRight - center, type(87, 700), 16);
     const baseline = y + 88;
     line(c, d.teamScoreFormatted, numberRight, baseline - figures.size * .94, figures, 'right', accent);
-    line(c, 'điểm', right, baseline - unit.size * .94, unit, 'right');
+    line(c, 'pts', right, baseline - unit.size * .94, unit, 'right');
   }
   y+=110;pair(c,M,y,INNER);y+=18;
   const roll = fitBlock(c, 36, (bottom - y) * .45, s => companyRoll(c, d, INNER, s, true));
