@@ -1245,16 +1245,24 @@ test('masthead centres the edition label and dateline by their measured ink', ()
 
 test('every desk keeps only its curated tracks with clean credits and verified short quotes', () => {
   assert.deepEqual(Object.keys(musicBank).sort(), Object.keys(editions).sort());
-  for (const [desk, entries] of Object.entries(musicBank)) {
-    const trackKeys = new Set<string>();
-    assert.ok(entries.length >= 6, desk);
-    assert.ok(entries.some(m => m.musicMarket === 'VN'), `${desk} needs VN tracks`);
-    assert.ok(entries.some(m => m.musicMarket === 'INTL'), `${desk} needs INTL tracks`);
+  assert.deepEqual(Object.keys(contextMusic).sort(), Object.keys(contextEditions).sort());
+  const globalCoreKeys = new Set<string>();
+  for (const [pool, entries] of [...Object.entries(musicBank), ...Object.entries(contextMusic)]) {
+    const isCore = pool in musicBank;
+    const poolKeys = new Set<string>();
+    assert.ok(entries.length >= 6, pool);
+    assert.ok(entries.some(m => m.musicMarket === 'VN'), `${pool} needs VN tracks`);
+    assert.ok(entries.some(m => m.musicMarket === 'INTL'), `${pool} needs INTL tracks`);
     entries.forEach((m) => {
       assert.ok(m.musicTitle.trim() && m.musicArtist.trim());
+      assert.notEqual(m.musicTitle, 'I Did It My Way');
       const key = musicTrackKey(m);
-      assert.ok(!trackKeys.has(key), `repeated song: ${key}`);
-      trackKeys.add(key);
+      assert.ok(!poolKeys.has(key), `repeated song in ${pool}: ${key}`);
+      poolKeys.add(key);
+      if (isCore) {
+        assert.ok(!globalCoreKeys.has(key), `repeated core desk song: ${key}`);
+        globalCoreKeys.add(key);
+      }
       assert.doesNotMatch(`${m.musicTitle} ${m.musicArtist}`, /\bfeat(?:uring)?\.|\bft\.|\([^)]*\b(?:remix|version)\b[^)]*\)/iu);
       assert.ok(!m.musicArtist.includes(', ') || m.musicArtist === 'Earth, Wind & Fire', `use a short print credit: ${m.musicArtist}`);
       if (m.musicQuote) {
@@ -1263,6 +1271,8 @@ test('every desk keeps only its curated tracks with clean credits and verified s
       }
     });
   }
+  assert.ok(Object.values(musicBank).flat().some(m => m.musicQuote) && Object.values(musicBank).flat().some(m => !m.musicQuote));
+  assert.ok(Object.values(contextMusic).flat().some(m => m.musicQuote) && Object.values(contextMusic).flat().some(m => !m.musicQuote));
 });
 
 test('a scored name yields its last word before a dotted leader shrinks to one dot', () => {
@@ -1278,26 +1288,35 @@ test('a scored name yields its last word before a dotted leader shrinks to one d
   assert.ok(140 - measure(rows.at(-1)!) >= 46, 'reserve room for the leader and both clearances');
 });
 
-test('edition bank has 116 concise, distinct friend-table editions', () => {
+test('edition bank has 116 hand-written, distinct friend-table editions with zero template repetition', () => {
   let total = 0;
+  const global5Grams = new Map<string, number>();
+  const wordsOf = (str: string) => str.toLowerCase().replace(/\{[^}]+\}/g, '').match(/[a-z']+/g) ?? [];
   for (const [pool, items] of [...Object.entries(editions), ...Object.entries(contextEditions)]) {
     total += items.length;
     assert.equal(items.length, pool in editions ? 10 : 6, pool);
     for (const field of ['id', 'headline', 'subhead', 'dispatch', 'footer'] as const) assert.equal(new Set(items.map(item => item[field])).size, items.length, `${pool}/${field}`);
-    const phraseUse = new Map<string, number>();
     for (const item of items) {
       const copy = [item.headline, item.subhead, item.dispatch, item.footer].join(' ');
-      assert.doesNotMatch(copy, /\b(he|she|him|her|his|tonight|this evening)\b/i);
+      assert.doesNotMatch(copy, /\b(he|she|him|her|his|tonight|evening|midnight|golf|baseball)\b/i);
       assert.ok(!(copy.includes('{runnerUp}') && copy.includes('{last}')), `${item.id} mixes runnerUp & last`);
-      assert.ok(item.dispatch.length >= 110 && item.dispatch.length <= 180, `${item.id} dispatch length`);
+      assert.ok(item.dispatch.length >= 110 && item.dispatch.length <= 180, `${item.id} dispatch length ${item.dispatch.length}`);
       assert.equal((item.dispatch.match(/[.!?](?:\s|$)/g) ?? []).length, 2, `${item.id} needs two sentences`);
       assert.doesNotMatch(copy, /[.!?]\s+[a-z]/, `${item.id} lowercase sentence`);
       for (const sentence of item.dispatch.split(/[.!?]/)) assert.ok((sentence.match(/, and\b/g) ?? []).length <= 1, `${item.id} chains clauses`);
-      const words = item.dispatch.toLowerCase().replace(/\{[^}]+\}/g, '').match(/[a-z]+/g) ?? [];
-      for (let i = 0; i + 5 <= words.length; i++) { const phrase = words.slice(i, i + 5).join(' '); phraseUse.set(phrase, (phraseUse.get(phrase) ?? 0) + 1); }
+      // Dispatch must never echo its own headline or subhead.
+      const dWords = wordsOf(item.dispatch), hsWords = [...wordsOf(item.headline), ...wordsOf(item.subhead)];
+      const hs4 = new Set<string>();
+      for (let i = 0; i + 4 <= hsWords.length; i++) hs4.add(hsWords.slice(i, i + 4).join(' '));
+      for (let i = 0; i + 4 <= dWords.length; i++) assert.ok(!hs4.has(dWords.slice(i, i + 4).join(' ')), `${item.id} echoes headline/subhead`);
+      for (let i = 0; i + 5 <= dWords.length; i++) {
+        const phrase = dWords.slice(i, i + 5).join(' ');
+        global5Grams.set(phrase, (global5Grams.get(phrase) ?? 0) + 1);
+      }
     }
-    assert.ok([...phraseUse.values()].every(count => count < 3), `${pool} repeats a five-word phrase`);
   }
+  const repeated = [...global5Grams.entries()].filter(([, count]) => count >= 3);
+  assert.deepEqual(repeated, [], 'repeated 5-word boilerplate across editions');
   assert.equal(total, 116);
 });
 
@@ -1308,9 +1327,11 @@ test('curation keeps Vietnamese and international songs across all 8 desks witho
   for (const banned of ['Hãy Trao Cho Anh', 'Phút Giây Tỏa Sáng', 'Sống Đơn Giản Thôi', 'Cho Bạn Cho Tôi', 'Nối Vòng Tay Lớn', 'Niềm Tin Chiến Thắng', 'Việt Nam Vô Địch', 'Một Con Vịt']) {
     assert.ok(!all.some(t => t.musicTitle === banned), `banned track present: ${banned}`);
   }
+  assert.ok(!musicBank.tie.some(t => t.musicTitle === 'The Winner Takes It All'));
   assert.ok(!musicBank.blowout.some(t => t.musicTitle === 'Đi Về Nhà'));
   assert.ok(musicBank.coopLost.some(t => t.musicTitle === 'Đi Về Nhà'));
   assert.ok(musicBank.crowded.some(t => t.musicMarket === 'VN'));
+  assert.deepEqual(getSoundtrackVi(editorialFacts({ durationMinutes: 150, roster: [{ name: 'An', won: false }] }), 'marathon'), []);
 });
 
 test('Shuffle visits every article/music pairing before repeating, rotating format and issue without losing the headline', () => {

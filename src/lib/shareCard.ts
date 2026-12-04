@@ -7,7 +7,7 @@ import {
 import { resolveSessionLowestScoreWins, resolveSessionTeamScore } from './sessionResults';
 import { resolveShareResult } from './sessionShareEligibility';
 import { contextEditions, editions, type ContextPool, type Desk } from './shareCardEditions';
-import { contextMusic, musicTrackKey } from './shareCardMusic';
+import { musicTrackKey } from './shareCardMusic';
 import { getSoundtrackVi } from './shareCardSoundtrackVi';
 
 const numberEn = new Intl.NumberFormat('en-US');
@@ -354,7 +354,7 @@ function selectEdition(facts: Newsroom, sessionKey: number, shuffle: number, cho
   const article = articles[modulo(sessionKey % a + modulo(shuffle, a) + phase, a)];
   const activeContexts = resolveActiveContextPools(facts);
   const selectedContext = activeContexts.find(pool => contextEditions[pool].some(item => item.id === article.id));
-  const everyTrack = selectedContext ? contextMusic[selectedContext] : deskTracks;
+  const everyTrack = selectedContext ? getSoundtrackVi(facts, selectedContext) : deskTracks;
   const unseenTracks = everyTrack.filter(item => !seenMusic.has(musicTrackKey(item)));
   const tracks = unseenTracks.length ? unseenTracks : everyTrack;
   const m = Math.max(1, tracks.length);
