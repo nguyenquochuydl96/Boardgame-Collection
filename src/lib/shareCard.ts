@@ -6,7 +6,8 @@ import {
 } from './utils';
 import { resolveSessionLowestScoreWins, resolveSessionTeamScore } from './sessionResults';
 import { resolveShareResult } from './sessionShareEligibility';
-import { contextEditions, editions, type ContextPool, type Desk } from './shareCardEditions';
+import { contextEditions, editions, type ContextPool, type Desk, type Edition } from './shareCardEditions';
+import { isGameLoreEditionId, resolveGameLoreEditions } from './shareCardGameLore';
 import { musicTrackKey } from './shareCardMusic';
 import { getSoundtrackVi } from './shareCardSoundtrackVi';
 
@@ -329,6 +330,23 @@ function cleanCustomDispatch(value: string | undefined): string | undefined {
   return Array.from(compact).slice(0, MAX_CUSTOM_DISPATCH).join('') || undefined;
 }
 
+/** Alternates game-specific rulebook editions with general/context copy without duplicating IDs. */
+function interleaveGameLore(lore: readonly Edition[], base: readonly Edition[]): Edition[] {
+  const seen = new Set<string>();
+  const out: Edition[] = [];
+  let i = 0, j = 0;
+  const push = (item: Edition) => {
+    if (seen.has(item.id)) return;
+    seen.add(item.id);
+    out.push(item);
+  };
+  while (i < lore.length || j < base.length) {
+    if (i < lore.length) push(lore[i++]);
+    if (j < base.length) push(base[j++]);
+  }
+  return out;
+}
+
 interface EditionChoice {
   customHeadline?: string;
   customDispatch?: string;
@@ -337,8 +355,18 @@ interface EditionChoice {
 }
 
 function selectEdition(facts: Newsroom, sessionKey: number, shuffle: number, choice: EditionChoice = {}) {
-  const everyEdition = interleave(editions[facts.desk],
-    resolveActiveContextPools(facts).flatMap(pool => contextEditions[pool]));
+  const activeContexts = resolveActiveContextPools(facts);
+  const winnersCount = facts.roster.filter(p => p.won).length;
+  const gameLore = resolveGameLoreEditions({
+    gameBggId: facts.gameBggId,
+    gameTitle: facts.gameTitle,
+    desk: facts.desk,
+    mode: facts.mode,
+    winnersCount,
+    activeContexts,
+  });
+  const everyEdition = interleaveGameLore(gameLore, interleave(editions[facts.desk],
+    activeContexts.flatMap(pool => contextEditions[pool])));
   // Prefer issues and songs this group has not printed yet; only when all of the
   // candidates have been seen does the wheel start again from the full set.
   const seenEditions = new Set(choice.seenEditionIds ?? []), seenMusic = new Set(choice.seenMusicKeys ?? []);
@@ -352,8 +380,9 @@ function selectEdition(facts: Newsroom, sessionKey: number, shuffle: number, cho
   while (n) [gcd, n] = [n, gcd % n];
   const lap = Math.floor(modulo(shuffle, a * deskM) / (a * deskM / gcd));
   const phase = lap * (gcd === 2 ? 3 : 1);
-  const article = articles[modulo(sessionKey % a + modulo(shuffle, a) + phase, a)];
-  const activeContexts = resolveActiveContextPools(facts);
+  const loreIndices = articles.map((item, idx) => isGameLoreEditionId(item.id) ? idx : -1).filter(idx => idx >= 0);
+  const startIndex = loreIndices.length ? loreIndices[modulo(sessionKey, loreIndices.length)] : modulo(sessionKey, a);
+  const article = articles[modulo(startIndex + modulo(shuffle, a) + phase, a)];
   const selectedContext = activeContexts.find(pool => contextEditions[pool].some(item => item.id === article.id));
   const everyTrack = selectedContext ? getSoundtrackVi(facts, selectedContext) : deskTracks;
   const unseenTracks = everyTrack.filter(item => !seenMusic.has(musicTrackKey(item)));
@@ -491,7 +520,7 @@ export function buildSessionShareCardData(
     if (!resolved) return { format: context.format, kicker: 'TABLE NEWS', stamp: 'PENDING',
       calloutBadge: 'RESULT PENDING', headline: resolvedCustomHeadline ?? 'Result pending',
       subhead: 'This game has no final result yet.', dispatch: '', musicTitle: '', musicArtist: '', footer: '' };
-    const { pairCount, ...copy } = selectEdition({ desk, mode, gameTitle,
+    const { pairCount, ...copy } = selectEdition({ desk, mode, gameBggId: game?.bggId, gameTitle,
       roster: rawPlayers.map(p => ({ name: getPlayerDetails(p).playerName, score: Number.isFinite(p.score) ? p.score : undefined, won: winnerIds.has(p.playerId) })),
       lowest: mode === 'points' && resolveSessionLowestScoreWins(session, game),
       durationMinutes: session.durationMinutes, teamScore: mode === 'coop' ? resolveSessionTeamScore(session) : undefined,

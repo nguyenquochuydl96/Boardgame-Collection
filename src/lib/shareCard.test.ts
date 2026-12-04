@@ -112,6 +112,7 @@ test('interpolation supports all English tokens, is single-pass and has safe unk
 import { contextMusic, musicBank, musicTrackKey } from './shareCardMusic';
 import { getSoundtrackVi } from './shareCardSoundtrackVi';
 import { contextEditions, editions, type Desk } from './shareCardEditions';
+import { gameLoreProfiles, isGameLoreEditionId, resolveGameLoreProfile } from './shareCardGameLore';
 import { isSessionShareable, resolveShareResult } from './sessionShareEligibility';
 import { drawBroadsheet, renderSessionShareCard } from './shareCardRenderer';
 import { wrapLedgerName } from './shareCardLedger';
@@ -1405,6 +1406,111 @@ test('edition bank has 116 hand-written, distinct friend-table editions with zer
   assert.equal(total, 116);
 });
 
+test('game-specific rulebook lore covers all 23 top games cleanly without token bugs or boilerplate', () => {
+  assert.equal(gameLoreProfiles.length, 23);
+  const allLore = gameLoreProfiles.flatMap(p => p.editions);
+  assert.ok(allLore.length >= 92);
+
+  // Global ID uniqueness and zero 5-gram boilerplate across ALL 210 editions (116 general + 94 game lore)
+  const allGeneral = [...Object.values(editions).flat(), ...Object.values(contextEditions).flat()];
+  const allCombined = [...allGeneral, ...allLore];
+  assert.equal(new Set(allCombined.map(e => e.id)).size, allCombined.length, 'all edition IDs must be globally unique');
+
+  const global5Grams = new Map<string, number>();
+  const wordsOf = (str: string) => str.toLowerCase().replace(/\{[^}]+\}/g, '').match(/[a-z']+/g) ?? [];
+  const supported = resolveShareEditorialWords(editorialFacts());
+
+  for (const profile of gameLoreProfiles) {
+    assert.ok(profile.editions.length >= 4, `${profile.slug} needs >= 4 editions`);
+    for (const field of ['id', 'headline', 'subhead', 'dispatch', 'footer'] as const) {
+      assert.equal(new Set(profile.editions.map(e => e[field])).size, profile.editions.length, `${profile.slug}/${field}`);
+    }
+    for (const item of profile.editions) {
+      assert.ok(isGameLoreEditionId(item.id), `${item.id} must use lore- prefix`);
+      const copy = [item.headline, item.subhead, item.dispatch, item.footer].join(' ');
+      for (const [, token] of copy.matchAll(/\{([^{}]*)\}/g)) {
+        assert.ok(Object.hasOwn(supported, token), `unsupported token in ${item.id}: ${token}`);
+      }
+      assert.doesNotMatch(copy, /\b(he|she|him|her|his|tonight|evening|midnight|golf|baseball)\b/i, `${item.id} banned word`);
+      assert.ok(!(copy.includes('{runnerUp}') && copy.includes('{last}')), `${item.id} mixes runnerUp & last`);
+      assert.ok(item.dispatch.length >= 110 && item.dispatch.length <= 180, `${item.id} dispatch length ${item.dispatch.length}`);
+      assert.equal((item.dispatch.match(/[.!?](?:\s|$)/g) ?? []).length, 2, `${item.id} needs two sentences`);
+      assert.doesNotMatch(copy, /[.!?]\s+[a-z]/, `${item.id} lowercase sentence`);
+      for (const sentence of item.dispatch.split(/[.!?]/)) {
+        assert.ok((sentence.match(/, and\b/g) ?? []).length <= 1, `${item.id} chains clauses`);
+      }
+      // Outcome-specific token safety
+      const outs = item.outcomes ?? ['win'];
+      if (outs.includes('win')) {
+        assert.doesNotMatch(copy, /\{(score|lastScore|margin|runnerUp|last)\}/, `${item.id} win edition leaks score/runner token`);
+      }
+      if (outs.includes('coopWon') || outs.includes('coopLost')) {
+        assert.doesNotMatch(copy, /\{(winner|runnerUp|last|score|lastScore|margin)\}/, `${item.id} coop edition leaks player/score token`);
+      }
+      if (outs.includes('tie')) {
+        assert.doesNotMatch(copy, /\{margin\}/, `${item.id} tie edition uses margin`);
+      }
+      // Headline/subhead echo guard
+      const dWords = wordsOf(item.dispatch), hsWords = [...wordsOf(item.headline), ...wordsOf(item.subhead)];
+      const hs4 = new Set<string>();
+      for (let i = 0; i + 4 <= hsWords.length; i++) hs4.add(hsWords.slice(i, i + 4).join(' '));
+      for (let i = 0; i + 4 <= dWords.length; i++) {
+        assert.ok(!hs4.has(dWords.slice(i, i + 4).join(' ')), `${item.id} echoes headline/subhead`);
+      }
+    }
+  }
+  for (const item of allCombined) {
+    const dWords = wordsOf(item.dispatch);
+    for (let i = 0; i + 5 <= dWords.length; i++) {
+      const phrase = dWords.slice(i, i + 5).join(' ');
+      global5Grams.set(phrase, (global5Grams.get(phrase) ?? 0) + 1);
+    }
+  }
+  assert.deepEqual([...global5Grams.entries()].filter(([, count]) => count >= 3), [], 'repeated 5-word boilerplate across all 210 editions');
+
+  // Exact resolution & distinctness across all Everdell variants
+  const everdell = resolveGameLoreProfile(undefined, 'Everdell');
+  const everdellCe = resolveGameLoreProfile('319422', "Everdell: Collector's Edition");
+  const everdellDuo = resolveGameLoreProfile(undefined, 'Everdell Duo');
+  const everdellFrost = resolveGameLoreProfile(undefined, 'Everdell Silverfrost');
+  assert.equal(everdell?.slug, 'everdell');
+  assert.equal(everdellCe?.slug, 'everdell');
+  assert.equal(everdellDuo?.slug, 'everdell-duo');
+  assert.equal(everdellFrost?.slug, 'everdell-silverfrost');
+
+  // Every profile resolves by bggId and gameName, opens on lore-* at shuffle 0, and stays clean for 24 shuffles
+  const coopSlugs = new Set(['stardew-valley', 'slay-the-spire', 'spirit-island', 'keep-the-heroes-out']);
+  for (const profile of gameLoreProfiles) {
+    const bggId = profile.bggIds[0];
+    const name = profile.names[0];
+    assert.equal(resolveGameLoreProfile(bggId, 'Different Name')?.slug, profile.slug);
+    assert.equal(resolveGameLoreProfile(undefined, name)?.slug, profile.slug);
+
+    const isCoop = coopSlugs.has(profile.slug);
+    const sessions: PlaySession[] = isCoop
+      ? [
+          { ...arkShortNames, id: `lore-${profile.slug}-won`, gameId: bggId, gameName: name, scoringMode: 'coop', coopOutcome: 'won', winnerIds: ['hang', 'huy'], players: arkShortNames.players.map(p => ({ ...p, score: undefined, isWinner: true })) },
+          { ...arkShortNames, id: `lore-${profile.slug}-lost`, gameId: bggId, gameName: name, scoringMode: 'coop', coopOutcome: 'lost', winnerIds: [], players: arkShortNames.players.map(p => ({ ...p, score: undefined, isWinner: false })) },
+        ]
+      : [
+          { ...arkShortNames, id: `lore-${profile.slug}-pts`, gameId: bggId, gameName: name, players: [{ playerId: 'hang', playerName: 'Hằng', score: 112, isWinner: true }, { playerId: 'huy', playerName: 'Huy', score: 90, isWinner: false }, { playerId: 'heo', playerName: 'Heo', score: 85, isWinner: false }] },
+          { ...arkShortNames, id: `lore-${profile.slug}-winonly`, gameId: bggId, gameName: name, scoringMode: 'win_only', winnerIds: ['hang'], players: arkShortNames.players.map(p => ({ ...p, score: undefined })) },
+        ];
+
+    for (const s of sessions) {
+      const opening = buildSessionShareCardData(s, { shuffleSeed: 0, game: { id: bggId, bggId, name } as BoardGame });
+      assert.ok(isGameLoreEditionId(opening.editionId), `${profile.slug} (${s.scoringMode ?? 'points'}) should open on lore-* edition, got ${opening.editionId}`);
+      for (let shuffleSeed = 0; shuffleSeed < 24; shuffleSeed++) {
+        const card = buildSessionShareCardData(s, { shuffleSeed, game: { id: bggId, bggId, name } as BoardGame });
+        for (const field of ['headline', 'subhead', 'dispatch', 'footer'] as const) {
+          assert.ok(card[field].trim());
+          assert.doesNotMatch(card[field], /\{[^{}]*\}|\bundefined\b|\bNaN\b|\bInfinity\b|\bunknown\b|\bn\/a\b/);
+        }
+      }
+    }
+  }
+});
+
 test('curation keeps Vietnamese and international songs across all 8 desks without misfits', () => {
   const all = Object.values(musicBank).flat();
   assert.ok(all.length >= 40);
@@ -1486,7 +1592,11 @@ test('anti-repeat history avoids previously seen editions and tracks until pool 
   assert.ok(next.musicKey && !seenMusicKeys.includes(next.musicKey));
 
   // Exhaust entire edition & music pool -> still deterministically produces a valid card
-  const allEdIds = [...Object.values(editions).flat(), ...Object.values(contextEditions).flat()].map(x => x.id);
+  const allEdIds = [
+    ...Object.values(editions).flat(),
+    ...Object.values(contextEditions).flat(),
+    ...gameLoreProfiles.flatMap(p => p.editions),
+  ].map(x => x.id);
   const allMusicKeys = musicBank.blowout.map(musicTrackKey);
   const wrapped = buildSessionShareCardData(session, { shuffleSeed: 0, seenEditionIds: allEdIds, seenMusicKeys: allMusicKeys });
   assert.equal(wrapped.resultStatus, 'resolved');

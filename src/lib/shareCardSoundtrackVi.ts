@@ -5,6 +5,7 @@ import type { ContextPool } from './shareCardEditions';
 type Player = { name: string; score?: number; won: boolean };
 export interface SoundtrackContextVi {
   desk: Desk;
+  gameBggId?: string;
   gameTitle: string;
   roster: readonly Player[];
   lowest: boolean;
