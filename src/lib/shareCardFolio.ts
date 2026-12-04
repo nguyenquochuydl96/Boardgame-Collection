@@ -68,7 +68,7 @@ export function musicDesk(c: Ink, d: Card, w: number, size: number, wide = false
   } };
   const music = stack(gap, label,
     primary ? paragraph(c, primary, measure, type(titleSize, 700), 'left', 1.14, INK, true) : blank,
-    credit ? paragraph(c, credit, measure, type(Math.round(size * .80), 500, TEXT, true)) : blank);
+    credit ? paragraph(c, credit, measure, type(Math.round(size * .80), 600, TEXT, true)) : blank);
   if (!wide) return music;
   const h = Math.max(80, music.h);
   return { h, draw(x, y) {
@@ -200,7 +200,7 @@ function honours(c: Ink, d: Card, w: number, size: number, broad: boolean, cameo
   const note = points && winners.length === 1 && margin.startsWith(d.lowestScoreWins ? '+' : '-')
     ? `${margin.slice(1)} ${d.lowestScoreWins ? 'pts lower' : 'pts ahead'}` : '';
   return stack(gap, sealHead, names, points && same ? scoreLine(c, winners[0].value, w, size * 1.84, winners.length > 1) : blank,
-    note ? paragraph(c, note, w, type(Math.round(size * .74), 500, TEXT, true), 'center') : blank);
+    note ? paragraph(c, note, w, type(Math.round(size * .74), 600, TEXT, true), 'center') : blank);
 }
 /** The broadsheet can use the entire ledger; the other editions can set each half once. */
 export function ledger(c: Ink, d: Card, w: number, size: number, broad = false, cameos: readonly Cameo[] = []): Block {
@@ -210,7 +210,7 @@ export function ledger(c: Ink, d: Card, w: number, size: number, broad = false, 
 function headline(c: Ink, d: Card, w: number, h: number, size: number, align: 'left'|'center'): Block {
   return fitBlock(c, size, h, s => stack(12,
     paragraph(c, d.customHeadline || d.headline, w, type(s, 700, FACE), align, 1.14, INK, true),
-    paragraph(c, d.subhead, w, type(Math.min(35, s * .55), 500, TEXT, true), align)));
+    paragraph(c, d.subhead, w, type(Math.min(35, s * .55), 600, TEXT, true), align)));
 }
 // All plates use the original aspect ratio. Their block height follows the actual
 // mounted print: the next story isn't laid out against an invisible slot or caption.
@@ -248,7 +248,8 @@ function coverExtra(c: Ink, d: Card, img: HTMLImageElement | null, photo: boolea
   const head = headline(c, d, INNER, 176, 65, 'center'); head.draw(M, top);
   const y = top + head.h + 18, h = bottom - y, gutter = 40;
   // A landscape table gets a wider uninterrupted print; the box itself is never cropped.
-  const split = photo && img && img.naturalWidth / img.naturalHeight >= 1.42 ? .65 : .58;
+  // A portrait cover needs a narrow, tall column. Giving it banner width leaves paper either side.
+  const split = photo && img && img.naturalWidth / img.naturalHeight >= 1.42 ? .65 : .50;
   const pw = Math.round((INNER - gutter) * split), aw = img ? INNER - pw - gutter : INNER;
   const hasField = standings(c, d, 450, 32).h > 0;
   const standingsRows = d.teamPlayers?.length ?? scoreRows(d).filter(r => !r.winner).length;
@@ -258,8 +259,8 @@ function coverExtra(c: Ink, d: Card, img: HTMLImageElement | null, photo: boolea
   const first = (s: number) => hasField ? standings(c, d, lw, s) : correspondent(c, d, lw, s);
   const second = (s: number) => hasField ? editorial(c, d, rw, s) : musicDesk(c, d, rw, s);
   const lowerNeed = Math.max(first(38).h, second(34).h);
-  const lowerRoom = Math.max(h * .35, Math.min(h * .56, lowerNeed));
-  const upperRoom = h - lowerRoom - 37;
+  const lowerRoom = Math.max(h * .48, Math.min(h * .64, lowerNeed));
+  const upperRoom = h - lowerRoom - 31;
   const award = fitBlock(c, 52, upperRoom, s => honours(c, d, aw, s, !img, cameos));
   const upper = img ? columns(plate(c, img, pw, upperRoom, photo), award, pw + gutter, true) : award;
   upper.draw(M, y);
@@ -267,13 +268,13 @@ function coverExtra(c: Ink, d: Card, img: HTMLImageElement | null, photo: boolea
   const start = fold + 21, room = bottom - start;
   const a = fitBlock(c, 43, room, first), b = fitBlock(c, 38, room, second);
   const lower = columns(a, b, lw + gutter, true);
-  const lowerY = start + Math.max(0, room - lower.h) * .36;
+  const lowerY = start + Math.max(0, room - lower.h) * .66;
   lower.draw(M, lowerY);
   rule(c, M + lw + gutter / 2, lowerY, M + lw + gutter / 2, lowerY + lower.h);
 }
 function gazette(c: Ink, d: Card, img: HTMLImageElement | null, photo: boolean, bottom: number, cameos: readonly Cameo[]) {
   const top = pressMasthead(c, 'gazette', d) + 14;
-  const head = headline(c, d, INNER, 178, 65, 'left'); head.draw(M, top);
+  const head = headline(c, d, INNER, 178, 65, 'center'); head.draw(M, top);
   const fold = top + head.h + 14; rule(c, M, fold, W - M, fold, 2);
   const y = fold + 20, h = bottom - y, gutter = 42;
   const lw = Math.round((INNER - gutter) * .50), rw = INNER - lw - gutter;
@@ -305,11 +306,11 @@ function almanac(c: Ink, d: Card, img: HTMLImageElement | null, photo: boolean, 
   const fold = top + head.h + 14; pair(c, left, fold, w);
   const y = fold + 20, h = bottom - y;
   // The Almanac plate is a real editorial illustration, not a postage stamp.
-  const artW = 360, aw = img ? w - artW - gutter : w;
+  const artW = 414, aw = img ? w - artW - gutter : w;
   const fieldW = Math.round((w - gutter) * .51), storyW = w - gutter - fieldW;
   const build = (s: number) => {
     const award = honours(c, d, aw, s * 1.10, aw >= 620, cameos);
-    const art = img ? plate(c, img, artW, 430, photo) : blank;
+    const art = img ? plate(c, img, artW, 520, photo) : blank;
     const upper = columns(award, art, aw + gutter, true);
     const field = standings(c, d, fieldW, s);
     const report = correspondent(c, d, field.h ? storyW : w, Math.min(40, s));
@@ -326,7 +327,7 @@ function almanac(c: Ink, d: Card, img: HTMLImageElement | null, photo: boolean, 
       }
     } };
   };
-  const page = fitBlock(c, 43, h, build); page.draw(left, y + Math.max(0, h - page.h) / 2);
+  const page = fitBlock(c, 49, h, build); page.draw(left, y + Math.max(0, h - page.h) / 2);
 }
 export function drawFolio(c: Ink, d: Card, img: HTMLImageElement | null, photo: boolean, bottom: number, cameos: readonly Cameo[] = []) {
   if (d.format === 'cover_extra') coverExtra(c, d, img, photo, bottom, cameos);

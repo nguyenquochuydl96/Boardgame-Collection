@@ -67,9 +67,12 @@ function broadsheetHeadline(c: Ink, d: Card, top: number) {
   while (he.length>2 && ht.size>(d.customHeadline ? 30 : 46)){ht={...ht,size:ht.size-2};he=wrap(c,headline,INNER-12,ht,true);}
   const leading = safeLeading(c,he,ht,ht.size*1.19);
   let y=top; lines(c,he,center,y,ht,leading,'center');y+=he.length*leading+8;
-  const st=type(31,400,TEXT,true), sl=wrap(c,d.subhead,INNER-20,st,true);
+  const st=type(31,600,TEXT,true), sl=wrap(c,d.subhead,INNER-20,st,true);
   const subLeading = safeLeading(c,sl,st,39);
-  lines(c,sl,center,y,st,subLeading,'center');return y+sl.length*subLeading+14;
+  lines(c,sl,center,y,st,subLeading,'center');
+  const fold = y + sl.length * subLeading + 8;
+  rule(c, M, fold, W - M, fold);
+  return fold + 16;
 }
 function plate(c: Ink,img: HTMLImageElement,x: number,y: number,w: number,h: number, photo:boolean) {
   // The frame fits the actual print, not an empty image slot. Photos may be cropped; covers never are.
@@ -167,7 +170,7 @@ function competitivePage(c: Ink, d: Card, img: HTMLImageElement|null, photo: boo
     const article = fitBlock(c, 39, h * .30, articleAt);
     const upper = beforeSong - article.h - 26;
     const results = fitBlock(c, 43, upper, resultsAt);
-    results.draw(M, y + Math.max(0, (upper - results.h) / 2));
+    results.draw(M, y);
     plate(c, img, px, y, pw, upper, photo);
     rule(c, px - gutter / 2, y, px - gutter / 2, y + upper - 3);
     pair(c, M, y + upper + 7, INNER); article.draw(M, y + upper + 26);
@@ -203,6 +206,6 @@ export async function renderSessionShareCard(d: Card, options: RenderShareCardOp
     const y=broadsheetHeadline(c,d,pressMasthead(c,'broadsheet',d) + 16);
     if(d.mode==='coop') coopPage(c,d,image,photo,y,bottom);else competitivePage(c,d,image,photo,y,bottom,cameos);
   }
-  pair(c,M,bottom+13,INNER);line(c,d.footer,center,bottom+25,fit(c,d.footer,INNER,type(29,400,TEXT,true),19),'center');
+  pair(c,M,bottom+13,INNER);line(c,d.footer,center,bottom+25,fit(c,d.footer,INNER,type(29,600,TEXT,true),19),'center');
   return new Promise((ok,fail)=>canvas.toBlob(b=>b?ok(b):fail(new Error('PNG export failed')),'image/png'));
 }

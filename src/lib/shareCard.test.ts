@@ -7,7 +7,8 @@ import { SessionDetailPage } from '../pages/SessionDetailPage';
 import { useSessionStore } from '../store/useSessionStore';
 import { usePlayerStore } from '../store/usePlayerStore';
 import { correspondent, drawFolio, musicDesk } from './shareCardFolio';
-import { pressMasthead } from './shareCardPrint';
+import { DOT_RADIUS, leaders } from './shareCardLedger';
+import { pressMasthead, TEXT, type } from './shareCardPrint';
 import { BoardGame, PlaySession, Player, GameLocation } from '../types';
 import {
   resolveGameScoringMode,
@@ -1197,6 +1198,23 @@ test('folio uses a filled crop for landscape table photos and preserves portrait
   assert.ok(calls.some(args => args.length === 5), 'portrait covers retain their whole source aspect ratio');
 });
 
+test('print uses the real 600 italic cut for small editorial copy', () => {
+  const italic = type(30, 600, TEXT, true);
+  assert.equal(italic.weight, 600);
+  assert.equal(italic.italic, true);
+});
+
+test('ledger dots remain visible at phone-size reduction', () => {
+  assert.ok(DOT_RADIUS >= 1.85 && DOT_RADIUS <= 2);
+  const arcs: number[] = [];
+  const ctx = new Proxy({ fillStyle: '', beginPath() {}, moveTo() {}, arc(_x: number, _y: number, radius: number) { arcs.push(radius); }, fill() {} }, {
+    get: (target, key) => Reflect.get(target, key) ?? (() => {}),
+  }) as unknown as CanvasRenderingContext2D;
+  leaders(ctx, 20, 120, 42);
+  assert.ok(arcs.length >= 4);
+  assert.ok(arcs.every(radius => radius === DOT_RADIUS));
+});
+
 test('masthead centres the edition label and dateline by their measured ink', () => {
   const ink: { text: string; x: number; baseline: number }[] = [];
   const surface = {
@@ -1215,8 +1233,9 @@ test('masthead centres the edition label and dateline by their measured ink', ()
   assert.ok(edition, 'edition label should be printed');
   assert.ok(dateline, 'dateline should be printed');
   const labelAscent = 23 * .72, labelDescent = 23 * .20;
-  assert.ok(edition.baseline - labelAscent >= 3, 'label clears the top trim');
-  assert.ok(edition.baseline + labelDescent <= 28, 'label clears the masthead rule at 31');
+  const labelCenter = edition.baseline - labelAscent + (labelAscent + labelDescent) / 2;
+  assert.ok(labelCenter >= 32.5 && labelCenter <= 34.5, 'edition label centres on the 33.5 double-rule axis');
+  assert.ok(edition.baseline - labelAscent >= 22, 'label stays clear of the paper edge');
   const dateAscent = 27 * .72, dateDescent = 27 * .20;
   const topGap = dateline.baseline - dateAscent - 127;
   const bottomGap = 168 - (dateline.baseline + dateDescent);
@@ -1271,7 +1290,7 @@ test('plain-English edition bank has 154 unique editions without stage direction
       const copy = [item.headline, item.subhead, item.dispatch, item.footer].join(' ');
       assert.doesNotMatch(copy, /\b(he|she|him|her|his|tonight|this evening)\b/i);
       assert.ok(!(copy.includes('{runnerUp}') && copy.includes('{last}')), `${item.id} mixes runnerUp & last`);
-      assert.ok(item.dispatch.length <= 200, `${item.id} dispatch too long`);
+      assert.ok(item.dispatch.length >= 145 && item.dispatch.length <= 245, `${item.id} dispatch must fill a 2–3 sentence column`);
     }
   }
   assert.equal(total, 154);

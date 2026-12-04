@@ -29,7 +29,8 @@ export function ledgerFigures(c: Ink, font: ReturnType<typeof type>) {
   return { measure, draw };
 }
 
-const DOT_STEP = 9, DOT_RADIUS = 1.5, DOT_CLEARANCE = 8, MIN_DOTS = 4;
+const DOT_STEP = 9, DOT_CLEARANCE = 8, MIN_DOTS = 4;
+export const DOT_RADIUS = 1.9;
 // Four dots occupy 30 print pixels from ink edge to ink edge; protect both margins too.
 export const LEDGER_NAME_RESERVE = (MIN_DOTS - 1) * DOT_STEP + 2 * (DOT_RADIUS + DOT_CLEARANCE);
 const segmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : undefined;

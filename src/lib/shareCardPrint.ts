@@ -19,7 +19,7 @@ export interface Type { size: number; weight: number; italic: boolean; face: typ
 export function type(size: number, weight = 500, face = TEXT, italic = false): Type {
   // Map the renderer’s requested emphasis to actual cuts, never a synthetic weight or slant.
   const cut = face === FACE ? (weight >= 900 ? 900 : 700)
-    : face === LABEL || (!italic && weight >= 700) ? 700 : 500;
+    : face === LABEL || weight >= 700 ? 700 : weight >= 600 ? 600 : 500;
   return { size, weight: cut, face, italic: face === TEXT && italic };
 }
 const font = (t: Type) => `${t.italic ? 'italic ' : ''}${t.weight} ${t.size}px ${t.face.family}`;
@@ -94,7 +94,7 @@ export async function readyFonts() {
         sheet.addEventListener('error', () => reject(new Error('Font stylesheet unavailable')), { once: true });
       });
     }
-    const cuts = [type(64,900,FACE), type(52,700,FACE), type(32), type(30,500,TEXT,true), type(22,700,LABEL)];
+    const cuts = [type(64,900,FACE), type(52,700,FACE), type(32,500), type(30,600,TEXT), type(30,600,TEXT,true), type(22,700,LABEL)];
     await Promise.all(cuts.map(cut => document.fonts.load(font(cut), sample)));
   };
   let id: ReturnType<typeof setTimeout> | undefined;
@@ -113,6 +113,7 @@ export function diamond(c: Ink,x: number,y: number,r: number) {
   c.fillStyle=INK;c.beginPath();c.moveTo(x,y-r);c.lineTo(x+r,y);c.lineTo(x,y+r);c.lineTo(x-r,y);c.closePath();c.fill();
 }
 function verticallyCentreRows(c: Ink, rows: string[], t: Type, top: number, bottom: number) {
+  set(c, t);
   const first = c.measureText(rows[0] || '');
   const last = c.measureText(rows.at(-1) || '');
   const ascent = Math.max(first.actualBoundingBoxAscent, t.size * .72);
@@ -142,10 +143,11 @@ export function dateline(c: Ink, d: SessionShareCardData, top = 127, bottom = 16
 
 /** Print the complete running head, including the dateline's closing rule. */
 export function pressMasthead(c: Ink, format: ShareCardFormat, d: SessionShareCardData): number {
-  const mid = W / 2, label = editionLabel[format], kicker = type(23, 500, TEXT, true);
+  const mid = W / 2, label = editionLabel[format], kicker = type(23, 600, TEXT, true);
   const half = width(c, label, kicker) / 2 + 15;
   pair(c, M, 31, mid - half - M); pair(c, mid + half, 31, mid - half - M);
-  const labelInk = verticallyCentreRows(c, [label], kicker, 0, 31);
+  // The label sits on the 31/36 double-rule axis, not in the paper margin above it.
+  const labelInk = verticallyCentreRows(c, [label], kicker, 22, 45);
   line(c, label, mid, labelInk.firstBaseline - kicker.size * .94, kicker, 'center', RED);
 
   const [left, right] = NAMEPLATE, gutter = 76;
