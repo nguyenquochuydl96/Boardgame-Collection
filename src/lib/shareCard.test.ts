@@ -14,11 +14,97 @@ import {
   isWinOnlySession,
   resolveLowestScoreWins,
 } from './utils';
-import { buildSessionShareCardData, buildProxiedImageUrl, getShareCardHonourees, type ShareCardFormat } from './shareCard';
+import { buildSessionShareCardData, buildProxiedImageUrl, getShareCardHonourees, resolveShareEditorialWords, interpolateShareEditorial, type Newsroom, type ShareCardFormat } from './shareCard';
+
+const editorialFacts = (overrides: Partial<Newsroom> = {}): Newsroom => ({
+  mode: 'points', desk: 'standard', gameTitle: 'Ark Nova', lowest: false,
+  roster: [{ name: 'Hằng', score: 100, won: true }, { name: 'Huy', score: 90, won: false }],
+  ...overrides,
+});
+
+test('editorial words rank 2/3/4/7 players without mutating facts; two-player roles coincide', () => {
+  for (const size of [2, 3, 4, 7]) for (const lowest of [false, true]) {
+    const roster = Array.from({ length: size }, (_, i) => ({ name: `Player ${i}`, score: lowest ? i * 10 : 100 - i * 10, won: i === 0 }));
+    const facts = editorialFacts({ roster: [roster[0], ...roster.slice(1).reverse()], lowest });
+    const before = structuredClone(facts), words = resolveShareEditorialWords(facts);
+    assert.equal(words.winner, 'Player 0');
+    assert.equal(words.runnerUp, 'Player 1');
+    assert.equal(words.last, `Player ${size - 1}`);
+    assert.equal(words.margin, '10');
+    assert.equal(words.score, lowest ? '0' : '100');
+    assert.equal(words.lastScore, String(lowest ? (size - 1) * 10 : 100 - (size - 1) * 10));
+    if (size === 2) assert.equal(words.runnerUp, words.last);
+    assert.deepEqual(facts, before);
+  }
+});
+
+test('editorial words group tied runners and last places and retain every shared winner', () => {
+  const roster = [
+    { name: 'An', score: 100, won: true }, { name: 'Bình', score: 100, won: true },
+    { name: 'Chi', score: 100, won: true }, { name: 'Dũng', score: 80, won: false },
+    { name: 'Em', score: 80, won: false }, { name: 'Giang', score: 20, won: false },
+    { name: 'Hà', score: 20, won: false },
+  ];
+  const words = resolveShareEditorialWords(editorialFacts({ roster }));
+  assert.equal(words.winner, 'An và Bình và Chi');
+  assert.equal(words.winner1, 'An'); assert.equal(words.winner2, 'Bình');
+  assert.equal(words.runnerUp, 'Dũng và Em'); assert.equal(words.last, 'Giang và Hà');
+  assert.equal(words.score, '100'); assert.equal(words.margin, 'không áp dụng');
+  const low = resolveShareEditorialWords(editorialFacts({ roster, lowest: true }));
+  assert.equal(low.runnerUp, 'Giang và Hà'); assert.equal(low.last, 'Dũng và Em');
+});
+
+test('editorial words respect recorded wins and never invent missing or non-finite scalars', () => {
+  const override = resolveShareEditorialWords(editorialFacts({ roster: [
+    { name: 'Recorded', score: 3, won: true }, { name: 'High', score: 100, won: false },
+    { name: 'Unknown', score: NaN, won: false }, { name: 'Infinite', score: Infinity, won: false },
+  ] }));
+  assert.equal(override.winner, 'Recorded'); assert.equal(override.score, '3');
+  assert.equal(override.runnerUp, 'High'); assert.equal(override.last, 'High');
+  assert.equal(override.margin, 'không áp dụng');
+  for (const score of [undefined, NaN, Infinity, -Infinity]) {
+    const words = resolveShareEditorialWords(editorialFacts({ roster: [{ name: 'An', won: true, score }] }));
+    assert.equal(words.score, 'chưa ghi'); assert.equal(words.lastScore, 'chưa ghi');
+    assert.equal(words.margin, 'không áp dụng');
+    assert.ok(Object.values(words).every(value => value.length > 0));
+  }
+  const empty = resolveShareEditorialWords(editorialFacts({ roster: [] }));
+  assert.ok(Object.values(empty).every(value => value.length > 0));
+});
+
+test('co-op uses group roles and only finite team scores including zero, never individual rankings', () => {
+  for (const teamScore of [undefined, 0, 145, NaN, Infinity]) for (const desk of ['coopWon', 'coopLost'] as const) {
+    const words = resolveShareEditorialWords(editorialFacts({ mode: 'coop', desk, teamScore }));
+    for (const role of ['winner', 'winner1', 'winner2', 'runnerUp', 'last'] as const) assert.equal(words[role], 'cả bàn');
+    assert.equal(words.score, Number.isFinite(teamScore) ? String(teamScore) : 'chưa ghi');
+    assert.equal(words.lastScore, 'chưa ghi'); assert.equal(words.margin, 'không áp dụng');
+  }
+});
+
+test('win-only ignores even stale numeric scores and does not invent second or last ranks', () => {
+  const words = resolveShareEditorialWords(editorialFacts({ mode: 'win_only' }));
+  assert.equal(words.winner, 'Hằng');
+  assert.equal(words.runnerUp, 'những người còn lại'); assert.equal(words.last, words.runnerUp);
+  assert.equal(words.score, 'chưa ghi'); assert.equal(words.lastScore, 'chưa ghi');
+  assert.equal(words.margin, 'không áp dụng');
+});
+
+test('interpolation supports new tokens and legacy aliases, is single-pass and has safe unknown fallback', () => {
+  const name = '$& $$ $1 {runnerUp}', gameTitle = 'Game {winner} $&';
+  const words = resolveShareEditorialWords(editorialFacts({ gameTitle, roster: [
+    { name, score: 1250, won: true }, { name: 'Other {score}', score: 1000, won: false },
+  ] }));
+  assert.equal(interpolateShareEditorial('{winner} / {game}', words), `${name} / ${gameTitle}`);
+  assert.equal(interpolateShareEditorial('{runnerUp} / {last}', words), 'Other {score} / Other {score}');
+  assert.equal(interpolateShareEditorial('{score}|{lastScore}|{margin}', words), '1.250|1.000|250');
+  assert.equal(interpolateShareEditorial('{nhat}|{nhi}|{cach}|{diemNhat}|{van}|{soNguoi}', words), `${name}|Other {score}|250|1.250|${gameTitle}|2`);
+  assert.equal(interpolateShareEditorial('{unknown}|{constructor}|{toString}', words), 'chưa ghi|chưa ghi|chưa ghi');
+});
+
 import { musicBank } from './shareCardMusic';
 import { getSoundtrackVi } from './shareCardSoundtrackVi';
 import { editions, type Desk } from './shareCardEditions';
-import { isSessionShareable } from './sessionShareEligibility';
+import { isSessionShareable, resolveShareResult } from './sessionShareEligibility';
 import { renderSessionShareCard } from './shareCardRenderer';
 import { wrapLedgerName } from './shareCardLedger';
 
@@ -109,7 +195,7 @@ test('góc âm nhạc chỉ chọn tên bài hoặc lời ca và nghệ sĩ, kh�
     assert.equal('musicQuip' in song, false);
     assert.ok(musicBank.blowout.some(entry => entry.musicTitle === song.musicTitle));
     assert.notEqual(song.musicTitle, 'Đi Về Nhà');
-    assert.equal(song.kicker, 'THỜI BÁO BÀN GAME');
+    assert.equal(song.kicker, 'THE TABLE CHRONICLE');
   }
   assert.ok(songs.some(s => !!s.musicQuote) && songs.some(s => !s.musicQuote));
 });
@@ -146,15 +232,12 @@ test('equal honours: pair both portraits, never choose two favourites from a lar
 
 // Expected desk copy is a complete authored edition, with only the printed facts substituted.
 const renderExpected = (text: string, session: PlaySession) => {
-  const winners = session.players.filter(p => (session.winnerIds ?? []).includes(p.playerId) || p.isWinner).map(p => p.playerName);
-  const top = session.scoringMode === 'coop' ? 'cả bàn' : winners.length > 2 ? 'nhóm về nhất' : winners.join(' và ');
-  const rest = session.players.filter(p => !winners.includes(p.playerName) && Number.isFinite(p.score));
-  const runnerScore = (session.lowestScoreWins ? Math.min : Math.max)(...rest.map(p => p.score!));
-  const runner = rest.filter(p => p.score === runnerScore), winnerScore = session.players.find(p => winners.includes(p.playerName))?.score;
-  const values = { nhat: top, van: session.gameName, soNguoi: String(session.players.length),
-    nhi: runner.length === 1 ? runner[0].playerName : 'nhóm về nhì',
-    cach: Math.abs((winnerScore ?? 0) - runnerScore).toLocaleString('vi-VN'), diemNhat: winnerScore?.toLocaleString('vi-VN') ?? '' };
-  return text.replace(/\{(nhat|soNguoi|van|nhi|cach|diemNhat)\}/g, (_, key: keyof typeof values) => values[key]);
+  const { mode, winnerIds } = resolveShareResult(session);
+  return interpolateShareEditorial(text, resolveShareEditorialWords(editorialFacts({
+    mode, gameTitle: session.gameName, lowest: !!session.lowestScoreWins, teamScore: session.teamScore,
+    roster: session.players.map(p => ({ name: p.playerName, score: p.score, won: winnerIds.has(p.playerId) })),
+  })));
+
 };
 const candidateTracks = (session: PlaySession, desk: Desk) => getSoundtrackVi({
   mode: session.scoringMode ?? 'points', desk, gameTitle: session.gameName, lowest: !!session.lowestScoreWins,
@@ -989,6 +1072,54 @@ test('Shuffle starts from the session and preserves an optional custom headline'
   }
 });
 
+test('all authored tokens are supported and real cards resolve every field across 24 shuffles', () => {
+  const supported = resolveShareEditorialWords(editorialFacts());
+  for (const entries of Object.values(editions)) for (const entry of entries) {
+    for (const text of Object.values(entry)) for (const [, token] of text.matchAll(/\{([^{}]*)\}/g)) {
+      assert.ok(Object.hasOwn(supported, token), `unsupported authored token: ${token}`);
+    }
+  }
+  for (const size of [2, 3, 4, 7]) {
+    const players = Array.from({ length: size }, (_, i) => ({ playerId: `p${i}`, playerName: `Name ${i}`, score: 100 - i * 10, isWinner: i === 0 }));
+    const base = { ...editionSession, players, winnerIds: ['p0'] };
+    const sessions: PlaySession[] = [base,
+      { ...base, lowestScoreWins: true, players: players.map((p, i) => ({ ...p, score: i * 10 })) },
+      { ...base, players: players.map((p, i) => ({ ...p, score: i === 0 ? 100 : 90 })) },
+      { ...base, winnerIds: players.slice(0, 3).map(p => p.playerId), players: players.map((p, i) => ({ ...p, score: i < 3 ? 100 : 90 })) },
+      { ...base, winnerIds: ['p1'] }, // explicit lower-scoring winner overrides stale flags
+      { ...base, scoringMode: 'win_only' },
+      ...(['won', 'lost'] as const).flatMap(coopOutcome => [undefined, 0, 145].map(teamScore => ({
+        ...base, scoringMode: 'coop' as const, coopOutcome, teamScore,
+        players: players.map(p => ({ ...p, score: undefined })),
+      }))),
+    ];
+    for (const session of sessions) for (let shuffleSeed = 0; shuffleSeed < 24; shuffleSeed++) {
+      const card = buildSessionShareCardData(session, { shuffleSeed });
+      assert.equal(card.resultStatus, 'resolved');
+      for (const field of ['headline', 'subhead', 'dispatch', 'footer'] as const) {
+        assert.ok(card[field].trim());
+        assert.doesNotMatch(card[field], /\{[^{}]*\}|undefined|NaN|Infinity/);
+      }
+      if (session.winnerIds?.[0] === 'p1') {
+        assert.ok(editions[size >= 5 ? 'crowded' : 'standard'].some(entry => (['headline', 'subhead', 'dispatch', 'footer'] as const)
+          .every(field => renderExpected(entry[field], session) === card[field])));
+      }
+    }
+  }
+});
+
+test('custom headlines keep literal tokens and dollars under the existing normalization and length policy', () => {
+  const raw = '  {winner}   $& {unknown} e\u0301 ' + '🙂'.repeat(130);
+  const expected = Array.from(raw.normalize('NFC').trim().replace(/\s+/g, ' ')).slice(0, 120).join('');
+  for (let shuffleSeed = 0; shuffleSeed < 24; shuffleSeed++) {
+    for (const options of [{ customHeadline: raw }, { customCaption: raw }]) {
+      const card = buildSessionShareCardData(editionSession, { shuffleSeed, ...options });
+      assert.equal(card.headline, expected); assert.equal(card.customHeadline, expected);
+      assert.equal(card.customCaption, expected);
+    }
+  }
+});
+
 const formats: ShareCardFormat[] = ['broadsheet', 'cover_extra', 'gazette', 'almanac'];
 
 test('each format can be proofed explicitly; auto cycles only through formats with usable media', () => {
@@ -1078,7 +1209,7 @@ test('tờ báo có 12 số mỗi nhóm, không văn xã giao hoặc nhắc lạ
     }
     for (const item of items) {
       const copy = Object.values(item).join(' ');
-      assert.doesNotMatch(copy, /chúc mừng|ai mà chẳng muốn hỏi|chơi hay thế này|thắng đẹp, kể nghe|cứ rủ đúng hội|\{(?:cach|diemNhat|nhi)\}/iu);
+      assert.doesNotMatch(copy, /tiến bộ rõ rệt|thống nhất rằng|các kế hoạch đồng loạt|bỗng rất hào phóng|hội phía sau|giải dọn nhanh vẫn còn trống|chúc mừng|ai mà chẳng muốn hỏi|chơi hay thế này|thắng đẹp, kể nghe|cứ rủ đúng hội/iu);
       const sentences = item.dispatch.match(/[.!?](?:[”"])?(?=\s|$)/g) ?? [];
       assert.ok(sentences.length >= 2 && sentences.length <= 3, `${desk}: ${item.dispatch}`);
     }

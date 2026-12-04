@@ -7,12 +7,12 @@ const serif = 'Georgia, "Times New Roman", serif';
 export const FACE = { family: `"Playfair Display", ${serif}`, trackingEm: 0 };
 export const TEXT = { family: `"EB Garamond", ${serif}`, trackingEm: 0 };
 export const LABEL = { ...TEXT, trackingEm: 0.055 };
-export const NAMEPLATE = ['THỜI BÁO', 'BÀN GAME'] as const;
+export const NAMEPLATE = ['THE TABLE', 'CHRONICLE'] as const;
 const editionLabel: Record<ShareCardFormat, string> = {
   broadsheet: 'Số thường', cover_extra: 'Bản phóng sự ảnh', gazette: 'Tin buổi tối', almanac: 'Bản tổng kết',
 };
 export const TEAM_RESULT = 'KẾT QUẢ CỦA ĐỘI';
-export const teamVerdict = (won: boolean) => won ? 'Thắng' : 'Thua';
+export const teamVerdict = (won: boolean) => won ? 'Cả đội thắng' : 'Cả đội thua';
 export const plateCaption = (kind: 'photo' | 'cover' | 'dice') => kind === 'photo' ? 'Ảnh tại bàn chơi.' : '';
 export type Ink = CanvasRenderingContext2D;
 export interface Type { size: number; weight: number; italic: boolean; face: typeof TEXT }

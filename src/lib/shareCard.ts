@@ -223,7 +223,49 @@ function selectFormat(sessionKey: number, shuffle: number, hasImage: boolean, pa
   return pool[modulo(stableHash(`format:${sessionKey}`) % pool.length + modulo(shuffle, pool.length) + run, pool.length)];
 }
 
-type Newsroom = Parameters<typeof getSoundtrackVi>[0];
+export type Newsroom = Parameters<typeof getSoundtrackVi>[0];
+
+/** Resolve facts once, independently of copy. Recorded wins outrank score inference. */
+export function resolveShareEditorialWords(facts: Newsroom) {
+  const missing = 'chưa ghi', notApplicable = 'không áp dụng';
+  const group = 'cả bàn', remaining = 'những người còn lại';
+  const name = (player: Newsroom['roster'][number]) => player.name.trim() ? player.name : 'Người chơi';
+  const names = (players: Newsroom['roster']) => players.map(name).join(' và ');
+  const winners = facts.roster.filter(player => player.won);
+  const coop = facts.mode === 'coop', points = facts.mode === 'points';
+  const winner = coop ? group : names(winners) || 'người thắng chưa ghi';
+  const rankedOthers = points ? facts.roster.filter(player => !player.won && Number.isFinite(player.score))
+    .sort((a, b) => facts.lowest ? a.score! - b.score! : b.score! - a.score!) : [];
+  const runnerScore = rankedOthers[0]?.score, lastScore = rankedOthers.at(-1)?.score;
+  // A shared score is printable only if every recorded winner actually has it.
+  const winnerScore = points && winners.length && Number.isFinite(winners[0].score) &&
+    winners.every(player => player.score === winners[0].score) ? winners[0].score : undefined;
+  const score = coop ? facts.teamScore : winnerScore;
+  const rawMargin = points && winners.length === 1 && winnerScore !== undefined && runnerScore !== undefined
+    ? (facts.lowest ? runnerScore - winnerScore : winnerScore - runnerScore) : undefined;
+  const words = {
+    winner,
+    winner1: coop ? group : winners[0] ? name(winners[0]) : winner,
+    winner2: coop ? group : winners[1] ? name(winners[1]) : winner,
+    runnerUp: coop ? group : names(rankedOthers.filter(player => player.score === runnerScore)) || remaining,
+    last: coop ? group : names(rankedOthers.filter(player => player.score === lastScore)) || remaining,
+    margin: rawMargin !== undefined && Number.isFinite(rawMargin) && rawMargin >= 0 ? formatNumber(rawMargin) : notApplicable,
+    score: Number.isFinite(score) ? formatNumber(score!) : missing,
+    lastScore: Number.isFinite(lastScore) ? formatNumber(lastScore!) : missing,
+    game: facts.gameTitle.trim() ? facts.gameTitle : 'Trò chơi chưa rõ tên',
+    soNguoi: String(facts.roster.length),
+  };
+  return { ...words, nhat: words.winner, nhi: words.runnerUp, cach: words.margin, diemNhat: words.score, van: words.game };
+}
+
+export type ShareEditorialWords = ReturnType<typeof resolveShareEditorialWords>;
+
+/** Single-pass callback preserves literal dollars/braces in names. Unknown copy
+ * tokens degrade safely in production; authored-token coverage lives in tests. */
+export function interpolateShareEditorial(copy: string, words: ShareEditorialWords): string {
+  return copy.replace(/\{([^{}]*)\}/g, (_, token: string) =>
+    Object.prototype.hasOwnProperty.call(words, token) ? words[token as keyof ShareEditorialWords] : 'chưa ghi');
+}
 
 function selectEdition(facts: Newsroom, sessionKey: number, shuffle: number, customHeadline?: string) {
   const articles = editions[facts.desk], tracks = getSoundtrackVi(facts);
@@ -240,17 +282,8 @@ function selectEdition(facts: Newsroom, sessionKey: number, shuffle: number, cus
   const phase = lap * (gcd === 2 ? 3 : 1);
   const article = articles[modulo(sessionKey % a + modulo(shuffle, a) + phase, a)];
   const track = tracks[modulo(shuffle, m)]; // best match opens the issue; Shuffle cycles only through valid alternatives
-  const names = facts.roster.filter(p => p.won).map(p => p.name);
-  const first = facts.mode === 'coop' ? 'cả bàn' : names.length > 2 ? 'nhóm về nhất' : names.join(' và ');
-  const runners = facts.roster.filter(p => !p.won && Number.isFinite(p.score))
-    .sort((a, b) => facts.lowest ? a.score! - b.score! : b.score! - a.score!);
-  const score = facts.roster.find(p => p.won)?.score, next = runners[0];
-  const words = { nhat: first, soNguoi: String(facts.roster.length), van: facts.gameTitle,
-    // Score-specific placeholders are used only on a single-winner, measured close/blowout desk.
-    nhi: next && runners[1]?.score !== next.score ? next.name : 'nhóm về nhì',
-    cach: score !== undefined && next?.score !== undefined ? formatNumber(Math.abs(score - next.score)) : '',
-    diemNhat: score === undefined ? '' : formatNumber(score) };
-  const fill = (copy: string) => copy.replace(/\{(nhat|soNguoi|van|nhi|cach|diemNhat)\}/g, (_, k: keyof typeof words) => words[k]);
+  const words = resolveShareEditorialWords(facts);
+  const fill = (copy: string) => interpolateShareEditorial(copy, words);
   return { ...(track ?? { musicTitle: '', musicArtist: '' }), headline: customHeadline ?? fill(article.headline), subhead: fill(article.subhead),
     dispatch: fill(article.dispatch), footer: fill(article.footer), pairCount: a * m };
 }
@@ -381,7 +414,7 @@ export function buildSessionShareCardData(
       durationMinutes: session.durationMinutes, teamScore: mode === 'coop' ? resolveSessionTeamScore(session) : undefined,
     }, sessionKey, resolvedShuffleSeed, resolvedCustomHeadline);
     return { ...copy, format: context.format ?? selectFormat(sessionKey, resolvedShuffleSeed, hasPlate, pairCount),
-      kicker: 'THỜI BÁO BÀN GAME', stamp: calloutBadge, calloutBadge };
+      kicker: 'THE TABLE CHRONICLE', stamp: calloutBadge, calloutBadge };
   };
   const tableDesk = rawPlayers.length >= 5 ? 'crowded' : 'standard';
 
@@ -413,7 +446,7 @@ export function buildSessionShareCardData(
     const visible = visibleRoster([...winners, ...others]);
     const rows = visible.rows.map(getPlayerDetails);
     return {
-      ...base, ...presentation(tableDesk, winners.length > 1 ? `${formatNumber(winners.length)} NGƯỜI CÙNG THẮNG` : 'QUÁN QUÂN'),
+      ...base, ...presentation(tableDesk, winners.length > 1 ? `${formatNumber(winners.length)} NGƯỜI CÙNG THẮNG` : 'VỀ NHẤT'),
       winnerGameStreak, winners: rows.slice(0, winners.length), otherPlayers: rows.slice(winners.length),
       overflowOtherCount: visible.overflow,
     };
@@ -457,7 +490,7 @@ export function buildSessionShareCardData(
   const isNewRecord = previousBest !== undefined && topScore !== undefined && (lowestScoreWins ? topScore < previousBest : topScore > previousBest);
   const calloutBadge = isNewRecord ? '★ KỶ LỤC MỚI' : shared ? 'ĐỒNG HẠNG NHẤT'
     : close ? `SÁT NÚT · +${formatNumber(margin)}` : blowout ? `THẮNG ĐẬM · +${formatNumber(margin)}`
-    : margin === 0 ? 'PHÂN ĐỊNH HÒA' : margin !== undefined ? `+${formatNumber(margin)} ĐIỂM CÁCH BIỆT` : 'QUÁN QUÂN';
+    : margin === 0 ? 'PHÂN ĐỊNH HÒA' : margin !== undefined ? `+${formatNumber(margin)} ĐIỂM CÁCH BIỆT` : 'VỀ NHẤT';
   const microTag = shared ? 'Đồng hạng nhất' : close ? `Sát nút · +${formatNumber(margin)} điểm`
     : margin === 0 ? 'Phân định hòa' : margin !== undefined ? `+${formatNumber(margin)} điểm cách biệt` : undefined;
   let rank = 1;

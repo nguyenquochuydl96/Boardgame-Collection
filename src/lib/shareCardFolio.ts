@@ -54,7 +54,7 @@ export function musicDesk(c: Ink, d: Card, w: number, size: number, wide = false
   // In a column put notation beside the kicker so the title gets the entire measure.
   const noteW = wide ? Math.min(w * .26, 260) : 46;
   const measure = wide ? w - noteW - 26 : w;
-  const heading = section(c, 'GÓC ÂM NHẠC', wide ? measure : w - noteW - 12, Math.min(24, Math.max(19, size * .72)));
+  const heading = section(c, 'NHẠC NỀN', wide ? measure : w - noteW - 12, Math.min(24, Math.max(19, size * .72)));
   const primary = lyric ? quoted(lyric) : title ? quoted(title) : undefined;
   const credit = lyric ? [artist, title && quoted(title)].filter(Boolean).join(' — ') : artist;
   let titleSize = Math.min(wide ? 48 : 42, size * 1.08);
@@ -78,7 +78,7 @@ export function musicDesk(c: Ink, d: Card, w: number, size: number, wide = false
 }
 export function correspondent(c: Ink, d: Card, w: number, size: number): Block {
   if (!d.dispatch.trim()) return blank;
-  return stack(10, section(c, 'TIN BÀN ĐẤU', w), paragraph(c, d.dispatch, w, type(size)));
+  return stack(10, section(c, 'TƯỜNG THUẬT', w), paragraph(c, d.dispatch, w, type(size)));
 }
 export function editorial(c: Ink, d: Card, w: number, size: number): Block {
   return stack(24, correspondent(c, d, w, size), musicDesk(c, d, w, size));
@@ -133,7 +133,7 @@ function standings(c: Ink, d: Card, w: number, size: number, broad = false): Blo
   // Even on a broad page a small field is a short ledger, never a metre of dots.
   const columns = broad && rows.length >= 5 && others.length > 1;
   const measure = columns ? w : Math.min(w, 555);
-  return inset(stack(14, section(c, 'XẾP HẠNG BÀN ĐẤU', measure),
+  return inset(stack(14, section(c, 'BẢNG ĐIỂM', measure),
     roll(c, others, measure, Math.min(size, 42), d.mode === 'points', columns),
     overflow ? paragraph(c, `Còn ${overflow} người chơi khác.`, measure, type(size * .8, 500, TEXT, true)) : blank), (w - measure) / 2);
 }
@@ -166,7 +166,7 @@ function honours(c: Ink, d: Card, w: number, size: number, broad: boolean, cameo
   const rows = scoreRows(d), winners = rows.filter(p => p.winner);
   if (!winners.length) return blank;
   const points = d.mode === 'points', same = winners.every(p => p.value === winners[0].value);
-  const award = winners.length > 1 ? 'ĐỒNG QUÁN QUÂN' : 'QUÁN QUÂN';
+  const award = winners.length > 1 ? 'ĐỒNG HẠNG NHẤT' : 'VỀ NHẤT';
   const af = fit(c, award, w - 44, type(Math.min(25, Math.max(18, size * .70)), 700, LABEL), 14);
   const span = width(c, award, af) + 42, sealHead: Block = { h: 38, draw(x, y) {
     const left = x + (w - span) / 2; honoursSeal(c, left + 15, y + 19);
