@@ -7,28 +7,34 @@ export type Cameo = Pick<ShareCardWinnerPlayer, 'playerId' | 'monogram' | 'avata
 
 /** The frame follows the oval, not the rectangular source. No player colour enters the print. */
 export function drawCameo(c: Ink, p: Cameo, x: number, y: number, w: number, h: number) {
+  const outer = 1.5;
+  const inner = Math.max(4.5, Math.round(Math.min(w, h) * 0.042));
   const oval = (inset: number) => {
-    c.beginPath(); c.ellipse(x + w / 2, y + h / 2, w / 2 - inset, h / 2 - inset, 0, 0, 2 * Math.PI);
+    c.beginPath();
+    c.ellipse(x + w / 2, y + h / 2, Math.max(1, w / 2 - inset), Math.max(1, h / 2 - inset), 0, 0, 2 * Math.PI);
   };
   c.save();
-  oval(1); c.fillStyle = PAPER; c.fill();
-  c.save(); oval(4); c.clip();
+  oval(outer); c.fillStyle = PAPER; c.fill();
+  c.save(); oval(inner); c.clip();
   if (p.image) {
     const { naturalWidth: iw, naturalHeight: ih } = p.image;
-    const scale = Math.max((w - 8) / iw, (h - 8) / ih), sw = (w - 8) / scale, sh = (h - 8) / scale;
-    c.drawImage(p.image, (iw - sw) / 2, (ih - sh) / 2, sw, sh, x + 4, y + 4, w - 8, h - 8);
+    const dw = w - inner * 2, dh = h - inner * 2;
+    const scale = Math.max(dw / iw, dh / ih), sw = dw / scale, sh = dh / scale;
+    c.drawImage(p.image, (iw - sw) / 2, (ih - sh) / 2, sw, sh, x + inner, y + inner, dw, dh);
   } else {
     const glyph = p.avatarEmoji || p.monogram;
     if (p.avatarEmoji) {
-      c.font = `${Math.round(w * .59)}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
+      c.font = `${Math.round(w * .58)}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
       if ('letterSpacing' in c) c.letterSpacing = '0px';
-    } else set(c, fit(c, glyph, w * .73, type(w * .63, 700), 10));
+    } else set(c, fit(c, glyph, w * .68, type(w * .58, 700), 10));
     c.fillStyle = INK; c.textAlign = 'center'; c.textBaseline = 'alphabetic';
     const ink = c.measureText(glyph);
-    c.fillText(glyph, x + w / 2, y + h / 2 + (ink.actualBoundingBoxAscent - ink.actualBoundingBoxDescent) / 2, w * .78);
+    c.fillText(glyph, x + w / 2, y + h / 2 + (ink.actualBoundingBoxAscent - ink.actualBoundingBoxDescent) / 2, w * .76);
   }
   c.restore();
-  c.strokeStyle = INK; oval(4); c.lineWidth = 1; c.stroke(); oval(1); c.lineWidth = 2; c.stroke();
+  c.strokeStyle = INK;
+  oval(inner); c.lineWidth = Math.max(1, w * 0.008); c.stroke();
+  oval(outer); c.lineWidth = Math.max(2, w * 0.017); c.stroke();
   c.restore();
 }
 

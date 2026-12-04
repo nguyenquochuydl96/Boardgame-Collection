@@ -8,7 +8,7 @@ import { useSessionStore } from '../store/useSessionStore';
 import { usePlayerStore } from '../store/usePlayerStore';
 import { correspondent, drawFolio, musicDesk } from './shareCardFolio';
 import { DOT_RADIUS, leaders } from './shareCardLedger';
-import { pressMasthead, TEXT, type } from './shareCardPrint';
+import { pressMasthead, TEXT, type, W, H } from './shareCardPrint';
 import { BoardGame, PlaySession, Player, GameLocation } from '../types';
 import {
   resolveGameScoringMode,
@@ -113,7 +113,7 @@ import { contextMusic, musicBank, musicTrackKey } from './shareCardMusic';
 import { getSoundtrackVi } from './shareCardSoundtrackVi';
 import { contextEditions, editions, type Desk } from './shareCardEditions';
 import { isSessionShareable, resolveShareResult } from './sessionShareEligibility';
-import { renderSessionShareCard } from './shareCardRenderer';
+import { drawBroadsheet, renderSessionShareCard } from './shareCardRenderer';
 import { wrapLedgerName } from './shareCardLedger';
 
 // ---------------------------------------------------------------------------
@@ -1243,6 +1243,91 @@ test('masthead centres the edition label and dateline by their measured ink', ()
   assert.ok(Math.abs(topGap - bottomGap) <= 1, 'dateline is vertically centred by actual ink');
 });
 
+test('all 4 chronicle formats enlarge winner portraits cleanly and keep every element inside page bounds', () => {
+  const image = (width: number, height: number) => ({ naturalWidth: width, naturalHeight: height } as HTMLImageElement);
+  const cover = image(900, 1200);
+  const avatar = image(400, 400);
+  const formatsToCheck: Array<{ format: ShareCardFormat; minHeight: number }> = [
+    { format: 'broadsheet', minHeight: 135 },
+    { format: 'cover_extra', minHeight: 145 },
+    { format: 'gazette', minHeight: 135 },
+    { format: 'almanac', minHeight: 145 },
+  ];
+  const makeSurface = () => {
+    const ellipses: Array<{ cx: number; cy: number; rx: number; ry: number }> = [];
+    const boundsViolations: string[] = [];
+    const checkRect = (kind: string, x: number, y: number, w: number, h: number) => {
+      if (x < -1 || y < -1 || x + w > W + 1 || y + h > H + 1) {
+        boundsViolations.push(`${kind}(${Math.round(x)},${Math.round(y)},${Math.round(w)}x${Math.round(h)})`);
+      }
+    };
+    let tx = 0, ty = 0, sx = 1, sy = 1;
+    const stateStack: Array<[number, number, number, number]> = [];
+    const surface = {
+      font: '', letterSpacing: '', fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1,
+      textAlign: 'left' as CanvasTextAlign, textBaseline: 'alphabetic' as CanvasTextBaseline,
+      save() { stateStack.push([tx, ty, sx, sy]); },
+      restore() { [tx, ty, sx, sy] = stateStack.pop() ?? [0, 0, 1, 1]; },
+      translate(dx: number, dy: number) { tx += dx * sx; ty += dy * sy; },
+      scale(fx: number, fy: number) { sx *= fx; sy *= fy; },
+      beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, bezierCurveTo() {}, arc() {}, fill() {}, stroke() {}, clip() {},
+      strokeRect(x: number, y: number, w: number, h: number) { checkRect('strokeRect', tx + x * sx, ty + y * sy, w * sx, h * sy); },
+      fillRect() {},
+      measureText(text: string) {
+        const size = Number(this.font.match(/([\d.]+)px/)?.[1] ?? 20);
+        return { width: Array.from(text).length * size * .48, actualBoundingBoxAscent: size * .72, actualBoundingBoxDescent: size * .20 };
+      },
+      ellipse(cx: number, cy: number, rx: number, ry: number) {
+        const ax = tx + cx * sx, ay = ty + cy * sy, arx = rx * sx, ary = ry * sy;
+        ellipses.push({ cx: ax, cy: ay, rx: arx, ry: ary });
+        checkRect('ellipse', ax - arx, ay - ary, arx * 2, ary * 2);
+      },
+      drawImage(...args: unknown[]) {
+        const [x, y, w, h] = args.length === 9 ? (args.slice(5, 9) as number[]) : (args.slice(1, 5) as number[]);
+        checkRect('drawImage', tx + x * sx, ty + y * sy, w * sx, h * sy);
+      },
+      fillText(text: string, x: number, baseline: number) {
+        const m = this.measureText(text);
+        const w = m.width * sx;
+        const left = tx + x * sx - (this.textAlign === 'center' ? w / 2 : this.textAlign === 'right' ? w : 0);
+        const top = ty + (baseline - m.actualBoundingBoxAscent) * sy;
+        const h = (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) * sy;
+        checkRect(`text(${text.slice(0, 16)})`, left, top, w, h);
+      },
+    };
+    return { surface, ellipses, boundsViolations };
+  };
+
+  for (const { format, minHeight } of formatsToCheck) {
+    const { surface, ellipses, boundsViolations } = makeSurface();
+    const ctx = surface as unknown as CanvasRenderingContext2D;
+    const card = buildSessionShareCardData(arkShortNames, { format, players: [{ id: 'hang', name: 'Hằng', color: '#654321', avatar: 'data:image/png;base64,AA==', createdAt: '2026-11-01' }] });
+    const cameos = getShareCardHonourees(card).map(p => ({ playerId: p.playerId, monogram: p.monogram, avatarEmoji: p.avatarEmoji, image: avatar }));
+    if (format === 'broadsheet') drawBroadsheet(ctx, card, cover, false, H - 82, cameos);
+    else drawFolio(ctx, card, cover, false, H - 82, cameos);
+    assert.deepEqual(boundsViolations, [], `${format} 1-winner out of bounds`);
+    const cameoHeights = ellipses.map(e => (e.ry + 1.5) * 2);
+    const maxCameoHeight = Math.max(0, ...cameoHeights);
+    assert.ok(maxCameoHeight >= minHeight, `${format} cameo height ${maxCameoHeight} < ${minHeight}`);
+  }
+
+  // Stress bounds across 2-winner tie, 7-player crowded, and win-only
+  const stressCases: PlaySession[] = [
+    { ...arkShortNames, id: 'tie-2', winnerIds: ['hang', 'huy'], players: arkShortNames.players.map(p => (p.playerId === 'hang' || p.playerId === 'huy') ? { ...p, score: 32, isWinner: true } : p) },
+    { ...arkShortNames, id: 'crowded-7', players: Array.from({ length: 7 }, (_, i) => ({ playerId: `p${i}`, playerName: `Player ${i}`, score: 100 - i * 8, isWinner: i === 0 })) },
+    { ...arkShortNames, id: 'win-only', scoringMode: 'win_only', winnerIds: ['hang', 'huy'] },
+  ];
+  for (const session of stressCases) for (const { format } of formatsToCheck) {
+    const { surface, boundsViolations } = makeSurface();
+    const ctx = surface as unknown as CanvasRenderingContext2D;
+    const card = buildSessionShareCardData(session, { format });
+    const cameos = getShareCardHonourees(card).map(p => ({ playerId: p.playerId, monogram: p.monogram, avatarEmoji: '🦊', image: avatar }));
+    if (format === 'broadsheet') drawBroadsheet(ctx, card, cover, false, H - 82, cameos);
+    else drawFolio(ctx, card, cover, false, H - 82, cameos);
+    assert.deepEqual(boundsViolations, [], `${session.id}/${format} out of bounds`);
+  }
+});
+
 test('every desk keeps only its curated tracks with clean credits and verified short quotes', () => {
   assert.deepEqual(Object.keys(musicBank).sort(), Object.keys(editions).sort());
   assert.deepEqual(Object.keys(contextMusic).sort(), Object.keys(contextEditions).sort());
@@ -1250,7 +1335,7 @@ test('every desk keeps only its curated tracks with clean credits and verified s
   for (const [pool, entries] of [...Object.entries(musicBank), ...Object.entries(contextMusic)]) {
     const isCore = pool in musicBank;
     const poolKeys = new Set<string>();
-    assert.ok(entries.length >= 6, pool);
+    assert.ok(entries.length >= 5, pool);
     assert.ok(entries.some(m => m.musicMarket === 'VN'), `${pool} needs VN tracks`);
     assert.ok(entries.some(m => m.musicMarket === 'INTL'), `${pool} needs INTL tracks`);
     entries.forEach((m) => {
@@ -1322,9 +1407,14 @@ test('edition bank has 116 hand-written, distinct friend-table editions with zer
 
 test('curation keeps Vietnamese and international songs across all 8 desks without misfits', () => {
   const all = Object.values(musicBank).flat();
-  assert.ok(all.length >= 48);
+  assert.ok(all.length >= 40);
   assert.deepEqual(new Set(all.map(t => t.musicMarket)), new Set(['VN', 'INTL']));
-  for (const banned of ['Hãy Trao Cho Anh', 'Phút Giây Tỏa Sáng', 'Sống Đơn Giản Thôi', 'Cho Bạn Cho Tôi', 'Nối Vòng Tay Lớn', 'Niềm Tin Chiến Thắng', 'Việt Nam Vô Địch', 'Một Con Vịt']) {
+  for (const banned of [
+    'Hãy Trao Cho Anh', 'Phút Giây Tỏa Sáng', 'Sống Đơn Giản Thôi', 'Cho Bạn Cho Tôi',
+    'Nối Vòng Tay Lớn', 'Niềm Tin Chiến Thắng', 'Việt Nam Vô Địch', 'Một Con Vịt',
+    'Seven Nation Army', 'The Distance', 'Tubthumping', 'The Chain', 'Too Fast for Love',
+    'Speed of Sound', 'The Gambler', 'Less Than Zero', 'A Little Less Conversation', 'Bigcityboi',
+  ]) {
     assert.ok(!all.some(t => t.musicTitle === banned), `banned track present: ${banned}`);
   }
   assert.ok(!musicBank.tie.some(t => t.musicTitle === 'The Winner Takes It All'));

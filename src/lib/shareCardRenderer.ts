@@ -136,14 +136,14 @@ function coopPage(c:Ink,d:Card,img:HTMLImageElement|null,photo:boolean,y:number,
 function competitivePage(c: Ink, d: Card, img: HTMLImageElement|null, photo: boolean, y: number, bottom: number, cameos: readonly Cameo[]) {
   const count = scoreRows(d).length, h = bottom - y;
   if (count >= 5) {
-    const resultsAt = (s: number) => ledger(c, d, INNER, s, true, cameos);
+    const resultsAt = (s: number) => ledger(c, d, INNER, s, true, cameos, 'compact');
     const results = fitBlock(c, 38, h * .54, resultsAt), ty = bottom - results.h;
     story(c, d, img, photo, y, ty - y - 25);
     pair(c, M, ty - 12, INNER); results.draw(M, ty); return;
   }
   if (!img) {
     const gutter = 38, cw = (INNER - gutter) / 2;
-    const results = fitBlock(c, 47, h, s => ledger(c, d, cw, s, false, cameos));
+    const results = fitBlock(c, 47, h, s => ledger(c, d, cw, s, false, cameos, 'stacked'));
     results.draw(M, y + (h - results.h) / 2);
     rule(c, center, y, center, bottom); column(c, d, center + gutter / 2, y, cw, h);
     return;
@@ -151,7 +151,7 @@ function competitivePage(c: Ink, d: Card, img: HTMLImageElement|null, photo: boo
   // Reserve the actual depths of the two desks first. A terse dispatch gives
   // the plate more height, rather than leaving a hole before the music credit.
   const lw = 438, gutter = 32, pw = INNER - lw - gutter, px = M + lw + gutter;
-  const resultsAt = (s: number) => ledger(c, d, lw, s, false, cameos);
+  const resultsAt = (s: number) => ledger(c, d, lw, s, false, cameos, 'stacked');
   const musicAt = (s: number) => musicDesk(c, d, INNER, s, true);
   const song = fitBlock(c, 43, h * .23, musicAt);
   const beforeSong = h - song.h - 22;
@@ -169,7 +169,7 @@ function competitivePage(c: Ink, d: Card, img: HTMLImageElement|null, photo: boo
     const articleAt = (s: number) => correspondent(c, d, INNER, s);
     const article = fitBlock(c, 39, h * .30, articleAt);
     const upper = beforeSong - article.h - 26;
-    const results = fitBlock(c, 43, upper, resultsAt);
+    const results = fitBlock(c, 45, upper, resultsAt);
     results.draw(M, y + Math.max(0, (upper - results.h) / 2));
     plate(c, img, px, y, pw, upper, photo);
     rule(c, px - gutter / 2, y, px - gutter / 2, y + upper - 3);
@@ -177,6 +177,12 @@ function competitivePage(c: Ink, d: Card, img: HTMLImageElement|null, photo: boo
   }
   const musicY = bottom - song.h;
   rule(c, M, musicY - 12, W - M, musicY - 12); song.draw(M, musicY);
+}
+
+export function drawBroadsheet(c: Ink, d: Card, image: HTMLImageElement | null, photo: boolean, bottom: number, cameos: readonly Cameo[]) {
+  const y = broadsheetHeadline(c, d, pressMasthead(c, 'broadsheet', d) + 16);
+  if (d.mode === 'coop') coopPage(c, d, image, photo, y, bottom);
+  else competitivePage(c, d, image, photo, y, bottom, cameos);
 }
 
 export async function renderSessionShareCard(d: Card, options: RenderShareCardOptions = {}): Promise<Blob> {
@@ -202,10 +208,7 @@ export async function renderSessionShareCard(d: Card, options: RenderShareCardOp
   c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';newsprint(c);
   const bottom=H-82;
   if(d.format==='gazette' || d.format==='almanac' || d.format==='cover_extra') drawFolio(c,d,image,photo,bottom,cameos);
-  else {
-    const y=broadsheetHeadline(c,d,pressMasthead(c,'broadsheet',d) + 16);
-    if(d.mode==='coop') coopPage(c,d,image,photo,y,bottom);else competitivePage(c,d,image,photo,y,bottom,cameos);
-  }
+  else drawBroadsheet(c,d,image,photo,bottom,cameos);
   pair(c,M,bottom+13,INNER);line(c,d.footer,center,bottom+25,fit(c,d.footer,INNER,type(29,600,TEXT,true),19),'center');
   return new Promise((ok,fail)=>canvas.toBlob(b=>b?ok(b):fail(new Error('PNG export failed')),'image/png'));
 }

@@ -155,7 +155,9 @@ function scoreLine(c: Ink, value: string, w: number, size: number, each = false)
     line(c, value, left, baseline - digits.size * .94, digits); line(c, unit, left + dw + space, baseline - small.size * .94, small);
   } };
 }
-function honours(c: Ink, d: Card, w: number, size: number, broad: boolean, cameos: readonly Cameo[]): Block {
+export type PortraitLayout = 'hero' | 'stacked' | 'compact';
+
+function honours(c: Ink, d: Card, w: number, size: number, broad: boolean, cameos: readonly Cameo[], portraitLayout: PortraitLayout = 'stacked'): Block {
   const gap = Math.max(7, Math.round(size * .22));
   if (d.mode === 'coop') {
     const won = d.coopOutcome === 'won';
@@ -172,13 +174,31 @@ function honours(c: Ink, d: Card, w: number, size: number, broad: boolean, cameo
     const left = x + (w - span) / 2; honoursSeal(c, left + 15, y + 19);
     line(c, award, left + 42, y + 19 - af.size * .55, af, 'left', RED);
   } };
-  const multi = winners.length > 2, font = type(Math.round(size * (multi ? 1.07 : winners.length === 2 ? 1.26 : 1.54)), 700);
+  const multi = winners.length > 2;
+  const singleStacked = winners.length === 1 && portraitLayout !== 'compact' && Boolean(cameos[0]);
+  const font = type(Math.round(size * (multi ? 1.07 : winners.length === 2 ? 1.18 : singleStacked ? 1.44 : 1.54)), 700);
   const namesAt = (group: Row[], cw: number, index: number) => stack(gap, ...group.map((p, i) => {
     // The order is that of getShareCardHonourees, including in win-only games;
     // two people with the same printed name are still distinct portraits.
     const portrait = cameos[index + i];
-    const ph = Math.min(winners.length === 1 ? 114 : 94, Math.max(42, size * (winners.length === 1 ? 2.42 : 1.98)));
-    const pw = Math.round(ph * .84), gutter = 14;
+    const isVisual = Boolean(portrait?.image || portrait?.avatarEmoji);
+    if (winners.length === 1 && portrait && portraitLayout !== 'compact') {
+      const hero = portraitLayout === 'hero';
+      const ph = Math.round(Math.min(
+        hero ? (isVisual ? 204 : 144) : (isVisual ? 176 : 124),
+        Math.max(hero ? 72 : 62, size * (hero ? (isVisual ? 5.2 : 3.2) : (isVisual ? 5.0 : 3.1)))
+      ));
+      const pw = Math.min(cw - 8, Math.round(ph * 0.88));
+      const ovalBlock: Block = { h: ph, draw(x, y) { drawCameo(c, portrait, x + (cw - pw) / 2, y, pw, ph); } };
+      const name = paragraph(c, p.name, cw, font, 'center', 1.15);
+      const entry = stack(Math.max(6, Math.round(gap * 0.75)), ovalBlock, name);
+      return stack(5, entry, points && !same ? scoreLine(c, p.value, cw, size * 1.24) : blank);
+    }
+    const ph = Math.round(Math.min(
+      winners.length === 1 ? (isVisual ? 128 : 104) : 108,
+      Math.max(44, size * (winners.length === 1 ? 2.75 : 2.25))
+    ));
+    const pw = Math.round(ph * 0.88), gutter = 14;
     const textW = portrait ? Math.min(cw - pw - gutter, Math.ceil(width(c, p.name, font)) + 5) : cw;
     const name = paragraph(c, p.name, textW, font, 'center', 1.15);
     const h = Math.max(portrait ? ph : 0, name.h);
@@ -191,7 +211,19 @@ function honours(c: Ink, d: Card, w: number, size: number, broad: boolean, cameo
     return stack(5, entry, points && !same ? scoreLine(c, p.value, cw, size * 1.24) : blank);
   }));
   let names: Block;
-  if (winners.length >= 2 && (broad || (multi && w >= 420 && winners.length >= 5))) {
+  if (winners.length === 2 && portraitLayout !== 'compact' && w >= 380 && cameos.length >= 2) {
+    const gutter = 18, cw = (w - gutter) / 2;
+    const cards = winners.map((p, i) => {
+      const portrait = cameos[i];
+      const isVisual = Boolean(portrait?.image || portrait?.avatarEmoji);
+      const ph = Math.round(Math.min(isVisual ? 136 : 104, Math.max(52, size * (isVisual ? 3.0 : 2.3))));
+      const pw = Math.min(cw - 8, Math.round(ph * 0.88));
+      const ovalBlock: Block = portrait ? { h: ph, draw(x, y) { drawCameo(c, portrait, x + (cw - pw) / 2, y, pw, ph); } } : blank;
+      const name = paragraph(c, p.name, cw, font, 'center', 1.15);
+      return stack(5, stack(Math.max(6, Math.round(gap * 0.75)), ovalBlock, name), points && !same ? scoreLine(c, p.value, cw, size * 1.24) : blank);
+    });
+    names = { h: Math.max(cards[0].h, cards[1].h), draw(x, y) { cards[0].draw(x, y); cards[1].draw(x + cw + gutter, y); } };
+  } else if (winners.length >= 2 && (broad || (multi && w >= 420 && winners.length >= 5))) {
     const gutter = 22, cw = (w - gutter) / 2, half = Math.ceil(winners.length / 2);
     const a = namesAt(winners.slice(0, half), cw, 0), b = namesAt(winners.slice(half), cw, half);
     names = { h: Math.max(a.h, b.h), draw(x, y) { a.draw(x, y); b.draw(x + cw + gutter, y); } };
@@ -203,8 +235,8 @@ function honours(c: Ink, d: Card, w: number, size: number, broad: boolean, cameo
     note ? paragraph(c, note, w, type(Math.round(size * .74), 600, TEXT, true), 'center') : blank);
 }
 /** The broadsheet can use the entire ledger; the other editions can set each half once. */
-export function ledger(c: Ink, d: Card, w: number, size: number, broad = false, cameos: readonly Cameo[] = []): Block {
-  return stack(18, honours(c, d, w, size, broad, cameos), standings(c, d, w, size, broad));
+export function ledger(c: Ink, d: Card, w: number, size: number, broad = false, cameos: readonly Cameo[] = [], portraitLayout: PortraitLayout = broad ? 'compact' : 'stacked'): Block {
+  return stack(broad ? 18 : 22, honours(c, d, w, size, broad, cameos, portraitLayout), standings(c, d, w, size, broad));
 }
 
 function headline(c: Ink, d: Card, w: number, h: number, size: number, align: 'left'|'center'): Block {
@@ -258,17 +290,17 @@ function coverExtra(c: Ink, d: Card, img: HTMLImageElement | null, photo: boolea
   const lw = Math.round((INNER - gutter) * (hasField ? wideLedger ? .47 : .40 : .51)), rw = INNER - gutter - lw;
   const first = (s: number) => hasField ? standings(c, d, lw, s) : correspondent(c, d, lw, s);
   const second = (s: number) => hasField ? editorial(c, d, rw, s) : musicDesk(c, d, rw, s);
-  const lowerNeed = Math.max(first(38).h, second(34).h);
+  const lowerNeed = Math.max(first(39).h, second(36).h);
   // Let the actual score, dispatch and soundtrack depth set this band. Portrait
   // covers receive the remaining height instead of losing it to an empty minimum.
   const lowerRoom = Math.min(h * .56, lowerNeed);
   const upperRoom = h - lowerRoom - 31;
-  const award = fitBlock(c, 52, upperRoom, s => honours(c, d, aw, s, !img, cameos));
+  const award = fitBlock(c, 54, upperRoom, s => honours(c, d, aw, s, !img, cameos, 'hero'));
   const upper = img ? columns(plate(c, img, pw, upperRoom, photo), award, pw + gutter, true) : award;
   upper.draw(M, y);
   const fold = y + upper.h + 16; pair(c, M, fold, INNER);
   const start = fold + 21, room = bottom - start;
-  const a = fitBlock(c, 43, room, first), b = fitBlock(c, 38, room, second);
+  const a = fitBlock(c, 44, room, first), b = fitBlock(c, 40, room, second);
   const lower = columns(a, b, lw + gutter, true);
   const lowerY = start + Math.max(0, room - lower.h) * .50;
   lower.draw(M, lowerY);
@@ -281,21 +313,37 @@ function gazette(c: Ink, d: Card, img: HTMLImageElement | null, photo: boolean, 
   const y = fold + 20, h = bottom - y, gutter = 42;
   const lw = Math.round((INNER - gutter) * .50), rw = INNER - lw - gutter;
   if (!img) {
-    const a = fitBlock(c, 43, h, s => ledger(c, d, lw, s, false, cameos));
+    const a = fitBlock(c, 44, h, s => ledger(c, d, lw, s, false, cameos, 'stacked'));
     const b = fitBlock(c, 40, h, s => editorial(c, d, rw, s));
     const group = columns(a, b, lw + gutter, true); group.draw(M, y + (h - group.h) / 2); return;
   }
-  // Use the full body: winner/scoreboard begin at the top, soundtrack anchors
-  // the left foot, and the portrait plate fills the right column above dispatch.
-  const columnGap = 26;
+  // Balance both columns cleanly: stack ledger + ruled soundtrack in the left
+  // column, and center cover plate + dispatch in the right column without voids.
   const song = (s: number) => musicDesk(c, d, lw, Math.min(42, s));
-  const left = fitBlock(c, 49, h, s => stack(Math.max(24, h - ledger(c, d, lw, s, false, cameos).h - song(s).h), ledger(c, d, lw, s, false, cameos), song(s)));
-  const article = fitBlock(c, 46, h * .38, s => correspondent(c, d, rw, s));
-  const art = plate(c, img, rw, h - article.h - columnGap, photo);
+  const left = fitBlock(c, 49, h, s => {
+    const l = ledger(c, d, lw, s, false, cameos, 'stacked');
+    const m = song(s);
+    if (!m.h) return l;
+    const slack = Math.max(0, h - l.h - m.h);
+    const dividerGap = Math.min(52, Math.max(26, slack * 0.45));
+    return {
+      h: l.h + dividerGap + m.h,
+      draw(x, yy) {
+        l.draw(x, yy);
+        rule(c, x, yy + l.h + dividerGap / 2, x + lw, yy + l.h + dividerGap / 2);
+        m.draw(x, yy + l.h + dividerGap);
+      },
+    };
+  });
+  const article = fitBlock(c, 43, h * .42, s => correspondent(c, d, rw, s));
+  const art = plate(c, img, rw, h - article.h - 32, photo);
+  const rightSlack = Math.max(0, h - art.h - article.h);
+  const rightGap = Math.min(rightSlack, Math.min(48, Math.max(28, rightSlack * 0.45)));
+  const rightY = y + Math.max(0, (h - art.h - rightGap - article.h) / 2);
   const rx = M + lw + gutter;
-  left.draw(M, y);
-  art.draw(rx, y);
-  article.draw(rx, y + h - article.h);
+  left.draw(M, y + Math.max(0, (h - left.h) / 2));
+  art.draw(rx, rightY);
+  article.draw(rx, rightY + art.h + rightGap);
   rule(c, M + lw + gutter / 2, y, M + lw + gutter / 2, bottom);
 }
 function almanac(c: Ink, d: Card, img: HTMLImageElement | null, photo: boolean, bottom: number, cameos: readonly Cameo[]) {
@@ -304,12 +352,12 @@ function almanac(c: Ink, d: Card, img: HTMLImageElement | null, photo: boolean, 
   const head = headline(c, d, w, 168, 59, 'center'); head.draw(left, top);
   const fold = top + head.h + 14; pair(c, left, fold, w);
   const y = fold + 20, h = bottom - y;
-  // The Almanac plate is a real editorial illustration, not a postage stamp.
-  const artW = 350, aw = img ? w - artW - gutter : w;
+  // Balanced hero split so winner cameo and cover share commanding visual weight.
+  const artW = 390, aw = img ? w - artW - gutter : w;
   const fieldW = Math.round((w - gutter) * .51), storyW = w - gutter - fieldW;
   const build = (s: number) => {
-    const award = honours(c, d, aw, s * 1.10, aw >= 620, cameos);
-    const art = img ? plate(c, img, artW, 380, photo) : blank;
+    const award = honours(c, d, aw, s * 1.16, aw >= 620, cameos, 'hero');
+    const art = img ? plate(c, img, artW, Math.min(450, Math.round(s * 10.6)), photo) : blank;
     const upper = columns(award, art, aw + gutter, true);
     const field = standings(c, d, fieldW, s);
     const report = correspondent(c, d, field.h ? storyW : w, Math.min(40, s));

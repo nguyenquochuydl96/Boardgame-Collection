@@ -230,10 +230,11 @@ function modulo(n: number, size: number) {
 
 function selectFormat(sessionKey: number, shuffle: number, hasImage: boolean, pairingCount: number) {
   const pool = hasImage ? formats : formatsWithoutPlate;
-  // After the last article/song pairing, print the next run on the next layout.
-  // Otherwise (e.g. 12 articles × 18 tracks) a pairing always has the same format.
+  // After the last article/song pairing, only step when pairingCount shares a factor
+  // with pool.length so every (edition, song) pair still visits all available formats.
   const run = Math.floor(shuffle / pairingCount);
-  return pool[modulo(stableHash(`format:${sessionKey}`) % pool.length + modulo(shuffle, pool.length) + run, pool.length)];
+  const advance = pairingCount % pool.length === 0 || (pool.length === 4 && pairingCount % 2 === 0) ? run : 0;
+  return pool[modulo(stableHash(`format:${sessionKey}`) % pool.length + modulo(shuffle, pool.length) + advance, pool.length)];
 }
 
 export type Newsroom = Parameters<typeof getSoundtrackVi>[0];
