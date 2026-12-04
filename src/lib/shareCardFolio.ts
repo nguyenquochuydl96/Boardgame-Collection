@@ -251,8 +251,10 @@ function coverExtra(c: Ink, d: Card, img: HTMLImageElement | null, photo: boolea
   const split = photo && img && img.naturalWidth / img.naturalHeight >= 1.42 ? .65 : .58;
   const pw = Math.round((INNER - gutter) * split), aw = img ? INNER - pw - gutter : INNER;
   const hasField = standings(c, d, 450, 32).h > 0;
-  const dense = (d.teamPlayers?.length ?? scoreRows(d).filter(r => !r.winner).length) >= 5;
-  const lw = Math.round((INNER - gutter) * (hasField ? dense ? .47 : .40 : .51)), rw = INNER - gutter - lw;
+  const standingsRows = d.teamPlayers?.length ?? scoreRows(d).filter(r => !r.winner).length;
+  // Four-player scoreboards need enough measure for a two-word Vietnamese name plus its score.
+  const wideLedger = standingsRows >= 3;
+  const lw = Math.round((INNER - gutter) * (hasField ? wideLedger ? .47 : .40 : .51)), rw = INNER - gutter - lw;
   const first = (s: number) => hasField ? standings(c, d, lw, s) : correspondent(c, d, lw, s);
   const second = (s: number) => hasField ? editorial(c, d, rw, s) : musicDesk(c, d, rw, s);
   const lowerNeed = Math.max(first(38).h, second(34).h);
