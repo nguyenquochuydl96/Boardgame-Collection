@@ -1,4 +1,4 @@
-import { BoardGame, GameLocation, PlaySession, Player } from '../types';
+import { BoardGame, GameLocation, PlaySession, Player, ScoringSheetSnapshot } from '../types';
 import { getDeterministicAvatar } from './boardgameAvatars';
 import {
   normalizeLocationKey,
@@ -6,6 +6,7 @@ import {
 } from './utils';
 import { resolveSessionLowestScoreWins, resolveSessionTeamScore } from './sessionResults';
 import { resolveShareResult } from './sessionShareEligibility';
+import { analyzeShareCardBreakdown, isBreakdownEditionId, resolveBreakdownEditions } from './shareCardBreakdown';
 import { contextEditions, editions, type ContextPool, type Desk, type Edition } from './shareCardEditions';
 import { isGameLoreEditionId, resolveGameLoreEditions } from './shareCardGameLore';
 import { musicTrackKey } from './shareCardMusic';
@@ -238,7 +239,11 @@ function selectFormat(sessionKey: number, shuffle: number, hasImage: boolean, pa
   return pool[modulo(stableHash(`format:${sessionKey}`) % pool.length + modulo(shuffle, pool.length) + advance, pool.length)];
 }
 
-export type Newsroom = Parameters<typeof getSoundtrackVi>[0];
+type BaseNewsroom = Parameters<typeof getSoundtrackVi>[0];
+export type Newsroom = Omit<BaseNewsroom, 'roster'> & {
+  roster: ReadonlyArray<BaseNewsroom['roster'][number] & { scoreBreakdown?: Record<string, number> }>;
+  scoringSheetSnapshot?: ScoringSheetSnapshot;
+};
 
 /** "2h 17m", "45m", "2h". Empty when there is nothing worth printing. */
 export function formatDuration(totalMinutes: number): string {
@@ -270,6 +275,7 @@ export function resolveShareEditorialWords(facts: Newsroom) {
   const minutes = facts.durationMinutes;
   const duration = Number.isFinite(minutes) && minutes! > 0 ? formatDuration(minutes!) : '';
   const streak = facts.winnerGameStreak;
+  const breakdown = analyzeShareCardBreakdown(facts);
   return {
     winner,
     winner1: coop ? group : winners[0] ? name(winners[0]) : winner,
@@ -283,6 +289,14 @@ export function resolveShareEditorialWords(facts: Newsroom) {
     playerCount: String(facts.roster.length),
     duration: duration || missing,
     streak: Number.isFinite(streak) && streak! >= 2 ? String(streak) : missing,
+    carryCategory: breakdown?.carry?.categoryLabel ?? missing,
+    carryScore: breakdown?.carry ? formatNumber(breakdown.carry.primaryValue) : missing,
+    carryGap: breakdown?.carry ? formatNumber(breakdown.carry.gap) : missing,
+    swingCategory: breakdown?.swing?.categoryLabel ?? missing,
+    swingGap: breakdown?.swing ? formatNumber(breakdown.swing.gap) : missing,
+    dragCategory: breakdown?.drag?.categoryLabel ?? missing,
+    dragScore: breakdown?.drag ? formatNumber(breakdown.drag.primaryValue) : missing,
+    dragGap: breakdown?.drag ? formatNumber(breakdown.drag.gap) : missing,
   };
 }
 
@@ -357,6 +371,8 @@ interface EditionChoice {
 function selectEdition(facts: Newsroom, sessionKey: number, shuffle: number, choice: EditionChoice = {}) {
   const activeContexts = resolveActiveContextPools(facts);
   const winnersCount = facts.roster.filter(p => p.won).length;
+  const breakdownAnalysis = analyzeShareCardBreakdown(facts);
+  const breakdownItems = resolveBreakdownEditions(breakdownAnalysis);
   const gameLore = resolveGameLoreEditions({
     gameBggId: facts.gameBggId,
     gameTitle: facts.gameTitle,
@@ -365,7 +381,8 @@ function selectEdition(facts: Newsroom, sessionKey: number, shuffle: number, cho
     winnersCount,
     activeContexts,
   });
-  const everyEdition = interleaveGameLore(gameLore, interleave(editions[facts.desk],
+  const featuredEditions = interleaveGameLore(breakdownItems, gameLore);
+  const everyEdition = interleaveGameLore(featuredEditions, interleave(editions[facts.desk],
     activeContexts.flatMap(pool => contextEditions[pool])));
   // Prefer issues and songs this group has not printed yet; only when all of the
   // candidates have been seen does the wheel start again from the full set.
@@ -380,8 +397,20 @@ function selectEdition(facts: Newsroom, sessionKey: number, shuffle: number, cho
   while (n) [gcd, n] = [n, gcd % n];
   const lap = Math.floor(modulo(shuffle, a * deskM) / (a * deskM / gcd));
   const phase = lap * (gcd === 2 ? 3 : 1);
+  const primaryKind = breakdownAnalysis?.primary.kind;
+  const primaryBdIds = new Set(
+    primaryKind ? breakdownItems.filter(item => item.signal === primaryKind).map(item => item.id) : [],
+  );
+  const primaryIndices = articles.map((item, idx) => primaryBdIds.has(item.id) ? idx : -1).filter(idx => idx >= 0);
+  const bdIndices = articles.map((item, idx) => isBreakdownEditionId(item.id) ? idx : -1).filter(idx => idx >= 0);
   const loreIndices = articles.map((item, idx) => isGameLoreEditionId(item.id) ? idx : -1).filter(idx => idx >= 0);
-  const startIndex = loreIndices.length ? loreIndices[modulo(sessionKey, loreIndices.length)] : modulo(sessionKey, a);
+  const startIndex = primaryIndices.length
+    ? primaryIndices[modulo(sessionKey, primaryIndices.length)]
+    : bdIndices.length
+      ? bdIndices[modulo(sessionKey, bdIndices.length)]
+      : loreIndices.length
+        ? loreIndices[modulo(sessionKey, loreIndices.length)]
+        : modulo(sessionKey, a);
   const article = articles[modulo(startIndex + modulo(shuffle, a) + phase, a)];
   const selectedContext = activeContexts.find(pool => contextEditions[pool].some(item => item.id === article.id));
   const everyTrack = selectedContext ? getSoundtrackVi(facts, selectedContext) : deskTracks;
@@ -521,9 +550,10 @@ export function buildSessionShareCardData(
       calloutBadge: 'RESULT PENDING', headline: resolvedCustomHeadline ?? 'Result pending',
       subhead: 'This game has no final result yet.', dispatch: '', musicTitle: '', musicArtist: '', footer: '' };
     const { pairCount, ...copy } = selectEdition({ desk, mode, gameBggId: game?.bggId, gameTitle,
-      roster: rawPlayers.map(p => ({ name: getPlayerDetails(p).playerName, score: Number.isFinite(p.score) ? p.score : undefined, won: winnerIds.has(p.playerId) })),
+      roster: rawPlayers.map(p => ({ name: getPlayerDetails(p).playerName, score: Number.isFinite(p.score) ? p.score : undefined, won: winnerIds.has(p.playerId), scoreBreakdown: p.scoreBreakdown })),
       lowest: mode === 'points' && resolveSessionLowestScoreWins(session, game),
       durationMinutes: session.durationMinutes, teamScore: mode === 'coop' ? resolveSessionTeamScore(session) : undefined,
+      scoringSheetSnapshot: session.scoringSheetSnapshot,
       winnerGameStreak: extras.winnerGameStreak, isNewRecord: extras.isNewRecord,
     }, sessionKey, resolvedShuffleSeed, { customHeadline: resolvedCustomHeadline, customDispatch: resolvedCustomDispatch, seenEditionIds, seenMusicKeys });
     return { ...copy, format: context.format ?? selectFormat(sessionKey, resolvedShuffleSeed, hasPlate, pairCount),

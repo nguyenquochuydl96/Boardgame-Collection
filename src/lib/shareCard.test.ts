@@ -113,6 +113,7 @@ import { contextMusic, musicBank, musicTrackKey } from './shareCardMusic';
 import { getSoundtrackVi } from './shareCardSoundtrackVi';
 import { contextEditions, editions, type Desk } from './shareCardEditions';
 import { gameLoreProfiles, isGameLoreEditionId, resolveGameLoreProfile } from './shareCardGameLore';
+import { analyzeShareCardBreakdown, breakdownEditions, isBreakdownEditionId, normalizeBreakdownLabel, resolveBreakdownEditions } from './shareCardBreakdown';
 import { isSessionShareable, resolveShareResult } from './sessionShareEligibility';
 import { drawBroadsheet, renderSessionShareCard } from './shareCardRenderer';
 import { wrapLedgerName } from './shareCardLedger';
@@ -1511,6 +1512,240 @@ test('game-specific rulebook lore covers all 23 top games cleanly without token 
   }
 });
 
+test('breakdown templates pass all quality guards and maintain global 236-edition integrity', () => {
+  assert.ok(breakdownEditions.filter(e => e.signal === 'breakdownCarry' && e.variant === 'high').length >= 5);
+  assert.ok(breakdownEditions.filter(e => e.signal === 'breakdownCarry' && e.variant === 'low').length >= 4);
+  assert.ok(breakdownEditions.filter(e => e.signal === 'breakdownSwing').length >= 5);
+  assert.ok(breakdownEditions.filter(e => e.signal === 'breakdownDrag' && e.variant === 'high_penalty').length >= 4);
+  assert.ok(breakdownEditions.filter(e => e.signal === 'breakdownDrag' && e.variant === 'high_deficit').length >= 4);
+  assert.ok(breakdownEditions.filter(e => e.signal === 'breakdownDrag' && e.variant === 'low').length >= 4);
+
+  const allCombined = [
+    ...Object.values(editions).flat(),
+    ...Object.values(contextEditions).flat(),
+    ...gameLoreProfiles.flatMap(p => p.editions),
+    ...breakdownEditions,
+  ];
+  assert.equal(new Set(allCombined.map(e => e.id)).size, allCombined.length, 'all 236 edition IDs must be globally unique');
+
+  const supported = resolveShareEditorialWords(editorialFacts());
+  const wordsOf = (str: string) => str.toLowerCase().replace(/\{[^}]+\}/g, '').match(/[a-z']+/g) ?? [];
+  for (const field of ['id', 'headline', 'subhead', 'dispatch', 'footer'] as const) {
+    assert.equal(new Set(breakdownEditions.map(e => e[field])).size, breakdownEditions.length, `breakdown/${field}`);
+  }
+  for (const item of breakdownEditions) {
+    assert.ok(isBreakdownEditionId(item.id), `${item.id} must use bd- prefix`);
+    const copy = [item.headline, item.subhead, item.dispatch, item.footer].join(' ');
+    for (const [, token] of copy.matchAll(/\{([^{}]*)\}/g)) {
+      assert.ok(Object.hasOwn(supported, token), `unsupported breakdown token in ${item.id}: ${token}`);
+    }
+    assert.doesNotMatch(copy, /\b(he|she|him|her|his|tonight|evening|midnight|golf|baseball)\b/i, `${item.id} banned word`);
+    assert.doesNotMatch(copy, /\b\d+\s*(?:am|pm)\b/i, `${item.id} clock time forbidden`);
+    assert.doesNotMatch(copy, /\b(low-wins|low wins|skinny|rematch one|staying invisible)\b/i, `${item.id} awkward phrasing`);
+    assert.ok(!(copy.includes('{runnerUp}') && copy.includes('{last}')), `${item.id} mixes runnerUp & last`);
+    assert.ok(item.dispatch.length >= 110 && item.dispatch.length <= 180, `${item.id} dispatch length ${item.dispatch.length}`);
+    assert.equal((item.dispatch.match(/[.!?](?:\s|$)/g) ?? []).length, 2, `${item.id} needs two sentences`);
+    assert.doesNotMatch(copy, /[.!?]\s+[a-z]/, `${item.id} lowercase sentence`);
+    for (const sentence of item.dispatch.split(/[.!?]/)) {
+      assert.ok((sentence.match(/, and\b/g) ?? []).length <= 1, `${item.id} chains clauses`);
+    }
+    if (item.signal === 'breakdownCarry') {
+      assert.doesNotMatch(copy, /\{(last|lastScore|swingCategory|swingGap|dragCategory|dragScore|dragGap)\}/, `${item.id} invalid carry token`);
+    } else if (item.signal === 'breakdownSwing') {
+      assert.doesNotMatch(copy, /\{(last|lastScore|carryCategory|carryScore|carryGap|dragCategory|dragScore|dragGap)\}/, `${item.id} invalid swing token`);
+    } else {
+      assert.doesNotMatch(copy, /\{(runnerUp|carryCategory|carryScore|carryGap|swingCategory|swingGap)\}/, `${item.id} invalid drag token`);
+    }
+    const dWords = wordsOf(item.dispatch), hsWords = [...wordsOf(item.headline), ...wordsOf(item.subhead)];
+    const hs4 = new Set<string>();
+    for (let i = 0; i + 4 <= hsWords.length; i++) hs4.add(hsWords.slice(i, i + 4).join(' '));
+    for (let i = 0; i + 4 <= dWords.length; i++) {
+      assert.ok(!hs4.has(dWords.slice(i, i + 4).join(' ')), `${item.id} echoes headline/subhead`);
+    }
+  }
+
+  const global5Grams = new Map<string, number>();
+  for (const item of allCombined) {
+    const dWords = wordsOf(item.dispatch);
+    for (let i = 0; i + 5 <= dWords.length; i++) {
+      const phrase = dWords.slice(i, i + 5).join(' ');
+      global5Grams.set(phrase, (global5Grams.get(phrase) ?? 0) + 1);
+    }
+  }
+  assert.deepEqual([...global5Grams.entries()].filter(([, count]) => count >= 3), [], 'repeated 5-word boilerplate across all 236 editions');
+});
+
+test('shareCardBreakdown detects carry, swing, drag, lowestScoreWins, Ark Nova math, and ignores ties/coop/flat', () => {
+  // 1. High-wins carry + negative drag (Wondrous Creatures)
+  const carryDrag = analyzeShareCardBreakdown({
+    desk: 'blowout', mode: 'points', gameTitle: 'Wondrous Creatures', lowest: false,
+    roster: [
+      { name: 'Hằng', score: 92, won: true, scoreBreakdown: { creatures: 54, crew: 12, trophies: 10, eggs: 8, bonus: 8 } },
+      { name: 'Anh Huy', score: 66, won: false, scoreBreakdown: { creatures: 24, crew: 14, trophies: 12, eggs: 8, bonus: 8 } },
+      { name: 'Heo', score: 44, won: false, scoreBreakdown: { creatures: 22, crew: 12, trophies: 10, bonus: 10, penalties: -10 } },
+    ],
+  });
+  assert.equal(carryDrag?.carry?.categoryId, 'creatures');
+  assert.equal(carryDrag?.carry?.categoryLabel, 'Creature Cards');
+  assert.equal(carryDrag?.carry?.primaryValue, 54);
+  assert.equal(carryDrag?.carry?.gap, 30);
+  assert.equal(carryDrag?.drag?.categoryId, 'penalties');
+  assert.equal(carryDrag?.drag?.primaryValue, -10);
+  const penDragEditions = resolveBreakdownEditions(carryDrag).filter(e => e.signal === 'breakdownDrag');
+  assert.ok(penDragEditions.length >= 4 && penDragEditions.every(e => e.variant === 'high_penalty'), 'dragScore < 0 must select ONLY high_penalty templates');
+
+  // 1b. High-wins positive deficit drag (dragScore >= 0 -> strictly high_deficit, never penalty/skip templates)
+  const posDeficitDrag = analyzeShareCardBreakdown({
+    desk: 'standard', mode: 'points', gameTitle: 'Natera: New Beginning', lowest: false,
+    roster: [
+      { name: 'Hằng', score: 66, won: true, scoreBreakdown: { claim_tokens: 20, settlements: 18, science_board: 28 } },
+      { name: 'Anh Huy', score: 60, won: false, scoreBreakdown: { claim_tokens: 18, settlements: 18, science_board: 24 } },
+      { name: 'Heo', score: 40, won: false, scoreBreakdown: { claim_tokens: 18, settlements: 18, science_board: 4 } },
+    ],
+  });
+  assert.equal(posDeficitDrag?.drag?.categoryId, 'science_board');
+  assert.equal(posDeficitDrag?.drag?.primaryValue, 4);
+  const gapDragEditions = resolveBreakdownEditions(posDeficitDrag).filter(e => e.signal === 'breakdownDrag');
+  assert.ok(gapDragEditions.length >= 4 && gapDragEditions.every(e => e.variant === 'high_deficit'), 'dragScore >= 0 must select ONLY high_deficit templates');
+
+  // 2. Close 1-2 pt swing (Forest Shuffle)
+  const swingClose = analyzeShareCardBreakdown({
+    desk: 'close', mode: 'points', gameTitle: 'Forest Shuffle', lowest: false,
+    roster: [
+      { name: 'Hằng', score: 152, won: true, scoreBreakdown: { trees: 40, top_bottom: 42, sides: 58, caves_bonus: 12 } },
+      { name: 'Lộc', score: 150, won: false, scoreBreakdown: { trees: 44, top_bottom: 48, sides: 44, caves_bonus: 14 } },
+    ],
+  });
+  assert.equal(swingClose?.primary.kind, 'breakdownSwing');
+  assert.equal(swingClose?.swing?.categoryLabel, 'Forest Dwellers');
+  assert.equal(swingClose?.swing?.gap, 14);
+
+  // 3. LowestScoreWins carry & trap drag (Castle Combo with custom low penalty)
+  const lowWins = analyzeShareCardBreakdown({
+    desk: 'standard', mode: 'points', gameTitle: 'Durian', lowest: true,
+    roster: [
+      { name: 'Hằng', score: 4, won: true, scoreBreakdown: { base: 2, bonus: 2, empty_spaces: 0 } },
+      { name: 'Huy', score: 12, won: false, scoreBreakdown: { base: 3, bonus: 2, empty_spaces: 7 } },
+      { name: 'Heo', score: 20, won: false, scoreBreakdown: { base: 3, bonus: 3, empty_spaces: 14 } },
+    ],
+  });
+  assert.equal(lowWins?.carry?.lowest, true);
+  assert.equal(lowWins?.carry?.categoryId, 'empty_spaces');
+  assert.equal(lowWins?.drag?.lowest, true);
+  assert.equal(lowWins?.drag?.categoryLabel, 'Empty Spaces');
+
+  // 4. Ark Nova effective Conservation VP calculation (multiplier curve)
+  const arkEffective = analyzeShareCardBreakdown({
+    desk: 'blowout', mode: 'points', gameTitle: 'Ark Nova', lowest: false,
+    roster: [
+      { name: 'Hằng', score: 28, won: true, scoreBreakdown: { appeal: 90, conservation: 12, final_scoring: 12 } }, // conv eff = 26
+      { name: 'Anh Huy', score: 4, won: false, scoreBreakdown: { appeal: 82, conservation: 6, final_scoring: 10 } }, // conv eff = 12 -> gap 14
+    ],
+  });
+  assert.equal(arkEffective?.carry?.categoryId, 'conservation');
+  assert.equal(arkEffective?.carry?.primaryValue, 26);
+  assert.equal(arkEffective?.carry?.gap, 14);
+
+  // 5. Rejections: tie, coop, win_only, missing / sparse / even breakdowns
+  assert.equal(analyzeShareCardBreakdown({
+    desk: 'tie', mode: 'points', gameTitle: 'Faraway', lowest: false,
+    roster: [
+      { name: 'A', score: 80, won: true, scoreBreakdown: { region_8_7: 60, sanctuaries: 20 } },
+      { name: 'B', score: 80, won: true, scoreBreakdown: { region_8_7: 50, sanctuaries: 30 } },
+      { name: 'C', score: 20, won: false, scoreBreakdown: { region_8_7: 10, sanctuaries: 10 } },
+    ],
+  }), null);
+  assert.equal(analyzeShareCardBreakdown({
+    desk: 'coopWon', mode: 'coop', gameTitle: 'Spirit Island', lowest: false,
+    roster: [{ name: 'A', won: true, scoreBreakdown: { a: 50, b: 10 } }],
+  }), null);
+  assert.equal(analyzeShareCardBreakdown({
+    desk: 'standard', mode: 'win_only', gameTitle: 'Heat', lowest: false,
+    roster: [{ name: 'A', won: true, scoreBreakdown: { a: 50, b: 10 } }, { name: 'B', won: false, scoreBreakdown: { a: 10, b: 10 } }],
+  }), null);
+  assert.equal(analyzeShareCardBreakdown({
+    desk: 'standard', mode: 'points', gameTitle: 'Standard', lowest: false,
+    roster: [
+      { name: 'A', score: 50, won: true, scoreBreakdown: { base: 50 } }, // < 2 non-zero categories
+      { name: 'B', score: 40, won: false, scoreBreakdown: { base: 40, bonus: 0 } },
+    ],
+  }), null);
+  assert.equal(analyzeShareCardBreakdown({
+    desk: 'standard', mode: 'points', gameTitle: 'Harmonies', lowest: false,
+    roster: [
+      { name: 'A', score: 62, won: true, scoreBreakdown: { animals: 16, trees: 16, mountains: 15, rivers: 15 } },
+      { name: 'B', score: 56, won: false, scoreBreakdown: { animals: 14, trees: 14, mountains: 14, rivers: 14 } },
+    ],
+  }), null);
+
+  // 6. Label normalization: preset strip + ASCII limit + Vietnamese safe fallback
+  assert.equal(normalizeBreakdownLabel('claim_tokens', 'Natera: New Beginning'), 'Claim Tokens');
+  assert.equal(normalizeBreakdownLabel('custom_1', 'Test', {
+    formulaVersion: 1,
+    categories: [{ id: 'custom_1', name: 'Secret Guild Bonus (Round 5 only)', multiplier: 1 }],
+  }), 'Secret Guild Bonus');
+  assert.equal(normalizeBreakdownLabel('custom_vi', 'Test', {
+    formulaVersion: 1,
+    categories: [{ id: 'custom_vi', name: 'Điểm mở rộng thêm', multiplier: 1 }],
+  }), 'Bonus Points');
+  assert.equal(normalizeBreakdownLabel('custom_pen', 'Test', {
+    formulaVersion: 1,
+    categories: [{ id: 'custom_pen', name: 'Điểm trừ cuối ván', multiplier: -1 }],
+  }, true), 'Penalties');
+});
+
+test('buildSessionShareCardData prioritizes standout breakdown editions on shuffle 0 and honors anti-repeat', () => {
+  const session: PlaySession = {
+    id: 's-bd-ark', gameId: 'ark-nova', gameName: 'Ark Nova', gameThumbnail: '',
+    datePlayed: '2026-12-01', createdAt: '2026-12-01T14:00:00Z', firstPlayerMethod: 'manual',
+    scoringMode: 'points', winnerIds: ['hang'],
+    scoringSheetSnapshot: {
+      formulaVersion: 1,
+      categories: [
+        { id: 'appeal', name: 'Appeal Track', multiplier: 1 },
+        { id: 'conservation', name: 'Conservation Projects', multiplier: 1 },
+        { id: 'final_scoring', name: 'Final Scoring Cards', multiplier: 1 },
+        { id: 'penalties', name: 'Penalties', multiplier: -1 },
+      ],
+    },
+    players: [
+      { playerId: 'hang', playerName: 'Hằng', score: 34, isWinner: true, scoreBreakdown: { appeal: 88, conservation: 14, final_scoring: 14, penalties: 0 } },
+      { playerId: 'huy', playerName: 'Anh Huy', score: 4, isWinner: false, scoreBreakdown: { appeal: 80, conservation: 6, final_scoring: 10, penalties: 0 } },
+      { playerId: 'heo', playerName: 'Heo', score: -12, isWinner: false, scoreBreakdown: { appeal: 72, conservation: 4, final_scoring: 4, penalties: 12 } },
+    ],
+  };
+
+  const first = buildSessionShareCardData(session, { shuffleSeed: 0, game: { id: 'ark-nova', bggId: '342942', name: 'Ark Nova' } as BoardGame });
+  assert.ok(isBreakdownEditionId(first.editionId), `expected breakdown edition at shuffle 0, got ${first.editionId}`);
+  const earlyShuffles = Array.from({ length: 8 }, (_, shuffleSeed) =>
+    buildSessionShareCardData(session, { shuffleSeed, game: { id: 'ark-nova', bggId: '342942', name: 'Ark Nova' } as BoardGame }).editionId,
+  );
+  assert.ok(earlyShuffles.some(isGameLoreEditionId), 'Shuffle rotates promptly into Ark Nova rulebook lore alongside breakdown');
+  for (let shuffleSeed = 0; shuffleSeed < 24; shuffleSeed++) {
+    const card = buildSessionShareCardData(session, { shuffleSeed, game: { id: 'ark-nova', bggId: '342942', name: 'Ark Nova' } as BoardGame });
+    for (const field of ['headline', 'subhead', 'dispatch', 'footer'] as const) {
+      assert.doesNotMatch(card[field], /\{[^{}]*\}|\bundefined\b|\bNaN\b|\bInfinity\b|\bunknown\b|\bn\/a\b/);
+    }
+  }
+
+  // Evenly balanced scoreBreakdown on a Top-23 game falls back to rulebook lore at shuffle 0
+  const evenSession: PlaySession = {
+    ...session, id: 's-even-wondrous', gameId: 'wondrous-creatures', gameName: 'Wondrous Creatures',
+    winnerIds: ['hang'],
+    players: [
+      { playerId: 'hang', playerName: 'Hằng', score: 62, isWinner: true, scoreBreakdown: { creatures: 16, crew: 16, trophies: 15, eggs: 15 } },
+      { playerId: 'huy', playerName: 'Anh Huy', score: 56, isWinner: false, scoreBreakdown: { creatures: 14, crew: 14, trophies: 14, eggs: 14 } },
+    ],
+  };
+  const evenCard = buildSessionShareCardData(evenSession, { shuffleSeed: 0, game: { id: 'wondrous-creatures', bggId: '400366', name: 'Wondrous Creatures' } as BoardGame });
+  assert.ok(isGameLoreEditionId(evenCard.editionId), `balanced breakdown should open on game lore, got ${evenCard.editionId}`);
+
+  // Once all breakdown editions are seen, anti-repeat advances cleanly to game lore
+  const allBdIds = breakdownEditions.map(e => e.id);
+  const afterBd = buildSessionShareCardData(session, { shuffleSeed: 0, game: { id: 'ark-nova', bggId: '342942', name: 'Ark Nova' } as BoardGame, seenEditionIds: allBdIds });
+  assert.ok(isGameLoreEditionId(afterBd.editionId), `expected lore edition after seeing breakdown, got ${afterBd.editionId}`);
+});
+
 test('curation keeps Vietnamese and international songs across all 8 desks without misfits', () => {
   const all = Object.values(musicBank).flat();
   assert.ok(all.length >= 40);
@@ -1596,6 +1831,7 @@ test('anti-repeat history avoids previously seen editions and tracks until pool 
     ...Object.values(editions).flat(),
     ...Object.values(contextEditions).flat(),
     ...gameLoreProfiles.flatMap(p => p.editions),
+    ...breakdownEditions,
   ].map(x => x.id);
   const allMusicKeys = musicBank.blowout.map(musicTrackKey);
   const wrapped = buildSessionShareCardData(session, { shuffleSeed: 0, seenEditionIds: allEdIds, seenMusicKeys: allMusicKeys });
