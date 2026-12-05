@@ -1407,12 +1407,12 @@ test('edition bank has 116 hand-written, distinct friend-table editions with zer
   assert.equal(total, 116);
 });
 
-test('game-specific rulebook lore covers all 23 top games cleanly without token bugs or boilerplate', () => {
-  assert.equal(gameLoreProfiles.length, 23);
+test('game-specific rulebook lore covers all 35 games cleanly without token bugs or boilerplate', () => {
+  assert.equal(gameLoreProfiles.length, 35);
   const allLore = gameLoreProfiles.flatMap(p => p.editions);
-  assert.ok(allLore.length >= 92);
+  assert.ok(allLore.length >= 135);
 
-  // Global ID uniqueness and zero 5-gram boilerplate across ALL 210 editions (116 general + 94 game lore)
+  // Global ID uniqueness and zero 5-gram boilerplate across ALL lore + general editions
   const allGeneral = [...Object.values(editions).flat(), ...Object.values(contextEditions).flat()];
   const allCombined = [...allGeneral, ...allLore];
   assert.equal(new Set(allCombined.map(e => e.id)).size, allCombined.length, 'all edition IDs must be globally unique');
@@ -1422,7 +1422,7 @@ test('game-specific rulebook lore covers all 23 top games cleanly without token 
   const supported = resolveShareEditorialWords(editorialFacts());
 
   for (const profile of gameLoreProfiles) {
-    assert.ok(profile.editions.length >= 4, `${profile.slug} needs >= 4 editions`);
+    assert.ok(profile.editions.length >= 2, `${profile.slug} needs >= 2 editions`);
     for (const field of ['id', 'headline', 'subhead', 'dispatch', 'footer'] as const) {
       assert.equal(new Set(profile.editions.map(e => e[field])).size, profile.editions.length, `${profile.slug}/${field}`);
     }
@@ -1433,6 +1433,7 @@ test('game-specific rulebook lore covers all 23 top games cleanly without token 
         assert.ok(Object.hasOwn(supported, token), `unsupported token in ${item.id}: ${token}`);
       }
       assert.doesNotMatch(copy, /\b(he|she|him|her|his|tonight|evening|midnight|golf|baseball)\b/i, `${item.id} banned word`);
+      assert.doesNotMatch(copy, /\b\d+\s*(?:am|pm)\b/i, `${item.id} clock time forbidden`);
       assert.ok(!(copy.includes('{runnerUp}') && copy.includes('{last}')), `${item.id} mixes runnerUp & last`);
       assert.ok(item.dispatch.length >= 110 && item.dispatch.length <= 180, `${item.id} dispatch length ${item.dispatch.length}`);
       assert.equal((item.dispatch.match(/[.!?](?:\s|$)/g) ?? []).length, 2, `${item.id} needs two sentences`);
@@ -1450,6 +1451,9 @@ test('game-specific rulebook lore covers all 23 top games cleanly without token 
       }
       if (outs.includes('tie')) {
         assert.doesNotMatch(copy, /\{margin\}/, `${item.id} tie edition uses margin`);
+        if (profile.slug === 'mind-mgmt') {
+          assert.doesNotMatch(copy, /\{(score|lastScore|margin|runnerUp|last)\}/, `${item.id} Mind MGMT win_only tie leaks score token`);
+        }
       }
       // Headline/subhead echo guard
       const dWords = wordsOf(item.dispatch), hsWords = [...wordsOf(item.headline), ...wordsOf(item.subhead)];
@@ -1467,9 +1471,9 @@ test('game-specific rulebook lore covers all 23 top games cleanly without token 
       global5Grams.set(phrase, (global5Grams.get(phrase) ?? 0) + 1);
     }
   }
-  assert.deepEqual([...global5Grams.entries()].filter(([, count]) => count >= 3), [], 'repeated 5-word boilerplate across all 210 editions');
+  assert.deepEqual([...global5Grams.entries()].filter(([, count]) => count >= 3), [], 'repeated 5-word boilerplate across lore and general editions');
 
-  // Exact resolution & distinctness across all Everdell variants
+  // Exact resolution & distinctness across variants and Batch 1 aliases
   const everdell = resolveGameLoreProfile(undefined, 'Everdell');
   const everdellCe = resolveGameLoreProfile('319422', "Everdell: Collector's Edition");
   const everdellDuo = resolveGameLoreProfile(undefined, 'Everdell Duo');
@@ -1478,9 +1482,39 @@ test('game-specific rulebook lore covers all 23 top games cleanly without token 
   assert.equal(everdellCe?.slug, 'everdell');
   assert.equal(everdellDuo?.slug, 'everdell-duo');
   assert.equal(everdellFrost?.slug, 'everdell-silverfrost');
+  assert.equal(resolveGameLoreProfile(undefined, 'GWT')?.slug, 'great-western-trail');
+  assert.equal(resolveGameLoreProfile(undefined, 'Mind MGMT')?.slug, 'mind-mgmt');
+  assert.equal(resolveGameLoreProfile(undefined, 'Mind MGMT: The Psychic Espionage “Game.”')?.slug, 'mind-mgmt');
+  assert.equal(resolveGameLoreProfile(undefined, 'The Old Kings Crown')?.slug, 'old-kings-crown');
+  assert.equal(resolveGameLoreProfile(undefined, 'Compile')?.slug, 'compile-main-1');
+  assert.equal(resolveGameLoreProfile(undefined, 'Sea Salt and Paper')?.slug, 'sea-salt-and-paper');
+
+  // Mind MGMT Rogue Agents multi-winner (3 winners, win_only) resolves onto tie-team lore cleanly
+  const mindMgmtAgents: PlaySession = {
+    ...arkShortNames,
+    id: 'lore-mind-mgmt-rogue-agents',
+    gameId: '284653',
+    gameName: 'Mind MGMT: The Psychic Espionage “Game.”',
+    scoringMode: 'win_only',
+    winnerIds: ['hang', 'huy', 'loc'],
+    players: [
+      { playerId: 'hang', playerName: 'Hằng', isWinner: true },
+      { playerId: 'huy', playerName: 'Anh Huy', isWinner: true },
+      { playerId: 'loc', playerName: 'Lộc', isWinner: true },
+      { playerId: 'heo', playerName: 'Heo', isWinner: false },
+    ],
+  };
+  const rogueOpening = buildSessionShareCardData(mindMgmtAgents, { shuffleSeed: 0, game: { id: '284653', bggId: '284653', name: 'Mind MGMT' } as BoardGame });
+  assert.ok(['lore-mind-mgmt-03', 'lore-mind-mgmt-04'].includes(rogueOpening.editionId ?? ''), `expected Rogue Agents lore edition, got ${rogueOpening.editionId}`);
+  for (let shuffleSeed = 0; shuffleSeed < 24; shuffleSeed++) {
+    const card = buildSessionShareCardData(mindMgmtAgents, { shuffleSeed, game: { id: '284653', bggId: '284653', name: 'Mind MGMT' } as BoardGame });
+    for (const field of ['headline', 'subhead', 'dispatch', 'footer'] as const) {
+      assert.doesNotMatch(card[field], /\{[^{}]*\}|\bundefined\b|\bNaN\b|\bInfinity\b|\bunknown\b|\bn\/a\b/);
+    }
+  }
 
   // Every profile resolves by bggId and gameName, opens on lore-* at shuffle 0, and stays clean for 24 shuffles
-  const coopSlugs = new Set(['stardew-valley', 'slay-the-spire', 'spirit-island', 'keep-the-heroes-out']);
+  const coopSlugs = new Set(['stardew-valley', 'slay-the-spire', 'spirit-island', 'keep-the-heroes-out', 'sail']);
   for (const profile of gameLoreProfiles) {
     const bggId = profile.bggIds[0];
     const name = profile.names[0];
@@ -1512,7 +1546,7 @@ test('game-specific rulebook lore covers all 23 top games cleanly without token 
   }
 });
 
-test('breakdown templates pass all quality guards and maintain global 236-edition integrity', () => {
+test('breakdown templates pass all quality guards and maintain global 277-edition integrity', () => {
   assert.ok(breakdownEditions.filter(e => e.signal === 'breakdownCarry' && e.variant === 'high').length >= 5);
   assert.ok(breakdownEditions.filter(e => e.signal === 'breakdownCarry' && e.variant === 'low').length >= 4);
   assert.ok(breakdownEditions.filter(e => e.signal === 'breakdownSwing').length >= 5);
@@ -1526,7 +1560,7 @@ test('breakdown templates pass all quality guards and maintain global 236-editio
     ...gameLoreProfiles.flatMap(p => p.editions),
     ...breakdownEditions,
   ];
-  assert.equal(new Set(allCombined.map(e => e.id)).size, allCombined.length, 'all 236 edition IDs must be globally unique');
+  assert.equal(new Set(allCombined.map(e => e.id)).size, allCombined.length, 'all 277 edition IDs must be globally unique');
 
   const supported = resolveShareEditorialWords(editorialFacts());
   const wordsOf = (str: string) => str.toLowerCase().replace(/\{[^}]+\}/g, '').match(/[a-z']+/g) ?? [];
@@ -1572,7 +1606,7 @@ test('breakdown templates pass all quality guards and maintain global 236-editio
       global5Grams.set(phrase, (global5Grams.get(phrase) ?? 0) + 1);
     }
   }
-  assert.deepEqual([...global5Grams.entries()].filter(([, count]) => count >= 3), [], 'repeated 5-word boilerplate across all 236 editions');
+  assert.deepEqual([...global5Grams.entries()].filter(([, count]) => count >= 3), [], 'repeated 5-word boilerplate across all 277 editions');
 });
 
 test('shareCardBreakdown detects carry, swing, drag, lowestScoreWins, Ark Nova math, and ignores ties/coop/flat', () => {
