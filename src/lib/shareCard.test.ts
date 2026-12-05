@@ -1407,10 +1407,10 @@ test('edition bank has 116 hand-written, distinct friend-table editions with zer
   assert.equal(total, 116);
 });
 
-test('game-specific rulebook lore covers all 42 games cleanly without token bugs or boilerplate', () => {
-  assert.equal(gameLoreProfiles.length, 42);
+test('game-specific rulebook lore covers all 48 games cleanly without token bugs or boilerplate', () => {
+  assert.equal(gameLoreProfiles.length, 48);
   const allLore = gameLoreProfiles.flatMap(p => p.editions);
-  assert.ok(allLore.length >= 156);
+  assert.ok(allLore.length >= 177);
 
   // Global ID uniqueness and zero 5-gram boilerplate across ALL lore + general editions
   const allGeneral = [...Object.values(editions).flat(), ...Object.values(contextEditions).flat()];
@@ -1420,6 +1420,7 @@ test('game-specific rulebook lore covers all 42 games cleanly without token bugs
   const global5Grams = new Map<string, number>();
   const wordsOf = (str: string) => str.toLowerCase().replace(/\{[^}]+\}/g, '').match(/[a-z']+/g) ?? [];
   const supported = resolveShareEditorialWords(editorialFacts());
+  const winOnlyTieSlugs = new Set(['mind-mgmt', 'codenames-pictures', 'love-letter', 'saboteur', 'secret-hitler']);
 
   for (const profile of gameLoreProfiles) {
     assert.ok(profile.editions.length >= 2, `${profile.slug} needs >= 2 editions`);
@@ -1451,8 +1452,8 @@ test('game-specific rulebook lore covers all 42 games cleanly without token bugs
       }
       if (outs.includes('tie')) {
         assert.doesNotMatch(copy, /\{margin\}/, `${item.id} tie edition uses margin`);
-        if (profile.slug === 'mind-mgmt') {
-          assert.doesNotMatch(copy, /\{(score|lastScore|margin|runnerUp|last)\}/, `${item.id} Mind MGMT win_only tie leaks score token`);
+        if (winOnlyTieSlugs.has(profile.slug)) {
+          assert.doesNotMatch(copy, /\{(score|lastScore|margin|runnerUp|last)\}/, `${item.id} win_only tie leaks score token`);
         }
       }
       // Headline/subhead echo guard
@@ -1492,6 +1493,12 @@ test('game-specific rulebook lore covers all 42 games cleanly without token bugs
   assert.equal(resolveGameLoreProfile(undefined, 'Scout')?.slug, 'scout');
   assert.equal(resolveGameLoreProfile(undefined, 'Splendor Duel')?.slug, 'splendor-duel');
   assert.equal(resolveGameLoreProfile(undefined, 'Dokojong')?.slug, 'dokojong');
+  assert.equal(resolveGameLoreProfile(undefined, 'Codenames Pictures')?.slug, 'codenames-pictures');
+  assert.equal(resolveGameLoreProfile('129622', 'Custom Title')?.slug, 'love-letter');
+  assert.equal(resolveGameLoreProfile(undefined, 'Phase 10')?.slug, 'phase-10');
+  assert.equal(resolveGameLoreProfile(undefined, 'Saboteur')?.slug, 'saboteur');
+  assert.equal(resolveGameLoreProfile(undefined, 'Secret Hitler')?.slug, 'secret-hitler');
+  assert.equal(resolveGameLoreProfile(undefined, 'Skull')?.slug, 'skull');
 
   // Durian lowestScoreWins session resolves onto lore-durian-* cleanly across 24 shuffles
   const durianLowSession: PlaySession = {
@@ -1540,6 +1547,31 @@ test('game-specific rulebook lore covers all 42 games cleanly without token bugs
     }
   }
 
+  // Batch 3 multi-winner win_only (2-3 winners) games open cleanly on tie-team lore without score tokens
+  for (const spec of [
+    { slug: 'codenames-pictures', bggId: '198773', name: 'Codenames: Pictures', ids: ['lore-codenames-pictures-03', 'lore-codenames-pictures-04'] },
+    { slug: 'love-letter', bggId: '277085', name: 'Love Letter', ids: ['lore-love-letter-03'] },
+    { slug: 'saboteur', bggId: '9220', name: 'Saboteur', ids: ['lore-saboteur-03', 'lore-saboteur-04'] },
+    { slug: 'secret-hitler', bggId: '188834', name: 'Secret Hitler', ids: ['lore-secret-hitler-03', 'lore-secret-hitler-04'] },
+  ]) {
+    const teamSession: PlaySession = {
+      ...mindMgmtAgents,
+      id: `lore-${spec.slug}-team-win`,
+      gameId: spec.bggId,
+      gameName: spec.name,
+      winnerIds: ['hang', 'huy'],
+      players: mindMgmtAgents.players.map(p => ({ ...p, isWinner: p.playerId === 'hang' || p.playerId === 'huy' })),
+    };
+    const teamOpen = buildSessionShareCardData(teamSession, { shuffleSeed: 0, game: { id: spec.bggId, bggId: spec.bggId, name: spec.name } as BoardGame });
+    assert.ok(spec.ids.includes(teamOpen.editionId ?? ''), `expected tie-team edition for ${spec.slug}, got ${teamOpen.editionId}`);
+    for (let shuffleSeed = 0; shuffleSeed < 24; shuffleSeed++) {
+      const card = buildSessionShareCardData(teamSession, { shuffleSeed, game: { id: spec.bggId, bggId: spec.bggId, name: spec.name } as BoardGame });
+      for (const field of ['headline', 'subhead', 'dispatch', 'footer'] as const) {
+        assert.doesNotMatch(card[field], /\{[^{}]*\}|\bundefined\b|\bNaN\b|\bInfinity\b|\bunknown\b|\bn\/a\b/);
+      }
+    }
+  }
+
   // Every profile resolves by bggId and gameName, opens on lore-* at shuffle 0, and stays clean for 24 shuffles
   const coopSlugs = new Set(['stardew-valley', 'slay-the-spire', 'spirit-island', 'keep-the-heroes-out', 'sail']);
   const lowScoreSlugs = new Set(['durian']);
@@ -1584,7 +1616,7 @@ test('game-specific rulebook lore covers all 42 games cleanly without token bugs
   }
 });
 
-test('breakdown templates pass all quality guards and maintain global 298-edition integrity', () => {
+test('breakdown templates pass all quality guards and maintain global 319-edition integrity', () => {
   assert.ok(breakdownEditions.filter(e => e.signal === 'breakdownCarry' && e.variant === 'high').length >= 5);
   assert.ok(breakdownEditions.filter(e => e.signal === 'breakdownCarry' && e.variant === 'low').length >= 4);
   assert.ok(breakdownEditions.filter(e => e.signal === 'breakdownSwing').length >= 5);
@@ -1598,7 +1630,7 @@ test('breakdown templates pass all quality guards and maintain global 298-editio
     ...gameLoreProfiles.flatMap(p => p.editions),
     ...breakdownEditions,
   ];
-  assert.equal(new Set(allCombined.map(e => e.id)).size, allCombined.length, 'all 298 edition IDs must be globally unique');
+  assert.equal(new Set(allCombined.map(e => e.id)).size, allCombined.length, 'all 319 edition IDs must be globally unique');
 
   const supported = resolveShareEditorialWords(editorialFacts());
   const wordsOf = (str: string) => str.toLowerCase().replace(/\{[^}]+\}/g, '').match(/[a-z']+/g) ?? [];
@@ -1644,7 +1676,7 @@ test('breakdown templates pass all quality guards and maintain global 298-editio
       global5Grams.set(phrase, (global5Grams.get(phrase) ?? 0) + 1);
     }
   }
-  assert.deepEqual([...global5Grams.entries()].filter(([, count]) => count >= 3), [], 'repeated 5-word boilerplate across all 298 editions');
+  assert.deepEqual([...global5Grams.entries()].filter(([, count]) => count >= 3), [], 'repeated 5-word boilerplate across all 319 editions');
 });
 
 test('shareCardBreakdown detects carry, swing, drag, lowestScoreWins, Ark Nova math, and ignores ties/coop/flat', () => {
