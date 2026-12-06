@@ -1494,7 +1494,9 @@ test('game-specific rulebook lore covers all 48 games cleanly without token bugs
   assert.equal(resolveGameLoreProfile(undefined, 'Splendor Duel')?.slug, 'splendor-duel');
   assert.equal(resolveGameLoreProfile(undefined, 'Dokojong')?.slug, 'dokojong');
   assert.equal(resolveGameLoreProfile(undefined, 'Codenames Pictures')?.slug, 'codenames-pictures');
-  assert.equal(resolveGameLoreProfile('129622', 'Custom Title')?.slug, 'love-letter');
+  assert.equal(resolveGameLoreProfile('277085', 'Custom Title')?.slug, 'love-letter');
+  assert.equal(resolveGameLoreProfile('129622', 'Custom Title'), undefined);
+  assert.equal(resolveGameLoreProfile('266524', 'Custom Title'), undefined);
   assert.equal(resolveGameLoreProfile(undefined, 'Phase 10')?.slug, 'phase-10');
   assert.equal(resolveGameLoreProfile(undefined, 'Saboteur')?.slug, 'saboteur');
   assert.equal(resolveGameLoreProfile(undefined, 'Secret Hitler')?.slug, 'secret-hitler');
