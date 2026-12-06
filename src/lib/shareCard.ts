@@ -6,10 +6,21 @@ import {
 } from './utils';
 import { resolveSessionLowestScoreWins, resolveSessionTeamScore } from './sessionResults';
 import { resolveShareResult } from './sessionShareEligibility';
-import { analyzeShareCardBreakdown, isBreakdownEditionId, resolveBreakdownEditions } from './shareCardBreakdown';
+import { analyzeShareCardBreakdown, isBreakdownEditionId, resolveBreakdownEditions, type BreakdownEdition } from './shareCardBreakdown';
 import { contextEditions, editions, type ContextPool, type Desk, type Edition } from './shareCardEditions';
-import { isGameLoreEditionId, resolveGameLoreEditions } from './shareCardGameLore';
-import { musicTrackKey } from './shareCardMusic';
+import { isGameLoreEditionId, resolveGameLoreEditions, resolveGameLoreProfile, type GameLoreEdition } from './shareCardGameLore';
+import {
+  GAME_MUSIC_OVERRIDES,
+  GAME_THEME_MAP,
+  THEME_MUSIC_POOLS,
+  bottomTableMusic,
+  contextMusic,
+  musicBank,
+  musicTrackKey,
+  type MusicEntry,
+  type MusicMood,
+  type MusicOutcomeFilter,
+} from './shareCardMusic';
 import { getSoundtrackVi } from './shareCardSoundtrackVi';
 
 const numberEn = new Intl.NumberFormat('en-US');
@@ -536,24 +547,206 @@ function selectEdition(facts: Newsroom, sessionKey: number, shuffle: number, cho
           ? loreIndices[modulo(sessionKey, loreIndices.length)]
           : modulo(sessionKey, articles.length);
   }
-  // Preserve the full desk article/music cycle. Once its issue is known, a
-  // matching context shelf replaces only the soundtrack choice for that issue.
+  // Two-axis music engine (Game Overrides & Themes x Situation Pools) locked strictly
+  // to the angle & allowed mood of the displayed edition, with a 10-turn anti-repeat window.
   const deskTracks = getSoundtrackVi(facts);
   const a = articles.length, deskM = Math.max(1, deskTracks.length);
   let gcd = a, n = deskM;
   while (n) [gcd, n] = [n, gcd % n];
-  const lap = Math.floor(modulo(shuffle, a * deskM) / (a * deskM / gcd));
-  const phase = lap * (gcd === 2 ? 3 : 1);
-  const article = articles[modulo(startIndex + modulo(shuffle, a) + phase, a)];
-  const selectedContext = activeContexts.find(pool => contextEditions[pool].some(item => item.id === article.id));
-  const everyTrack = selectedContext ? getSoundtrackVi(facts, selectedContext) : deskTracks;
-  const unseenTracks = everyTrack.filter(item => !seenMusic.has(musicTrackKey(item)));
-  const tracks = unseenTracks.length ? unseenTracks : everyTrack;
-  const m = Math.max(1, tracks.length);
-  const track = tracks[modulo(shuffle, m)]; // Context shelf first; desk shelf is fallback.
+  const phaseAt = (step: number) => {
+    const lap = Math.floor(modulo(step, a * deskM) / (a * deskM / gcd));
+    return lap * (gcd === 2 ? 3 : 1);
+  };
+  const articleAt = (step: number) => articles[modulo(startIndex + modulo(step, a) + phaseAt(step), a)];
+  const article = articleAt(shuffle);
+
+  const profile = resolveGameLoreProfile(facts.gameBggId, facts.gameTitle);
+  const sessionOutcome: MusicOutcomeFilter = facts.mode === 'coop'
+    ? (facts.desk === 'coopWon' ? 'coopWon' : 'coopLost')
+    : (facts.desk === 'tie' || (facts.mode === 'win_only' && winnersCount > 1) ? 'tie' : 'win');
+  const gameOverrides: MusicEntry[] = (profile ? (GAME_MUSIC_OVERRIDES[profile.slug] ?? []) : [])
+    .filter(item => !item.onlyOutcomes || item.onlyOutcomes.includes(sessionOutcome));
+  const gameThemes: MusicEntry[] = profile
+    ? (GAME_THEME_MAP[profile.slug] ?? []).flatMap(tag => THEME_MUSIC_POOLS[tag])
+    : [];
+
+  const interleaveUniqueMusic = (left: readonly MusicEntry[], right: readonly MusicEntry[]): MusicEntry[] => {
+    const out: MusicEntry[] = [];
+    const seen = new Set<string>();
+    const push = (item: MusicEntry) => {
+      const k = musicTrackKey(item);
+      if (seen.has(k)) return;
+      seen.add(k);
+      out.push(item);
+    };
+    let i = 0, j = 0;
+    while (i < left.length || j < right.length) {
+      if (i < left.length) push(left[i++]);
+      if (j < right.length) push(right[j++]);
+    }
+    return out;
+  };
+
+  const buildOrderedMusicPool = (ed: Edition): { primary: MusicEntry[]; fallback: MusicEntry[]; totalUnique: number } => {
+    const matchedContext = activeContexts.find(pool => contextEditions[pool].some(item => item.id === ed.id));
+    const bd = isBreakdownEditionId(ed.id) ? breakdownItems.find(item => item.id === ed.id) : undefined;
+    const lore = isGameLoreEditionId(ed.id) ? gameLore.find(item => item.id === ed.id) : undefined;
+
+    const filterMood = (list: readonly MusicEntry[], moods: readonly MusicMood[]) =>
+      list.filter(item => moods.includes(item.mood));
+
+    let tier1: MusicEntry[] = [];
+    let tier2: MusicEntry[] = [];
+    let tier3: MusicEntry[] = [];
+
+    const isBottomArticle = matchedContext === 'recordLow'
+      || matchedContext === 'cellarGap'
+      || matchedContext === 'negativeLast'
+      || bd?.signal === 'breakdownDrag'
+      || Boolean(lore?.outcomes?.includes('negativeLast'));
+
+    if (isBottomArticle) {
+      const bottomCtx = (matchedContext === 'recordLow' || matchedContext === 'cellarGap' || matchedContext === 'negativeLast')
+        ? matchedContext
+        : bd?.signal === 'breakdownDrag' ? 'cellarGap' : 'negativeLast';
+      const anchor = bottomCtx === 'recordLow'
+        ? contextMusic.recordLow.slice(0, 1)
+        : bottomCtx === 'cellarGap' ? contextMusic.cellarGap.slice(0, 3) : [];
+      tier1 = filterMood([...gameOverrides, ...anchor], ['loss']);
+      tier2 = filterMood([...contextMusic[bottomCtx], ...gameThemes], ['loss']);
+      tier3 = filterMood(bottomTableMusic, ['loss']);
+    } else if (facts.desk === 'coopLost') {
+      tier1 = filterMood([...gameOverrides, ...gameThemes], ['loss']);
+      tier2 = filterMood(musicBank.coopLost, ['loss']);
+      tier3 = filterMood(bottomTableMusic, ['loss']);
+    } else if (bd?.signal === 'breakdownCarry'
+      || matchedContext === 'streak'
+      || matchedContext === 'record'
+      || facts.desk === 'blowout'
+      || (lore?.outcomes?.length === 1 && lore.outcomes[0] === 'blowout')) {
+      const moods: readonly MusicMood[] = facts.lowest ? ['neutral', 'win'] : ['win'];
+      const sit = matchedContext === 'streak'
+        ? contextMusic.streak
+        : matchedContext === 'record'
+          ? contextMusic.record
+          : musicBank[facts.lowest ? 'lowest' : 'blowout'];
+      tier1 = filterMood(gameOverrides, moods);
+      tier2 = interleaveUniqueMusic(filterMood(gameThemes, moods), filterMood(sit, moods));
+      tier3 = filterMood(facts.lowest ? musicBank.standard : musicBank.blowout, moods);
+    } else if (bd?.signal === 'breakdownSwing'
+      || facts.desk === 'close'
+      || (lore?.outcomes?.length === 1 && lore.outcomes[0] === 'close')) {
+      tier1 = [...musicBank.close];
+      tier2 = filterMood([...gameOverrides, ...gameThemes], ['loss', 'chaos']);
+      tier3 = filterMood(musicBank.standard, ['win', 'neutral']);
+    } else if (matchedContext === 'duel' || matchedContext === 'marathon' || matchedContext === 'blitz') {
+      const ctxMoods: readonly MusicMood[] = matchedContext === 'duel'
+        ? ['win', 'chaos']
+        : matchedContext === 'marathon' ? ['neutral'] : ['chaos'];
+      tier1 = [...contextMusic[matchedContext]];
+      tier2 = filterMood([...gameOverrides, ...gameThemes], ctxMoods);
+      tier3 = filterMood(musicBank.standard, ['win', 'neutral']);
+    } else if (facts.desk === 'coopWon') {
+      tier1 = [...filterMood(gameOverrides, ['win', 'neutral']), ...filterMood(gameThemes, ['win'])];
+      tier2 = [...musicBank.coopWon];
+      tier3 = filterMood(musicBank.standard, ['win', 'neutral']);
+    } else if (facts.desk === 'tie') {
+      tier1 = [...musicBank.tie];
+      tier2 = filterMood([...gameOverrides, ...gameThemes], ['neutral']);
+      tier3 = [...musicBank.coopWon, ...musicBank.standard]
+        .filter(item => item.mood !== 'loss' && item.musicTitle !== 'The Winner Takes It All');
+    } else if (lore) {
+      const moods: readonly MusicMood[] = ['win', 'neutral', 'chaos'];
+      const deskSit = filterMood(musicBank[facts.desk], moods);
+      tier1 = filterMood(gameOverrides, moods);
+      tier2 = interleaveUniqueMusic(filterMood(gameThemes, moods), deskSit);
+      tier3 = filterMood(musicBank.standard, moods);
+    } else {
+      const moods: readonly MusicMood[] = facts.desk === 'lowest'
+        ? ['neutral', 'win']
+        : facts.desk === 'crowded' ? ['chaos', 'win'] : ['win', 'neutral', 'chaos'];
+      const deskSit = filterMood(musicBank[facts.desk], moods);
+      tier1 = interleaveUniqueMusic(filterMood(gameOverrides, moods), deskSit);
+      tier2 = filterMood(gameThemes, moods);
+      tier3 = filterMood(musicBank.standard, ['win', 'neutral']);
+    }
+
+    const rotated = [...tier1, ...rotateList(tier2, sessionKey), ...rotateList(tier3, sessionKey)];
+    const unique: MusicEntry[] = [];
+    const seenKeysInPool = new Set<string>();
+    for (const item of rotated) {
+      const key = musicTrackKey(item);
+      if (seenKeysInPool.has(key)) continue;
+      seenKeysInPool.add(key);
+      unique.push(item);
+    }
+    const unseen = unique.filter(item => !seenMusic.has(musicTrackKey(item)));
+    const seen = unique.filter(item => seenMusic.has(musicTrackKey(item)));
+    return { primary: unseen.length ? unseen : unique, fallback: unseen.length ? seen : [], totalUnique: unique.length };
+  };
+
+  const isPureSingleDesk = !gameOverrides.length
+    && !gameThemes.length
+    && !activeContexts.length
+    && !breakdownItems.length
+    && musicBank[facts.desk].length >= 8;
+
+  const pureDeskTracks = isPureSingleDesk ? (() => {
+    const raw = musicBank[facts.desk];
+    const unseen = raw.filter(item => !seenMusic.has(musicTrackKey(item)));
+    return unseen.length ? unseen : raw;
+  })() : undefined;
+
+  const currentPool = buildOrderedMusicPool(article);
+  const m = pureDeskTracks ? Math.max(1, pureDeskTracks.length) : Math.max(1, currentPool.totalUnique);
+
+  let chosen: MusicEntry | undefined;
+  if (pureDeskTracks) {
+    chosen = pureDeskTracks[modulo(shuffle, Math.max(1, pureDeskTracks.length))];
+  } else {
+    const passSize = 10;
+    const stepInPass = modulo(shuffle, passSize);
+    const passBase = shuffle - stepInPass;
+    const usedKeys = new Set<string>();
+    const usedQuotes = new Set<string>();
+
+    const pickUnused = (list: readonly MusicEntry[], requireUnusedQuote: boolean) => {
+      for (const candidate of list) {
+        const key = musicTrackKey(candidate);
+        if (usedKeys.has(key)) continue;
+        const quote = candidate.musicQuote?.trim();
+        if (requireUnusedQuote && quote && usedQuotes.has(quote)) continue;
+        return candidate;
+      }
+      return undefined;
+    };
+
+    for (let i = 0; i <= stepInPass; i += 1) {
+      const s = passBase + i;
+      const stepPool = buildOrderedMusicPool(articleAt(s));
+      const picked = pickUnused(stepPool.primary, true)
+        ?? pickUnused(stepPool.fallback, true)
+        ?? pickUnused(stepPool.primary, false)
+        ?? pickUnused(stepPool.fallback, false)
+        ?? stepPool.primary[0];
+      if (picked) {
+        usedKeys.add(musicTrackKey(picked));
+        if (picked.musicQuote?.trim()) usedQuotes.add(picked.musicQuote.trim());
+      }
+      if (i === stepInPass) chosen = picked;
+    }
+  }
+
+  const track = chosen
+    ? {
+        musicTitle: chosen.musicTitle,
+        musicArtist: chosen.musicArtist,
+        ...(chosen.musicQuote ? { musicQuote: chosen.musicQuote } : {}),
+      }
+    : { musicTitle: '', musicArtist: '' };
   const words = resolveShareEditorialWords(facts);
   const fill = (copy: string) => interpolateShareEditorial(copy, words);
-  return { ...(track ?? { musicTitle: '', musicArtist: '' }), musicKey: track ? musicTrackKey(track) : undefined,
+  return { ...track, musicKey: chosen ? musicTrackKey(chosen) : undefined,
     editionId: article.id, headline: choice.customHeadline ?? fill(article.headline), subhead: fill(article.subhead),
     dispatch: choice.customDispatch ?? fill(article.dispatch), footer: fill(article.footer), pairCount: a * m };
 }

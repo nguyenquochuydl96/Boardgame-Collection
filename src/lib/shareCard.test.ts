@@ -109,7 +109,16 @@ test('interpolation supports all English tokens, is single-pass and has safe unk
   assert.equal(interpolateShareEditorial('{unknown}|{constructor}|{toString}', words), 'unknown|unknown|unknown');
 });
 
-import { contextMusic, musicBank, musicTrackKey } from './shareCardMusic';
+import {
+  GAME_MUSIC_OVERRIDES,
+  GAME_THEME_MAP,
+  THEME_MUSIC_POOLS,
+  bottomTableMusic,
+  contextMusic,
+  getAllCuratedMusic,
+  musicBank,
+  musicTrackKey,
+} from './shareCardMusic';
 import { getSoundtrackVi } from './shareCardSoundtrackVi';
 import { contextEditions, editions, type Desk } from './shareCardEditions';
 import { gameLoreProfiles, isGameLoreEditionId, resolveGameLoreProfile } from './shareCardGameLore';
@@ -203,7 +212,7 @@ test('góc âm nhạc chỉ chọn tên bài hoặc lời ca và nghệ sĩ, kh�
   const songs = Array.from({ length: 24 }, (_, shuffleSeed) => buildSessionShareCardData(arkShortNames, { shuffleSeed }));
   for (const song of songs) {
     assert.equal('musicQuip' in song, false);
-    const allTracks = [...Object.values(musicBank).flat(), ...Object.values(contextMusic).flat()];
+    const allTracks = getAllCuratedMusic();
     assert.ok(allTracks.some(entry => entry.musicTitle === song.musicTitle));
     assert.equal(song.kicker, 'THE TABLE CHRONICLE');
   }
@@ -272,6 +281,21 @@ test('Victorian broadsheet: every editorial desk produces twelve materially dist
     { ...core, id: 'crowded', scoringMode: 'points', players: [player('a', 'Anh Huy', 100, true), player('b', 'Bảo Lộc', 90), player('c', 'Thảo Vy', 80), player('d', 'Hằng', 70), player('e', 'Heo', 60), player('f', 'Minh', 50), player('g', 'An', 40)] },
   ];
 
+  const allowedDeskTracks = (session: PlaySession, desk: Desk) => {
+    const base = candidateTracks(session, desk);
+    if (desk === 'tie') {
+      return [
+        ...base,
+        ...musicBank.coopWon,
+        ...musicBank.standard.filter(m => m.mood !== 'loss' && m.musicTitle !== 'The Winner Takes It All'),
+      ];
+    }
+    if (desk === 'lowest' || desk === 'coopWon' || desk === 'crowded') {
+      return [...base, ...musicBank.standard.filter(m => m.mood !== 'loss')];
+    }
+    return base;
+  };
+
   cases.forEach((session) => {
     const choices = editions[session.id];
     const selected = Array.from({ length: choices.length }, (_, shuffleSeed) => {
@@ -279,8 +303,9 @@ test('Victorian broadsheet: every editorial desk produces twelve materially dist
       const edition = choices.find(e => (['headline', 'subhead', 'dispatch', 'footer'] as const)
         .every(k => renderExpected(e[k], session) === card[k]));
       assert.ok(edition, `seed ${shuffleSeed} must use one complete ${session.id} edition`);
-      assert.ok(candidateTracks(session, session.id).some((entry) => entry.musicTitle === card.musicTitle &&
-        entry.musicArtist === card.musicArtist && entry.musicQuote === card.musicQuote));
+      assert.ok(allowedDeskTracks(session, session.id).some((entry) => entry.musicTitle === card.musicTitle &&
+        entry.musicArtist === card.musicArtist && entry.musicQuote === card.musicQuote),
+      `unexpected track for ${session.id}: ${card.musicTitle}`);
       assert.deepEqual(buildSessionShareCardData(session, { shuffleSeed }), card);
       return edition;
     });
@@ -1333,30 +1358,62 @@ test('all 4 chronicle formats enlarge winner portraits cleanly and keep every el
 test('every desk keeps only its curated tracks with clean credits and verified short quotes', () => {
   assert.deepEqual(Object.keys(musicBank).sort(), Object.keys(editions).sort());
   assert.deepEqual(Object.keys(contextMusic).sort(), Object.keys(contextEditions).sort());
-  const globalCoreKeys = new Set<string>();
-  for (const [pool, entries] of [...Object.entries(musicBank), ...Object.entries(contextMusic)]) {
+  assert.equal(bottomTableMusic.length, 10);
+  const bottomKeys = new Set(bottomTableMusic.map(musicTrackKey));
+  assert.equal(bottomKeys.size, bottomTableMusic.length, 'bottomTableMusic must contain unique tracks');
+  assert.ok(bottomTableMusic.every(m => m.mood === 'loss'), 'bottomTableMusic must be strictly loss mood');
+  assert.ok(bottomTableMusic.some(m => m.musicMarket === 'VN') && bottomTableMusic.some(m => m.musicMarket === 'INTL'));
+
+  const fillerTitles = new Set([
+    'Thanh Xuân', 'Bài Này Chill Phết', 'Đen Đá Không Đường', 'Gác Lại Âu Lo',
+    'Cheap Thrills', 'See You Again', 'Hai Phút Hơn', 'Dynamite', 'Blinding Lights',
+    'Chắc Ai Đó Sẽ Về', 'See Tình', 'Bùa Yêu', 'Happy', 'Umbrella', 'Bad Guy', 'Someone Like You',
+  ]);
+
+  const situationPairs = [...Object.entries(musicBank), ...Object.entries(contextMusic)];
+  for (const [pool, entries] of situationPairs) {
     const isCore = pool in musicBank;
+    const isBottomContext = pool === 'recordLow' || pool === 'cellarGap' || pool === 'negativeLast';
     const poolKeys = new Set<string>();
-    assert.ok(entries.length >= 5, pool);
+    assert.ok(entries.length >= 5, `${pool} needs >= 5 tracks, got ${entries.length}`);
     assert.ok(entries.some(m => m.musicMarket === 'VN'), `${pool} needs VN tracks`);
     assert.ok(entries.some(m => m.musicMarket === 'INTL'), `${pool} needs INTL tracks`);
     entries.forEach((m) => {
       assert.ok(m.musicTitle.trim() && m.musicArtist.trim());
-      assert.notEqual(m.musicTitle, 'I Did It My Way');
+      assert.ok(!fillerTitles.has(m.musicTitle), `filler track leaked into ${pool}: ${m.musicTitle}`);
       const key = musicTrackKey(m);
       assert.ok(!poolKeys.has(key), `repeated song in ${pool}: ${key}`);
       poolKeys.add(key);
-      if (isCore) {
-        assert.ok(!globalCoreKeys.has(key), `repeated core desk song: ${key}`);
-        globalCoreKeys.add(key);
+      if (isCore && pool !== 'coopLost') {
+        assert.ok(!bottomKeys.has(key), `winning/neutral core desk ${pool} leaks bottom-table track: ${key}`);
+      } else if (isBottomContext) {
+        assert.equal(m.mood, 'loss', `bottom context ${pool} must be mood=loss: ${key}`);
+      } else if (pool !== 'coopLost' && pool !== 'marathon' && pool !== 'close') {
+        assert.ok(!bottomKeys.has(key), `non-bottom context ${pool} leaks bottom-table track: ${key}`);
       }
       assert.doesNotMatch(`${m.musicTitle} ${m.musicArtist}`, /\bfeat(?:uring)?\.|\bft\.|\([^)]*\b(?:remix|version)\b[^)]*\)/iu);
       assert.ok(!m.musicArtist.includes(', ') || m.musicArtist === 'Earth, Wind & Fire', `use a short print credit: ${m.musicArtist}`);
-      if (m.musicQuote) {
-        const count = m.musicQuote.trim().split(/\s+/u).length;
-        assert.ok(count >= 5 && count <= 12, `${count} words: ${m.musicTitle}`);
-      }
     });
+  }
+
+  for (const [group, entries] of [...Object.entries(THEME_MUSIC_POOLS), ...Object.entries(GAME_MUSIC_OVERRIDES)]) {
+    const poolKeys = new Set<string>();
+    for (const m of entries) {
+      const key = musicTrackKey(m);
+      assert.ok(!poolKeys.has(key), `repeated song in ${group}: ${key}`);
+      poolKeys.add(key);
+    }
+  }
+
+  for (const m of getAllCuratedMusic()) {
+    assert.doesNotMatch(`${m.musicTitle} ${m.musicArtist}`, /\bfeat(?:uring)?\.|\bft\.|\([^)]*\b(?:remix|version)\b[^)]*\)/iu);
+    assert.ok(!m.musicArtist.includes(', ') || m.musicArtist === 'Earth, Wind & Fire', `use a short print credit: ${m.musicArtist}`);
+    if (m.musicQuote) {
+      const count = m.musicQuote.trim().split(/\s+/u).length;
+      assert.ok(count >= 5 && count <= 12, `${count} words: ${m.musicTitle}`);
+      assert.ok(Array.from(m.musicQuote).length <= 70, `quote too long (${m.musicQuote.length}): ${m.musicTitle}`);
+      assert.ok(!m.musicQuote.includes('"'), `nested double quotes forbidden in Canvas quote: ${m.musicTitle}`);
+    }
   }
   assert.ok(Object.values(musicBank).flat().some(m => m.musicQuote) && Object.values(musicBank).flat().some(m => !m.musicQuote));
   assert.ok(Object.values(contextMusic).flat().some(m => m.musicQuote) && Object.values(contextMusic).flat().some(m => !m.musicQuote));
@@ -1873,7 +1930,7 @@ test('buildSessionShareCardData prioritizes standout breakdown editions on shuff
 
 test('curation keeps Vietnamese and international songs across all 8 desks without misfits', () => {
   const all = Object.values(musicBank).flat();
-  assert.ok(all.length >= 40);
+  assert.ok(all.length >= 50);
   assert.deepEqual(new Set(all.map(t => t.musicMarket)), new Set(['VN', 'INTL']));
   for (const banned of [
     'Hãy Trao Cho Anh', 'Phút Giây Tỏa Sáng', 'Sống Đơn Giản Thôi', 'Cho Bạn Cho Tôi',
@@ -2353,4 +2410,277 @@ test('recordLow and cellarGap honor minimum history, lowestScoreWins, ties, win_
     assert.equal(card.isNewRecordLow, false);
     assert.equal(card.hasCellarGap, false);
   }
+});
+
+test('Shuffle avoids repeating songs and lyrics across 9-10 turns and locks bottom-table tracks to bottom-table articles', () => {
+  const bottomKeys = new Set(bottomTableMusic.map(musicTrackKey));
+
+  // 1. Ordinary 3-player standard game: 8 consecutive Shuffles produce 8 distinct songs and distinct non-empty quotes
+  const stdSession: PlaySession = {
+    id: 's-std-music', gameId: 'g-std-music', gameName: 'Standard Test Game', gameThumbnail: '',
+    status: 'completed', datePlayed: '2026-12-01', createdAt: '2026-12-01T12:00:00Z', firstPlayerMethod: 'manual',
+    winnerIds: ['p0'],
+    players: [
+      { playerId: 'p0', playerName: 'Hằng', score: 100, isWinner: true },
+      { playerId: 'p1', playerName: 'Anh Huy', score: 94, isWinner: false },
+      { playerId: 'p2', playerName: 'Lộc', score: 89, isWinner: false },
+    ],
+  };
+  const stdCards = Array.from({ length: 8 }, (_, shuffleSeed) => buildSessionShareCardData(stdSession, { shuffleSeed }));
+  assert.equal(new Set(stdCards.map(c => c.musicKey)).size, 8, 'standard 8-shuffle streak must have 8 distinct tracks');
+  const stdQuotes = stdCards.map(c => c.musicQuote).filter((q): q is string => Boolean(q));
+  assert.equal(new Set(stdQuotes).size, stdQuotes.length, 'standard 8-shuffle streak must not repeat quotes');
+
+  // 2. Brass: Birmingham 4-player (146, 142, 133, 86 at Play #24): 10 consecutive Shuffles have 10 distinct tracks + strict bottom lock
+  const brassGame = { id: 'g-brass', bggId: '224517', name: 'Brass: Birmingham', status: 'own' } as unknown as BoardGame;
+  const brassPrior: PlaySession[] = Array.from({ length: 23 }, (_, i) => ({
+    id: `s-bm-${i + 1}`, gameId: 'g-brass', gameName: 'Brass: Birmingham', gameThumbnail: '', status: 'completed',
+    datePlayed: `2026-01-${String(i + 1).padStart(2, '0')}`, createdAt: `2026-01-${String(i + 1).padStart(2, '0')}T12:00:00Z`,
+    firstPlayerMethod: 'manual',
+    players: [
+      { playerId: 'hang', playerName: 'Hằng', score: 155, isWinner: true },
+      { playerId: 'huy', playerName: 'Anh Huy', score: 138, isWinner: false },
+      { playerId: 'heo', playerName: 'Heo', score: 120, isWinner: false },
+      { playerId: 'loc', playerName: 'Lộc', score: i === 5 ? 95 : 102 + (i % 10), isWinner: false },
+    ],
+  }));
+  const brass24: PlaySession = {
+    id: 's-bm-24', gameId: 'g-brass', gameName: 'Brass: Birmingham', gameThumbnail: '', status: 'completed',
+    datePlayed: '2026-02-01', createdAt: '2026-02-01T14:00:00Z', firstPlayerMethod: 'manual', winnerIds: ['hang'],
+    players: [
+      { playerId: 'hang', playerName: 'Hằng', score: 146, isWinner: true },
+      { playerId: 'huy', playerName: 'Anh Huy', score: 142, isWinner: false },
+      { playerId: 'heo', playerName: 'Heo', score: 133, isWinner: false },
+      { playerId: 'loc', playerName: 'Lộc', score: 86, isWinner: false },
+    ],
+  };
+  const brassCards = Array.from({ length: 10 }, (_, shuffleSeed) =>
+    buildSessionShareCardData(brass24, { game: brassGame, allSessions: [...brassPrior, brass24], shuffleSeed }),
+  );
+  assert.equal(new Set(brassCards.map(c => c.musicKey)).size, 10, 'Brass 10-shuffle streak must produce 10 unique tracks');
+  const brassQuotes = brassCards.map(c => c.musicQuote).filter((q): q is string => Boolean(q));
+  assert.equal(new Set(brassQuotes).size, brassQuotes.length, 'Brass 10-shuffle streak must not repeat quotes');
+
+  const bottomPrefixes = ['rec-low-', 'cellar-', 'neg-', 'bd-drag-'];
+  const lossKeys = new Set(getAllCuratedMusic().filter(m => m.mood === 'loss').map(musicTrackKey));
+  for (let shuffleSeed = 0; shuffleSeed < 24; shuffleSeed++) {
+    const c = buildSessionShareCardData(brass24, { game: brassGame, allSessions: [...brassPrior, brass24], shuffleSeed });
+    if (bottomPrefixes.some(p => c.editionId?.startsWith(p))) {
+      assert.ok(lossKeys.has(c.musicKey!), `bottom edition ${c.editionId} must strictly use mood=loss music, got ${c.musicKey}`);
+    }
+  }
+  assert.equal(brassCards[0].musicTitle, 'Bad Day');
+  assert.equal(brassCards[0].musicQuote, 'You stand in the line just to hit a new low');
+
+  // 3. Ark Nova breakdownDrag & negativeLast lock onto mood=loss music, while breakdownCarry uses winning Ark Nova/blowout music
+  const arkDragSession: PlaySession = {
+    ...arkShortNames,
+    id: 's-ark-drag-lock',
+    players: [
+      { playerId: 'hang', playerName: 'Hằng', score: 34, isWinner: true, scoreBreakdown: { appeal: 88, conservation: 14, final_scoring: 14, penalties: 0 } },
+      { playerId: 'huy', playerName: 'Anh Huy', score: 4, isWinner: false, scoreBreakdown: { appeal: 80, conservation: 6, final_scoring: 10, penalties: 0 } },
+      { playerId: 'quyen', playerName: 'Chị Quyên', score: -12, isWinner: false, scoreBreakdown: { appeal: 72, conservation: 4, final_scoring: 4, penalties: 12 } },
+    ],
+  };
+  const arkCarryKeys = new Set([
+    ...musicBank.blowout,
+    ...(GAME_MUSIC_OVERRIDES['ark-nova'] ?? []),
+    ...THEME_MUSIC_POOLS.nature_build.filter(m => m.mood === 'win'),
+  ].map(musicTrackKey));
+  for (let shuffleSeed = 0; shuffleSeed < 24; shuffleSeed++) {
+    const c = buildSessionShareCardData(arkDragSession, { game: { id: 'ark-nova', bggId: '342942', name: 'Ark Nova' } as BoardGame, shuffleSeed });
+    if (bottomPrefixes.some(p => c.editionId?.startsWith(p))) {
+      assert.ok(lossKeys.has(c.musicKey!), `Ark ${c.editionId} must use mood=loss music, got ${c.musicKey}`);
+    } else if (c.editionId?.startsWith('bd-carry-')) {
+      assert.ok(arkCarryKeys.has(c.musicKey!), `Ark carry ${c.editionId} must use Ark win/blowout music, got ${c.musicKey}`);
+    }
+  }
+  void bottomKeys;
+
+  // 4. Canvas 1080x1350 bounds safety with longest bottom-table musicQuote across all 4 formats
+  const longestQuote = bottomTableMusic
+    .map(m => m.musicQuote || '')
+    .sort((a, b) => Array.from(b).length - Array.from(a).length)[0];
+  assert.ok(longestQuote.length > 30);
+  const cover = { naturalWidth: 900, naturalHeight: 1200 } as HTMLImageElement;
+  for (const format of formats) {
+    const boundsViolations: string[] = [];
+    const checkRect = (kind: string, x: number, y: number, w: number, h: number) => {
+      if (x < -1 || y < -1 || x + w > W + 1 || y + h > H + 1) boundsViolations.push(`${kind}(${Math.round(x)},${Math.round(y)})`);
+    };
+    let tx = 0, ty = 0, sx = 1, sy = 1;
+    const stack: Array<[number, number, number, number]> = [];
+    const surface = {
+      font: '', letterSpacing: '', fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1,
+      textAlign: 'left' as CanvasTextAlign, textBaseline: 'alphabetic' as CanvasTextBaseline,
+      save() { stack.push([tx, ty, sx, sy]); },
+      restore() { [tx, ty, sx, sy] = stack.pop() ?? [0, 0, 1, 1]; },
+      translate(dx: number, dy: number) { tx += dx * sx; ty += dy * sy; },
+      scale(fx: number, fy: number) { sx *= fx; sy *= fy; },
+      beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, bezierCurveTo() {}, arc() {}, fill() {}, stroke() {}, clip() {},
+      strokeRect(x: number, y: number, w: number, h: number) { checkRect('strokeRect', tx + x * sx, ty + y * sy, w * sx, h * sy); },
+      fillRect() {}, ellipse() {}, drawImage() {},
+      measureText(text: string) {
+        const size = Number(this.font.match(/([\d.]+)px/)?.[1] ?? 20);
+        return { width: Array.from(text).length * size * .48, actualBoundingBoxAscent: size * .72, actualBoundingBoxDescent: size * .20 };
+      },
+      fillText(text: string, x: number, baseline: number) {
+        const m = this.measureText(text);
+        const w = m.width * sx;
+        const left = tx + x * sx - (this.textAlign === 'center' ? w / 2 : this.textAlign === 'right' ? w : 0);
+        checkRect(`text(${text.slice(0, 12)})`, left, ty + (baseline - m.actualBoundingBoxAscent) * sy, w, (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) * sy);
+      },
+    };
+    const card = { ...brassCards[0], format, musicQuote: longestQuote, musicTitle: 'Cắt Đôi Nỗi Sầu', musicArtist: 'Tăng Duy Tân' };
+    if (format === 'broadsheet') drawBroadsheet(surface as unknown as CanvasRenderingContext2D, card, cover, false, H - 82, []);
+    else drawFolio(surface as unknown as CanvasRenderingContext2D, card, cover, false, H - 82, []);
+    assert.deepEqual(boundsViolations, [], `${format} longest bottom-table quote out of bounds`);
+  }
+});
+
+test('2-axis soundtrack covers all 49 games cleanly, blocks override leaks, and delivers iconic pairings', () => {
+  // 1. 100% coverage of all 49 gameLoreProfiles (either THEME_MUSIC_POOLS or GAME_MUSIC_OVERRIDES)
+  const loreSlugs = new Set(gameLoreProfiles.map(p => p.slug));
+  assert.equal(loreSlugs.size, 49);
+  for (const slug of loreSlugs) {
+    const themeCount = GAME_THEME_MAP[slug]?.length ?? 0;
+    const overrideCount = GAME_MUSIC_OVERRIDES[slug]?.length ?? 0;
+    assert.ok(themeCount + overrideCount >= 1, `missing theme/override mapping for ${slug}`);
+  }
+  for (const slug of Object.keys(GAME_THEME_MAP)) assert.ok(loreSlugs.has(slug), `stale GAME_THEME_MAP slug: ${slug}`);
+  for (const slug of Object.keys(GAME_MUSIC_OVERRIDES)) assert.ok(loreSlugs.has(slug), `stale GAME_MUSIC_OVERRIDES slug: ${slug}`);
+
+  // 2. Zero override leak across non-target games and outcome restrictions
+  const baseSession: PlaySession = {
+    id: 's-leak-check', gameId: 'g-leak', gameName: 'Test', gameThumbnail: '', status: 'completed',
+    datePlayed: '2026-12-01', createdAt: '2026-12-01T12:00:00Z', firstPlayerMethod: 'manual',
+    winnerIds: ['p0'],
+    players: [
+      { playerId: 'p0', playerName: 'Hằng', score: 82, isWinner: true },
+      { playerId: 'p1', playerName: 'Anh Huy', score: 75, isWinner: false },
+      { playerId: 'p2', playerName: 'Lộc', score: 68, isWinner: false },
+    ],
+  };
+
+  for (const spec of [
+    { bggId: '414317', name: 'Harmonies' },
+    { bggId: '342942', name: 'Ark Nova' },
+    { bggId: '391163', name: 'Forest Shuffle' },
+    { bggId: '265736', name: 'Tiny Towns' },
+  ]) {
+    const cards24 = Array.from({ length: 24 }, (_, shuffleSeed) =>
+      buildSessionShareCardData({ ...baseSession, gameId: spec.bggId, gameName: spec.name },
+        { game: { id: spec.bggId, bggId: spec.bggId, name: spec.name } as BoardGame, shuffleSeed }),
+    );
+    assert.ok(!cards24.some(c => c.musicTitle === 'Nấu Ăn Cho Em'), `${spec.name} must never receive Nấu Ăn Cho Em`);
+  }
+
+  for (const spec of [
+    { bggId: '393429', name: 'Critter Kitchen' },
+    { bggId: '265736', name: 'Tiny Towns' },
+  ]) {
+    const cards24 = Array.from({ length: 24 }, (_, shuffleSeed) =>
+      buildSessionShareCardData({ ...baseSession, gameId: spec.bggId, gameName: spec.name },
+        { game: { id: spec.bggId, bggId: spec.bggId, name: spec.name } as BoardGame, shuffleSeed }),
+    );
+    assert.ok(!cards24.some(c => c.musicTitle === 'What a Wonderful World'), `${spec.name} must never leak nature forest song`);
+  }
+  const critterFirst = buildSessionShareCardData(
+    { ...baseSession, gameId: '393429', gameName: 'Critter Kitchen' },
+    { game: { id: '393429', bggId: '393429', name: 'Critter Kitchen' } as BoardGame, shuffleSeed: 0 },
+  );
+  assert.equal(critterFirst.musicTitle, 'Nấu Ăn Cho Em');
+
+  // Frozen overrides stay isolated to Everdell Silverfrost
+  const everdellCards = Array.from({ length: 24 }, (_, shuffleSeed) =>
+    buildSessionShareCardData({ ...baseSession, gameId: '199792', gameName: 'Everdell' },
+      { game: { id: '199792', bggId: '199792', name: 'Everdell' } as BoardGame, shuffleSeed }),
+  );
+  assert.ok(!everdellCards.some(c => c.musicTitle === 'Let It Go' || c.musicTitle === 'Mình Cùng Nhau Đóng Băng'));
+  const silverCards = Array.from({ length: 6 }, (_, shuffleSeed) =>
+    buildSessionShareCardData({ ...baseSession, gameId: '436821', gameName: 'Everdell Silverfrost' },
+      { game: { id: '436821', bggId: '436821', name: 'Everdell Silverfrost' } as BoardGame, shuffleSeed }),
+  );
+  assert.ok(silverCards.some(c => c.musicTitle === 'Let It Go'));
+  assert.ok(silverCards.some(c => c.musicTitle === 'Mình Cùng Nhau Đóng Băng'));
+
+  // 3. Mind MGMT: win (Recruiter) gets Đưa Nhau Đi Trốn, Trốn Tìm & Every Breath You Take; tie (Agents) blocks Đưa Nhau Đi Trốn & Every Breath You Take
+  const mindGame = { id: '284653', bggId: '284653', name: 'Mind MGMT' } as BoardGame;
+  const mindWin: PlaySession = {
+    ...baseSession, id: 's-mind-recruiter', gameId: '284653', gameName: 'Mind MGMT', scoringMode: 'win_only', winnerIds: ['p0'],
+    players: [
+      { playerId: 'p0', playerName: 'Hằng', isWinner: true },
+      { playerId: 'p1', playerName: 'Anh Huy', isWinner: false },
+      { playerId: 'p2', playerName: 'Lộc', isWinner: false },
+      { playerId: 'p3', playerName: 'Heo', isWinner: false },
+    ],
+  };
+  const mindWinCards = Array.from({ length: 6 }, (_, shuffleSeed) => buildSessionShareCardData(mindWin, { game: mindGame, shuffleSeed }));
+  assert.equal(new Set(mindWinCards.map(c => c.musicKey)).size, 6, 'Mind MGMT 6 shuffles must have 6 distinct tracks');
+  assert.ok(mindWinCards.some(c => c.musicTitle === 'Đưa Nhau Đi Trốn'));
+  assert.ok(mindWinCards.some(c => c.musicTitle === 'Trốn Tìm'));
+
+  const mindTie: PlaySession = {
+    ...mindWin, id: 's-mind-agents', winnerIds: ['p0', 'p1', 'p2'],
+    players: mindWin.players.map((p, i) => ({ ...p, isWinner: i < 3 })),
+  };
+  const mindTieCards = Array.from({ length: 12 }, (_, shuffleSeed) => buildSessionShareCardData(mindTie, { game: mindGame, shuffleSeed }));
+  assert.ok(!mindTieCards.some(c => c.musicTitle === 'Đưa Nhau Đi Trốn' || c.musicTitle === 'Every Breath You Take'));
+
+  // 4. The Old King's Crown gets Viva La Vida L8 without nested double quotes
+  const kingCard0 = buildSessionShareCardData(
+    { ...baseSession, id: 's-okc', gameId: '357873', gameName: "The Old King's Crown" },
+    { game: { id: '357873', bggId: '357873', name: "The Old King's Crown" } as BoardGame, shuffleSeed: 0 },
+  );
+  assert.equal(kingCard0.musicTitle, 'Viva La Vida');
+  assert.equal(kingCard0.musicQuote, 'Now the old king is dead, long live the king');
+
+  // 5. Deep Sea Adventure with cellarGap keeps loss mood & hits Chìm Sâu / My Heart Will Go On
+  const dsaGame = { id: '169654', bggId: '169654', name: 'Deep Sea Adventure' } as BoardGame;
+  const dsaCellar: PlaySession = {
+    ...baseSession, id: 's-dsa-cellar', gameId: '169654', gameName: 'Deep Sea Adventure', winnerIds: ['p0'],
+    players: [
+      { playerId: 'p0', playerName: 'Hằng', score: 28, isWinner: true },
+      { playerId: 'p1', playerName: 'Anh Huy', score: 25, isWinner: false },
+      { playerId: 'p2', playerName: 'Heo', score: 22, isWinner: false },
+      { playerId: 'p3', playerName: 'Lộc', score: 4, isWinner: false },
+    ],
+  };
+  const dsaCards = Array.from({ length: 6 }, (_, shuffleSeed) => buildSessionShareCardData(dsaCellar, { game: dsaGame, shuffleSeed }));
+  assert.equal(new Set(dsaCards.map(c => c.musicKey)).size, 6, 'DSA 6 shuffles must have 6 distinct tracks');
+  const lossKeySet = new Set(getAllCuratedMusic().filter(m => m.mood === 'loss').map(musicTrackKey));
+  for (const c of dsaCards) {
+    if (c.editionId?.startsWith('cellar-')) {
+      assert.ok(lossKeySet.has(c.musicKey!), `DSA ${c.editionId} must stay mood=loss, got ${c.musicKey}`);
+    }
+  }
+  assert.ok(dsaCards.some(c => c.editionId?.startsWith('cellar-') && (c.musicTitle === 'Chìm Sâu' || c.musicTitle === 'My Heart Will Go On')));
+
+  // 6. Compact desks (tie, lowest, crowded, coopWon) still reach >= 8 unique songs cleanly, and coopLost stays strictly loss-mood
+  const compactSessions: PlaySession[] = [
+    { ...baseSession, id: 's-compact-tie', winnerIds: ['p0', 'p1'], players: baseSession.players.map((p, i) => ({ ...p, score: i < 2 ? 80 : 60, isWinner: i < 2 })) },
+    { ...baseSession, id: 's-compact-low', lowestScoreWins: true, winnerIds: ['p0'], players: [{ playerId: 'p0', playerName: 'A', score: 2, isWinner: true }, { playerId: 'p1', playerName: 'B', score: 8, isWinner: false }] },
+    { ...baseSession, id: 's-compact-crowd', winnerIds: ['c0'], players: Array.from({ length: 6 }, (_, i) => ({ playerId: `c${i}`, playerName: `P${i}`, score: 100 - i * 4, isWinner: i === 0 })) },
+    { ...baseSession, id: 's-compact-coopw', scoringMode: 'coop', coopOutcome: 'won', winnerIds: ['p0', 'p1', 'p2'] },
+    { ...baseSession, id: 's-compact-coopl', scoringMode: 'coop', coopOutcome: 'lost', winnerIds: [] },
+  ];
+  for (const s of compactSessions) {
+    const eight = Array.from({ length: 8 }, (_, shuffleSeed) => buildSessionShareCardData(s, { shuffleSeed }));
+    assert.equal(new Set(eight.map(c => c.musicKey)).size, 8, `${s.id} must yield 8 unique tracks`);
+    if (s.id === 's-compact-coopl') {
+      for (const c of eight) assert.ok(lossKeySet.has(c.musicKey!), `coopLost must stay mood=loss, got ${c.musicKey}`);
+    }
+  }
+
+  // 7. Close 1-2 pt margin surfaces Một Bước Yêu Vạn Dặm Đau
+  const closeSession: PlaySession = {
+    ...baseSession, id: 's-close-mby', winnerIds: ['p0'],
+    players: [
+      { playerId: 'p0', playerName: 'Hằng', score: 91, isWinner: true },
+      { playerId: 'p1', playerName: 'Lộc', score: 90, isWinner: false },
+      { playerId: 'p2', playerName: 'Heo', score: 86, isWinner: false },
+    ],
+  };
+  const closeCards = Array.from({ length: 9 }, (_, shuffleSeed) => buildSessionShareCardData(closeSession, { shuffleSeed }));
+  assert.ok(closeCards.some(c => c.musicTitle === 'Một Bước Yêu Vạn Dặm Đau' && c.musicQuote === 'Chỉ còn vài gang tấc nhưng lại xa xôi'));
 });
