@@ -16,7 +16,7 @@ import {
   isWinOnlySession,
   resolveLowestScoreWins,
 } from './utils';
-import { buildSessionShareCardData, buildProxiedImageUrl, getShareCardHonourees, resolveShareEditorialWords, interpolateShareEditorial, resolveActiveContextPools, MAX_CUSTOM_DISPATCH, type Newsroom, type ShareCardFormat } from './shareCard';
+import { analyzeBottomTable, buildSessionShareCardData, buildProxiedImageUrl, getShareCardHonourees, resolveShareEditorialWords, interpolateShareEditorial, resolveActiveContextPools, MAX_CUSTOM_DISPATCH, type Newsroom, type ShareCardFormat } from './shareCard';
 import { pushRecent } from './shareCardHistory';
 
 const editorialFacts = (overrides: Partial<Newsroom> = {}): Newsroom => ({
@@ -1375,17 +1375,26 @@ test('a scored name yields its last word before a dotted leader shrinks to one d
   assert.ok(140 - measure(rows.at(-1)!) >= 46, 'reserve room for the leader and both clearances');
 });
 
-test('edition bank has 116 hand-written, distinct friend-table editions with zero template repetition', () => {
+test('edition bank has 136 hand-written, distinct friend-table editions with zero template repetition', () => {
   let total = 0;
   const global5Grams = new Map<string, number>();
   const wordsOf = (str: string) => str.toLowerCase().replace(/\{[^}]+\}/g, '').match(/[a-z']+/g) ?? [];
   for (const [pool, items] of [...Object.entries(editions), ...Object.entries(contextEditions)]) {
     total += items.length;
-    assert.equal(items.length, pool in editions ? 10 : 6, pool);
+    const expectedCount = pool in editions || pool === 'recordLow' || pool === 'cellarGap' ? 10 : 6;
+    assert.equal(items.length, expectedCount, pool);
+    if (pool === 'recordLow' || pool === 'cellarGap') {
+      assert.equal(items.filter(item => item.scoring === 'high').length, 6, `${pool} high variants`);
+      assert.equal(items.filter(item => item.scoring === 'low').length, 4, `${pool} low variants`);
+    }
     for (const field of ['id', 'headline', 'subhead', 'dispatch', 'footer'] as const) assert.equal(new Set(items.map(item => item[field])).size, items.length, `${pool}/${field}`);
     for (const item of items) {
       const copy = [item.headline, item.subhead, item.dispatch, item.footer].join(' ');
       assert.doesNotMatch(copy, /\b(he|she|him|her|his|tonight|evening|midnight|golf|baseball)\b/i);
+      if (pool === 'recordLow' || pool === 'cellarGap') {
+        assert.doesNotMatch(copy, /\b\d+\s*(?:am|pm)\b/i, `${item.id} clock time forbidden`);
+        assert.ok(copy.includes('{last}') && copy.includes('{lastScore}'), `${item.id} must call out {last} and {lastScore}`);
+      }
       assert.ok(!(copy.includes('{runnerUp}') && copy.includes('{last}')), `${item.id} mixes runnerUp & last`);
       assert.ok(item.dispatch.length >= 110 && item.dispatch.length <= 180, `${item.id} dispatch length ${item.dispatch.length}`);
       assert.equal((item.dispatch.match(/[.!?](?:\s|$)/g) ?? []).length, 2, `${item.id} needs two sentences`);
@@ -1404,7 +1413,7 @@ test('edition bank has 116 hand-written, distinct friend-table editions with zer
   }
   const repeated = [...global5Grams.entries()].filter(([, count]) => count >= 3);
   assert.deepEqual(repeated, [], 'repeated 5-word boilerplate across editions');
-  assert.equal(total, 116);
+  assert.equal(total, 136);
 });
 
 test('game-specific rulebook lore covers all 49 games cleanly without token bugs or boilerplate', () => {
@@ -1628,7 +1637,7 @@ test('game-specific rulebook lore covers all 49 games cleanly without token bugs
   }
 });
 
-test('breakdown templates pass all quality guards and maintain global 323-edition integrity', () => {
+test('breakdown templates pass all quality guards and maintain global 343-edition integrity', () => {
   assert.ok(breakdownEditions.filter(e => e.signal === 'breakdownCarry' && e.variant === 'high').length >= 5);
   assert.ok(breakdownEditions.filter(e => e.signal === 'breakdownCarry' && e.variant === 'low').length >= 4);
   assert.ok(breakdownEditions.filter(e => e.signal === 'breakdownSwing').length >= 5);
@@ -1642,7 +1651,7 @@ test('breakdown templates pass all quality guards and maintain global 323-editio
     ...gameLoreProfiles.flatMap(p => p.editions),
     ...breakdownEditions,
   ];
-  assert.equal(new Set(allCombined.map(e => e.id)).size, allCombined.length, 'all 323 edition IDs must be globally unique');
+  assert.equal(new Set(allCombined.map(e => e.id)).size, allCombined.length, 'all 343 edition IDs must be globally unique');
 
   const supported = resolveShareEditorialWords(editorialFacts());
   const wordsOf = (str: string) => str.toLowerCase().replace(/\{[^}]+\}/g, '').match(/[a-z']+/g) ?? [];
@@ -1688,7 +1697,7 @@ test('breakdown templates pass all quality guards and maintain global 323-editio
       global5Grams.set(phrase, (global5Grams.get(phrase) ?? 0) + 1);
     }
   }
-  assert.deepEqual([...global5Grams.entries()].filter(([, count]) => count >= 3), [], 'repeated 5-word boilerplate across all 323 editions');
+  assert.deepEqual([...global5Grams.entries()].filter(([, count]) => count >= 3), [], 'repeated 5-word boilerplate across all 343 editions');
 });
 
 test('shareCardBreakdown detects carry, swing, drag, lowestScoreWins, Ark Nova math, and ignores ties/coop/flat', () => {
@@ -2074,4 +2083,274 @@ test('buildSessionShareCardData: strips raw ISO timestamps from barcode, colopho
   assert.ok(!data.colophonText.includes('T13:07'));
   assert.ok(data.colophonText.includes('PLAY #1'));
   assert.equal(data.locationName, 'Quán Cà Phê Đá');
+});
+
+test('Brass Birmingham 4-player (146, 142, 133, 86 at Play #24) triggers recordLow & cellarGap in first 3 shuffles', () => {
+  const brassGame = {
+    id: 'g-brass',
+    bggId: '224517',
+    name: 'Brass: Birmingham',
+    status: 'own',
+  } as unknown as BoardGame;
+
+  const priorSessions: PlaySession[] = Array.from({ length: 23 }, (_, i) => ({
+    id: `s-brass-${i + 1}`,
+    gameId: 'g-brass',
+    gameName: 'Brass: Birmingham',
+    gameThumbnail: '',
+    status: 'completed',
+    datePlayed: `2026-01-${String(i + 1).padStart(2, '0')}`,
+    createdAt: `2026-01-${String(i + 1).padStart(2, '0')}T12:00:00Z`,
+    firstPlayerMethod: 'manual',
+    players: [
+      { playerId: 'hang', playerName: 'Hằng', score: 155, isWinner: true },
+      { playerId: 'huy', playerName: 'Anh Huy', score: 138, isWinner: false },
+      { playerId: 'heo', playerName: 'Heo', score: 120, isWinner: false },
+      { playerId: 'loc', playerName: 'Lộc', score: i === 5 ? 95 : 102 + (i % 10), isWinner: false },
+    ],
+  }));
+
+  const play24: PlaySession = {
+    id: 's-brass-24',
+    gameId: 'g-brass',
+    gameName: 'Brass: Birmingham',
+    gameThumbnail: '',
+    status: 'completed',
+    datePlayed: '2026-02-01',
+    createdAt: '2026-02-01T14:00:00Z',
+    firstPlayerMethod: 'manual',
+    winnerIds: ['hang'],
+    players: [
+      { playerId: 'hang', playerName: 'Hằng', score: 146, isWinner: true },
+      { playerId: 'huy', playerName: 'Anh Huy', score: 142, isWinner: false },
+      { playerId: 'heo', playerName: 'Heo', score: 133, isWinner: false },
+      { playerId: 'loc', playerName: 'Lộc', score: 86, isWinner: false },
+    ],
+  };
+
+  const allSessions = [...priorSessions, play24];
+  const cards = [0, 1, 2, 3].map((shuffleSeed) =>
+    buildSessionShareCardData(play24, { game: brassGame, allSessions, shuffleSeed }),
+  );
+
+  assert.equal(cards[0].playNumber, 24);
+  assert.equal(cards[0].isNewRecordLow, true);
+  assert.equal(cards[0].hasCellarGap, true);
+  assert.ok(cards[0].editionId?.startsWith('rec-low-') && !cards[0].editionId.includes('worst'), `seed 0 expected rec-low-* (high), got ${cards[0].editionId}`);
+  assert.ok(cards[1].editionId?.startsWith('cellar-') && !cards[1].editionId.startsWith('cellar-low-'), `seed 1 expected cellar-* (high), got ${cards[1].editionId}`);
+  assert.ok(cards[2].editionId?.startsWith('lore-brass-birmingham-'), `seed 2 expected brass lore, got ${cards[2].editionId}`);
+  assert.ok(cards[3].editionId?.startsWith('rec-low-') && cards[3].editionId !== cards[0].editionId, `seed 3 expected distinct rec-low-*, got ${cards[3].editionId}`);
+
+  const s0Copy = [cards[0].headline, cards[0].subhead, cards[0].dispatch, cards[0].footer].join(' ');
+  const s1Copy = [cards[1].headline, cards[1].subhead, cards[1].dispatch, cards[1].footer].join(' ');
+  assert.ok(s0Copy.includes('Lộc') && s0Copy.includes('86'), 'recordLow card must call out Lộc and 86');
+  assert.ok(s1Copy.includes('Lộc') && s1Copy.includes('86') && s1Copy.includes('47'), 'cellarGap card must call out Lộc, 86, and 47-pt cellar gap');
+
+  // 24 shuffles never leak unresolved tokens
+  for (let shuffleSeed = 0; shuffleSeed < 24; shuffleSeed++) {
+    const card = buildSessionShareCardData(play24, { game: brassGame, allSessions, shuffleSeed });
+    for (const field of ['headline', 'subhead', 'dispatch', 'footer'] as const) {
+      assert.doesNotMatch(card[field], /\{[^{}]*\}|\bundefined\b|\bNaN\b|\bInfinity\b|\bunknown\b|\bn\/a\b/);
+    }
+  }
+
+  // With a dominant breakdown signal: seed 0 = bd-*, seed 1 = rec-low-*, seed 2 = cellar-*
+  const play24WithBd: PlaySession = {
+    ...play24,
+    id: 's-brass-24-bd',
+    players: [
+      { playerId: 'hang', playerName: 'Hằng', score: 146, isWinner: true, scoreBreakdown: { canal_links: 24, canal_industries: 28, rail_links: 34, rail_industries: 60 } },
+      { playerId: 'huy', playerName: 'Anh Huy', score: 142, isWinner: false, scoreBreakdown: { canal_links: 36, canal_industries: 34, rail_links: 42, rail_industries: 30 } },
+      { playerId: 'heo', playerName: 'Heo', score: 133, isWinner: false, scoreBreakdown: { canal_links: 33, canal_industries: 35, rail_links: 35, rail_industries: 30 } },
+      { playerId: 'loc', playerName: 'Lộc', score: 86, isWinner: false, scoreBreakdown: { canal_links: 20, canal_industries: 22, rail_links: 22, rail_industries: 22 } },
+    ],
+  };
+  const bdCards = [0, 1, 2].map((shuffleSeed) =>
+    buildSessionShareCardData(play24WithBd, { game: brassGame, allSessions: [...priorSessions, play24WithBd], shuffleSeed }),
+  );
+  assert.ok(isBreakdownEditionId(bdCards[0].editionId), `with breakdown: seed 0 expected bd-*, got ${bdCards[0].editionId}`);
+  assert.ok(bdCards[1].editionId?.startsWith('rec-low-'), `with breakdown: seed 1 expected rec-low-*, got ${bdCards[1].editionId}`);
+  assert.ok(bdCards[2].editionId?.startsWith('cellar-'), `with breakdown: seed 2 expected cellar-*, got ${bdCards[2].editionId}`);
+
+  // Anti-repeat: seenEditionIds pushes each bucket smoothly to its next unseen edition
+  const seen = [cards[0].editionId!, cards[1].editionId!, cards[2].editionId!];
+  const nextOpening = [0, 1, 2].map((shuffleSeed) =>
+    buildSessionShareCardData(play24, { game: brassGame, allSessions, shuffleSeed, seenEditionIds: seen }),
+  );
+  assert.ok(nextOpening[0].editionId?.startsWith('rec-low-') && !seen.includes(nextOpening[0].editionId));
+  assert.ok(nextOpening[1].editionId?.startsWith('cellar-') && !seen.includes(nextOpening[1].editionId));
+  assert.ok(nextOpening[2].editionId?.startsWith('lore-brass-birmingham-') && !seen.includes(nextOpening[2].editionId));
+});
+
+test('recordLow and cellarGap honor minimum history, lowestScoreWins, ties, win_only, coop, and draft/pending filters', () => {
+  const brassGame = { id: 'g-brass', bggId: '224517', name: 'Brass: Birmingham', status: 'own' } as unknown as BoardGame;
+  const makePrior = (id: string, scores: number[], overrides: Partial<PlaySession> = {}): PlaySession => ({
+    id,
+    gameId: 'g-brass',
+    gameName: 'Brass: Birmingham',
+    gameThumbnail: '',
+    status: 'completed',
+    datePlayed: '2026-01-10',
+    createdAt: `2026-01-10T${id.slice(-2).padStart(2, '0')}:00:00Z`,
+    firstPlayerMethod: 'manual',
+    players: scores.map((score, idx) => ({
+      playerId: `p${idx}`,
+      playerName: `P${idx}`,
+      score,
+      isWinner: idx === 0,
+    })),
+    ...overrides,
+  });
+
+  const currentBrass: PlaySession = {
+    id: 's-cur',
+    gameId: 'g-brass',
+    gameName: 'Brass: Birmingham',
+    gameThumbnail: '',
+    status: 'completed',
+    datePlayed: '2026-02-01',
+    createdAt: '2026-02-01T12:00:00Z',
+    firstPlayerMethod: 'manual',
+    winnerIds: ['p0'],
+    players: [
+      { playerId: 'p0', playerName: 'Hằng', score: 146, isWinner: true },
+      { playerId: 'p1', playerName: 'Anh Huy', score: 142, isWinner: false },
+      { playerId: 'p2', playerName: 'Heo', score: 133, isWinner: false },
+      { playerId: 'p3', playerName: 'Lộc', score: 86, isWinner: false },
+    ],
+  };
+
+  // 1. Only 4 valid prior games + draft/in_progress/pending/1-player malformed sessions -> isNewRecordLow MUST stay false,
+  //    invalid sessions must not corrupt previousWorst; meanwhile cellarGap still fires at seed 1!
+  const sparseHistory: PlaySession[] = [
+    makePrior('01', [140, 120, 100]),
+    makePrior('02', [145, 125, 105]),
+    makePrior('03', [138, 122, 95]),
+    makePrior('04', [150, 130, 110]),
+    makePrior('05', [140, 120, 30], { status: 'draft' }),
+    makePrior('06', [140, 120, 20], { status: 'in_progress' }),
+    makePrior('07', [140, 120, 10], { status: 'pending' as PlaySession['status'] }),
+    { ...makePrior('08', [140, 120, 5]), players: [{ playerId: 'p0', playerName: 'P0', score: 140, isWinner: true }, { playerId: 'p1', playerName: 'P1', score: undefined, isWinner: false }] },
+    makePrior('09', [10]), // 1-player malformed points sheet
+  ];
+  const sparseCard0 = buildSessionShareCardData(currentBrass, { game: brassGame, allSessions: [...sparseHistory, currentBrass], shuffleSeed: 0 });
+  const sparseCard1 = buildSessionShareCardData(currentBrass, { game: brassGame, allSessions: [...sparseHistory, currentBrass], shuffleSeed: 1 });
+  assert.equal(sparseCard0.isNewRecordLow, false);
+  assert.equal(sparseCard0.hasCellarGap, true);
+  assert.ok(sparseCard0.editionId?.startsWith('lore-brass-birmingham-'), `cellarGap-only should open on lore, got ${sparseCard0.editionId}`);
+  assert.ok(sparseCard1.editionId?.startsWith('cellar-'), `cellarGap-only should place cellar-* at seed 1, got ${sparseCard1.editionId}`);
+
+  // Once a 5th valid prior game arrives (even with previousWorst = 95 still untouched by draft/pending/malformed sessions), recordLow activates!
+  const fiveValid = [...sparseHistory, makePrior('10', [141, 130, 99])];
+  const activeCard = buildSessionShareCardData(currentBrass, { game: brassGame, allSessions: [...fiveValid, currentBrass], shuffleSeed: 0 });
+  assert.equal(activeCard.isNewRecordLow, true);
+  assert.equal(analyzeBottomTable({
+    desk: 'standard', mode: 'points', gameTitle: 'Brass', lowest: false,
+    isNewRecordLow: true, previousWorstScore: 95,
+    roster: currentBrass.players.map(p => ({ name: p.playerName, score: p.score, won: !!p.isWinner })),
+  }).recordLowGap, 9);
+
+  // 2. Tying previousWorst (86) or scoring higher than previousWorst (90) does NOT trigger recordLow
+  const tiedPrevWorst = buildSessionShareCardData(
+    { ...currentBrass, players: currentBrass.players.map(p => p.playerId === 'p3' ? { ...p, score: 95 } : p) },
+    { game: brassGame, allSessions: fiveValid },
+  );
+  assert.equal(tiedPrevWorst.isNewRecordLow, false);
+
+  // 3. Balanced / close / linear / 2-player tables do NOT trigger cellarGap
+  for (const scores of [
+    [146, 142, 136, 130],
+    [146, 145, 144, 128],
+    [100, 80, 60],
+    [146, 86],
+  ]) {
+    const balanced: PlaySession = {
+      ...currentBrass,
+      id: `bal-${scores.join('-')}`,
+      players: scores.map((score, i) => ({ playerId: `p${i}`, playerName: `P${i}`, score, isWinner: i === 0 })),
+    };
+    assert.equal(buildSessionShareCardData(balanced, { game: brassGame }).hasCellarGap, false, `scores ${scores.join(',')} should not trigger cellarGap`);
+  }
+
+  // 4. Tied last place disables BOTH recordLow and cellarGap cleanly
+  const tiedLast: PlaySession = {
+    ...currentBrass,
+    id: 's-tied-last',
+    players: [
+      { playerId: 'p0', playerName: 'Hằng', score: 146, isWinner: true },
+      { playerId: 'p1', playerName: 'Anh Huy', score: 142, isWinner: false },
+      { playerId: 'p2', playerName: 'Heo', score: 86, isWinner: false },
+      { playerId: 'p3', playerName: 'Lộc', score: 86, isWinner: false },
+    ],
+  };
+  const tiedLastCard = buildSessionShareCardData(tiedLast, { game: brassGame, allSessions: [...fiveValid, tiedLast] });
+  assert.equal(tiedLastCard.isNewRecordLow, false);
+  assert.equal(tiedLastCard.hasCellarGap, false);
+
+  // 5. lowestScoreWins (Durian 4p: 2, 4, 6, 19 at Play #6, prior worst 15) -> uses low-scoring variants only
+  const durianGame = { id: 'g-durian', bggId: '307963', name: 'Durian', status: 'own' } as unknown as BoardGame;
+  const durianPrior: PlaySession[] = Array.from({ length: 5 }, (_, i) => ({
+    id: `s-dur-${i + 1}`,
+    gameId: 'g-durian',
+    gameName: 'Durian',
+    gameThumbnail: '',
+    status: 'completed',
+    lowestScoreWins: true,
+    datePlayed: `2026-01-${String(i + 1).padStart(2, '0')}`,
+    createdAt: `2026-01-${String(i + 1).padStart(2, '0')}T12:00:00Z`,
+    firstPlayerMethod: 'manual',
+    players: [
+      { playerId: 'p0', playerName: 'Hằng', score: 2, isWinner: true },
+      { playerId: 'p1', playerName: 'Huy', score: 6, isWinner: false },
+      { playerId: 'p2', playerName: 'Lộc', score: i === 2 ? 15 : 10 + i, isWinner: false },
+    ],
+  }));
+  const durianPlay6: PlaySession = {
+    id: 's-dur-6',
+    gameId: 'g-durian',
+    gameName: 'Durian',
+    gameThumbnail: '',
+    status: 'completed',
+    lowestScoreWins: true,
+    datePlayed: '2026-02-01',
+    createdAt: '2026-02-01T12:00:00Z',
+    firstPlayerMethod: 'manual',
+    winnerIds: ['p0'],
+    players: [
+      { playerId: 'p0', playerName: 'Hằng', score: 2, isWinner: true },
+      { playerId: 'p1', playerName: 'Huy', score: 4, isWinner: false },
+      { playerId: 'p2', playerName: 'Heo', score: 6, isWinner: false },
+      { playerId: 'p3', playerName: 'Lộc', score: 19, isWinner: false },
+    ],
+  };
+  const durianCard0 = buildSessionShareCardData(durianPlay6, { game: durianGame, allSessions: [...durianPrior, durianPlay6], shuffleSeed: 0 });
+  const durianCard1 = buildSessionShareCardData(durianPlay6, { game: durianGame, allSessions: [...durianPrior, durianPlay6], shuffleSeed: 1 });
+  assert.equal(durianCard0.isNewRecordLow, true);
+  assert.equal(durianCard0.hasCellarGap, true);
+  assert.ok(durianCard0.editionId?.startsWith('rec-low-worst-'), `lowestScoreWins expected rec-low-worst-*, got ${durianCard0.editionId}`);
+  assert.ok(durianCard1.editionId?.startsWith('cellar-low-'), `lowestScoreWins expected cellar-low-*, got ${durianCard1.editionId}`);
+  for (let shuffleSeed = 0; shuffleSeed < 24; shuffleSeed++) {
+    const c = buildSessionShareCardData(durianPlay6, { game: durianGame, allSessions: [...durianPrior, durianPlay6], shuffleSeed });
+    for (const field of ['headline', 'subhead', 'dispatch', 'footer'] as const) {
+      assert.doesNotMatch(c[field], /\{[^{}]*\}|\bundefined\b|\bNaN\b|\bInfinity\b|\bunknown\b|\bn\/a\b/);
+    }
+  }
+
+  // 6. win_only and coop ignore recordLow and cellarGap completely even with >= 5 prior games
+  const winOnlyCard = buildSessionShareCardData(
+    { ...currentBrass, id: 's-wo', scoringMode: 'win_only' },
+    { game: brassGame, allSessions: fiveValid },
+  );
+  const coopWonCard = buildSessionShareCardData(
+    { ...currentBrass, id: 's-cw', scoringMode: 'coop', coopOutcome: 'won' },
+    { game: brassGame, allSessions: fiveValid },
+  );
+  const coopLostCard = buildSessionShareCardData(
+    { ...currentBrass, id: 's-cl', scoringMode: 'coop', coopOutcome: 'lost', winnerIds: [] },
+    { game: brassGame, allSessions: fiveValid },
+  );
+  for (const card of [winOnlyCard, coopWonCard, coopLostCard]) {
+    assert.equal(card.isNewRecordLow, false);
+    assert.equal(card.hasCellarGap, false);
+  }
 });

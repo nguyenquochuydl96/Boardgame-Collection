@@ -89,6 +89,8 @@ export interface SessionShareCardData {
   playIndexFormatted: string; // e.g. "Play #42"
   playNumber: number;
   isNewRecord: boolean;
+  isNewRecordLow: boolean;
+  hasCellarGap: boolean;
   lowestScoreWins: boolean;
   calloutBadge: string; // e.g. "★ NEW RECORD", "BIG WIN · +32", "CLOSE CALL · +1", "3 WINNERS"
   winnerGameStreak?: number; // e.g. 3 for 3-win streak on this specific game
@@ -243,7 +245,59 @@ type BaseNewsroom = Parameters<typeof getSoundtrackVi>[0];
 export type Newsroom = Omit<BaseNewsroom, 'roster'> & {
   roster: ReadonlyArray<BaseNewsroom['roster'][number] & { scoreBreakdown?: Record<string, number> }>;
   scoringSheetSnapshot?: ScoringSheetSnapshot;
+  isNewRecordLow?: boolean;
+  previousWorstScore?: number;
 };
+
+export interface BottomTableAnalysis {
+  hasRecordLow: boolean;
+  hasCellarGap: boolean;
+  recordLowGap?: number;
+  cellarGap?: number;
+}
+
+/**
+ * Evaluates bottom-of-table landmarks (`recordLow` and `cellarGap`) independently from
+ * scoreBreakdown, honoring both high-wins and lowestScoreWins directions while ignoring
+ * co-op, win-only, and tied-last outcomes.
+ */
+export function analyzeBottomTable(facts: Newsroom): BottomTableAnalysis {
+  if (facts.mode !== 'points') return { hasRecordLow: false, hasCellarGap: false };
+  const winners = facts.roster.filter(player => player.won);
+  const nonWinners = facts.roster.filter(player => !player.won && Number.isFinite(player.score));
+  const finiteRoster = facts.roster.filter(player => Number.isFinite(player.score));
+  if (!winners.length || !nonWinners.length) return { hasRecordLow: false, hasCellarGap: false };
+
+  const lowest = Boolean(facts.lowest);
+  const rankedOthers = [...nonWinners].sort((a, b) => (lowest ? a.score! - b.score! : b.score! - a.score!));
+  const lastScore = rankedOthers.at(-1)!.score!;
+  const uniqueNonWinnerLast = rankedOthers.filter(player => player.score === lastScore).length === 1;
+  const uniqueOverallWorst = finiteRoster.filter(player => player.score === lastScore).length === 1 &&
+    finiteRoster.every(player => player.score === lastScore || (lowest ? player.score! < lastScore : player.score! > lastScore));
+  if (!uniqueNonWinnerLast || !uniqueOverallWorst) return { hasRecordLow: false, hasCellarGap: false };
+
+  const prevWorst = facts.previousWorstScore;
+  const beatsPrevWorst = Number.isFinite(prevWorst) && (lowest ? lastScore > prevWorst! : lastScore < prevWorst!);
+  const hasRecordLow = Boolean(facts.isNewRecordLow && beatsPrevWorst);
+  const recordLowGap = beatsPrevWorst ? Math.abs(lastScore - prevWorst!) : undefined;
+
+  let hasCellarGap = false;
+  let cellarGap: number | undefined;
+  if (finiteRoster.length >= 3) {
+    const sortedScores = finiteRoster.map(player => player.score!).sort((a, b) => (lowest ? a - b : b - a));
+    const bestScore = sortedScores[0];
+    const penultimateScore = sortedScores[sortedScores.length - 2];
+    const totalSpread = lowest ? lastScore - bestScore : bestScore - lastScore;
+    const packSpread = lowest ? penultimateScore - bestScore : bestScore - penultimateScore;
+    const drop = lowest ? lastScore - penultimateScore : penultimateScore - lastScore;
+    const scaleRef = Math.max(1, Math.abs(bestScore), Math.abs(lastScore));
+    const isSignificantDrop = (drop >= 15 && drop / scaleRef >= 0.15) || (drop >= 8 && drop / scaleRef >= 0.25);
+    hasCellarGap = totalSpread >= 10 && isSignificantDrop && drop / totalSpread >= 0.45 && drop >= packSpread * 1.5;
+    if (drop > 0) cellarGap = drop;
+  }
+
+  return { hasRecordLow, hasCellarGap, recordLowGap, cellarGap };
+}
 
 /** "2h 17m", "45m", "2h". Empty when there is nothing worth printing. */
 export function formatDuration(totalMinutes: number): string {
@@ -276,6 +330,7 @@ export function resolveShareEditorialWords(facts: Newsroom) {
   const duration = Number.isFinite(minutes) && minutes! > 0 ? formatDuration(minutes!) : '';
   const streak = facts.winnerGameStreak;
   const breakdown = analyzeShareCardBreakdown(facts);
+  const bottom = analyzeBottomTable(facts);
   return {
     winner,
     winner1: coop ? group : winners[0] ? name(winners[0]) : winner,
@@ -285,6 +340,9 @@ export function resolveShareEditorialWords(facts: Newsroom) {
     margin: rawMargin !== undefined && Number.isFinite(rawMargin) && rawMargin >= 0 ? formatNumber(rawMargin) : notApplicable,
     score: Number.isFinite(score) ? formatNumber(score!) : missing,
     lastScore: Number.isFinite(lastScore) ? formatNumber(lastScore!) : missing,
+    prevWorstScore: Number.isFinite(facts.previousWorstScore) ? formatNumber(facts.previousWorstScore!) : missing,
+    recordLowGap: bottom.recordLowGap !== undefined && Number.isFinite(bottom.recordLowGap) ? formatNumber(bottom.recordLowGap) : notApplicable,
+    cellarGap: bottom.cellarGap !== undefined && Number.isFinite(bottom.cellarGap) ? formatNumber(bottom.cellarGap) : notApplicable,
     game: facts.gameTitle.trim() ? facts.gameTitle : 'Untitled Game',
     playerCount: String(facts.roster.length),
     duration: duration || missing,
@@ -315,11 +373,14 @@ export function resolveActiveContextPools(facts: Newsroom): ContextPool[] {
   const winners = facts.roster.filter(player => player.won);
   const minutes = facts.durationMinutes ?? 0;
   const others = points ? facts.roster.filter(player => !player.won && Number.isFinite(player.score)) : [];
+  const bottom = analyzeBottomTable(facts);
   const pools: ContextPool[] = [];
   if (points && !facts.lowest && others.length && Math.min(...others.map(player => player.score!)) < 0) pools.push('negativeLast');
   if (!coop && (facts.winnerGameStreak ?? 0) >= 2) pools.push('streak');
   if (points && facts.isNewRecord && winners.length && Number.isFinite(winners[0].score) &&
     winners.every(player => player.score === winners[0].score)) pools.push('record');
+  if (bottom.hasRecordLow) pools.push('recordLow');
+  if (bottom.hasCellarGap) pools.push('cellarGap');
   if (!coop && Number.isFinite(minutes) && minutes >= 120) pools.push('marathon');
   if (!coop && Number.isFinite(minutes) && minutes > 0 && minutes <= 20) pools.push('blitz');
   if (!coop && facts.roster.length === 2 && winners.length === 1) pools.push('duel');
@@ -368,6 +429,43 @@ interface EditionChoice {
   seenMusicKeys?: readonly string[];
 }
 
+function resolveContextPoolEditions(pool: ContextPool, lowest: boolean): Edition[] {
+  return contextEditions[pool].filter(
+    (item) => !item.scoring || (lowest ? item.scoring === 'low' : item.scoring === 'high'),
+  );
+}
+
+function rotateList<T>(items: readonly T[], offset: number): T[] {
+  if (items.length <= 1) return [...items];
+  const shift = modulo(offset, items.length);
+  return [...items.slice(shift), ...items.slice(0, shift)];
+}
+
+/** Places one opening spotlight item from each active bucket up front, then weaves
+ *  remaining featured items with general desk/context editions without duplicate IDs. */
+function interleaveSpotlight(buckets: ReadonlyArray<readonly Edition[]>, general: readonly Edition[]): Edition[] {
+  const seen = new Set<string>();
+  const out: Edition[] = [];
+  const push = (item: Edition) => {
+    if (seen.has(item.id)) return;
+    seen.add(item.id);
+    out.push(item);
+  };
+
+  for (const bucket of buckets) {
+    if (bucket.length > 0) push(bucket[0]);
+  }
+  const maxBucketLen = buckets.reduce((max, b) => Math.max(max, b.length), 0);
+  let genIdx = 0;
+  for (let round = 1; round < maxBucketLen || genIdx < general.length; round += 1) {
+    for (const bucket of buckets) {
+      if (round < bucket.length) push(bucket[round]);
+    }
+    if (genIdx < general.length) push(general[genIdx++]);
+  }
+  return out;
+}
+
 function selectEdition(facts: Newsroom, sessionKey: number, shuffle: number, choice: EditionChoice = {}) {
   const activeContexts = resolveActiveContextPools(facts);
   const winnersCount = facts.roster.filter(p => p.won).length;
@@ -381,14 +479,63 @@ function selectEdition(facts: Newsroom, sessionKey: number, shuffle: number, cho
     winnersCount,
     activeContexts,
   });
-  const featuredEditions = interleaveGameLore(breakdownItems, gameLore);
-  const everyEdition = interleaveGameLore(featuredEditions, interleave(editions[facts.desk],
-    activeContexts.flatMap(pool => contextEditions[pool])));
-  // Prefer issues and songs this group has not printed yet; only when all of the
-  // candidates have been seen does the wheel start again from the full set.
+  const recordLowItems = activeContexts.includes('recordLow') ? resolveContextPoolEditions('recordLow', facts.lowest) : [];
+  const cellarGapItems = activeContexts.includes('cellarGap') ? resolveContextPoolEditions('cellarGap', facts.lowest) : [];
+  const otherContextItems = activeContexts
+    .filter(pool => pool !== 'recordLow' && pool !== 'cellarGap')
+    .flatMap(pool => resolveContextPoolEditions(pool, facts.lowest));
+
   const seenEditions = new Set(choice.seenEditionIds ?? []), seenMusic = new Set(choice.seenMusicKeys ?? []);
-  const unseenEditions = everyEdition.filter(item => !seenEditions.has(item.id));
-  const articles = unseenEditions.length ? unseenEditions : everyEdition;
+  const primaryKind = breakdownAnalysis?.primary.kind;
+  const hasBottomSpotlight = recordLowItems.length > 0 || cellarGapItems.length > 0;
+
+  let articles: Edition[];
+  let startIndex: number;
+  if (hasBottomSpotlight) {
+    const primaryBd = primaryKind ? breakdownItems.filter(item => item.signal === primaryKind) : [];
+    const secondaryBd = primaryKind ? breakdownItems.filter(item => item.signal !== primaryKind) : breakdownItems;
+    const bdOrdered = [...rotateList(primaryBd, sessionKey), ...rotateList(secondaryBd, sessionKey)];
+    const recLowRot = rotateList(recordLowItems, sessionKey);
+    const cellarRot = rotateList(cellarGapItems, sessionKey);
+    const loreRot = rotateList(gameLore, sessionKey);
+    const generalRot = rotateList(interleave(editions[facts.desk], otherContextItems), sessionKey);
+
+    const orderedBuckets = (bdOrdered.length > 0
+      ? [bdOrdered, recLowRot, cellarRot, loreRot]
+      : recLowRot.length > 0
+        ? [recLowRot, cellarRot, loreRot]
+        : [loreRot, cellarRot]
+    ).filter(bucket => bucket.length > 0);
+
+    const unseenBuckets = orderedBuckets
+      .map(bucket => bucket.filter(item => !seenEditions.has(item.id)))
+      .filter(bucket => bucket.length > 0);
+    const unseenGeneral = generalRot.filter(item => !seenEditions.has(item.id));
+    articles = unseenBuckets.length || unseenGeneral.length
+      ? interleaveSpotlight(unseenBuckets, unseenGeneral)
+      : interleaveSpotlight(orderedBuckets, generalRot);
+    startIndex = 0;
+  } else {
+    const featuredEditions = interleaveGameLore(breakdownItems, gameLore);
+    const everyEdition = interleaveGameLore(featuredEditions, interleave(editions[facts.desk], otherContextItems));
+    // Prefer issues and songs this group has not printed yet; only when all of the
+    // candidates have been seen does the wheel start again from the full set.
+    const unseenEditions = everyEdition.filter(item => !seenEditions.has(item.id));
+    articles = unseenEditions.length ? unseenEditions : everyEdition;
+    const primaryBdIds = new Set(
+      primaryKind ? breakdownItems.filter(item => item.signal === primaryKind).map(item => item.id) : [],
+    );
+    const primaryIndices = articles.map((item, idx) => primaryBdIds.has(item.id) ? idx : -1).filter(idx => idx >= 0);
+    const bdIndices = articles.map((item, idx) => isBreakdownEditionId(item.id) ? idx : -1).filter(idx => idx >= 0);
+    const loreIndices = articles.map((item, idx) => isGameLoreEditionId(item.id) ? idx : -1).filter(idx => idx >= 0);
+    startIndex = primaryIndices.length
+      ? primaryIndices[modulo(sessionKey, primaryIndices.length)]
+      : bdIndices.length
+        ? bdIndices[modulo(sessionKey, bdIndices.length)]
+        : loreIndices.length
+          ? loreIndices[modulo(sessionKey, loreIndices.length)]
+          : modulo(sessionKey, articles.length);
+  }
   // Preserve the full desk article/music cycle. Once its issue is known, a
   // matching context shelf replaces only the soundtrack choice for that issue.
   const deskTracks = getSoundtrackVi(facts);
@@ -397,20 +544,6 @@ function selectEdition(facts: Newsroom, sessionKey: number, shuffle: number, cho
   while (n) [gcd, n] = [n, gcd % n];
   const lap = Math.floor(modulo(shuffle, a * deskM) / (a * deskM / gcd));
   const phase = lap * (gcd === 2 ? 3 : 1);
-  const primaryKind = breakdownAnalysis?.primary.kind;
-  const primaryBdIds = new Set(
-    primaryKind ? breakdownItems.filter(item => item.signal === primaryKind).map(item => item.id) : [],
-  );
-  const primaryIndices = articles.map((item, idx) => primaryBdIds.has(item.id) ? idx : -1).filter(idx => idx >= 0);
-  const bdIndices = articles.map((item, idx) => isBreakdownEditionId(item.id) ? idx : -1).filter(idx => idx >= 0);
-  const loreIndices = articles.map((item, idx) => isGameLoreEditionId(item.id) ? idx : -1).filter(idx => idx >= 0);
-  const startIndex = primaryIndices.length
-    ? primaryIndices[modulo(sessionKey, primaryIndices.length)]
-    : bdIndices.length
-      ? bdIndices[modulo(sessionKey, bdIndices.length)]
-      : loreIndices.length
-        ? loreIndices[modulo(sessionKey, loreIndices.length)]
-        : modulo(sessionKey, a);
   const article = articles[modulo(startIndex + modulo(shuffle, a) + phase, a)];
   const selectedContext = activeContexts.find(pool => contextEditions[pool].some(item => item.id === article.id));
   const everyTrack = selectedContext ? getSoundtrackVi(facts, selectedContext) : deskTracks;
@@ -542,10 +675,14 @@ export function buildSessionShareCardData(
     locationName, venueDateFormatted, durationFormatted, playerCountFormatted, playIndexFormatted,
     playNumber, ticketSerial, ticketBarcode,
     resultStatus,
-    isNewRecord: false, lowestScoreWins: false,
+    isNewRecord: false, isNewRecordLow: false, hasCellarGap: false, lowestScoreWins: false,
     shuffleSeed: resolvedShuffleSeed, customHeadline: resolvedCustomHeadline, customCaption: resolvedCustomHeadline, customDispatch: resolvedCustomDispatch,
   };
-  const presentation = (desk: Desk, calloutBadge: string, extras: { winnerGameStreak?: number; isNewRecord?: boolean } = {}) => {
+  const presentation = (
+    desk: Desk,
+    calloutBadge: string,
+    extras: { winnerGameStreak?: number; isNewRecord?: boolean; isNewRecordLow?: boolean; previousWorstScore?: number } = {},
+  ) => {
     if (!resolved) return { format: context.format, kicker: 'TABLE NEWS', stamp: 'PENDING',
       calloutBadge: 'RESULT PENDING', headline: resolvedCustomHeadline ?? 'Result pending',
       subhead: 'This game has no final result yet.', dispatch: '', musicTitle: '', musicArtist: '', footer: '' };
@@ -555,6 +692,7 @@ export function buildSessionShareCardData(
       durationMinutes: session.durationMinutes, teamScore: mode === 'coop' ? resolveSessionTeamScore(session) : undefined,
       scoringSheetSnapshot: session.scoringSheetSnapshot,
       winnerGameStreak: extras.winnerGameStreak, isNewRecord: extras.isNewRecord,
+      isNewRecordLow: extras.isNewRecordLow, previousWorstScore: extras.previousWorstScore,
     }, sessionKey, resolvedShuffleSeed, { customHeadline: resolvedCustomHeadline, customDispatch: resolvedCustomDispatch, seenEditionIds, seenMusicKeys });
     return { ...copy, format: context.format ?? selectFormat(sessionKey, resolvedShuffleSeed, hasPlate, pairCount),
       kicker: 'THE TABLE CHRONICLE', stamp: calloutBadge, calloutBadge };
@@ -621,16 +759,47 @@ export function buildSessionShareCardData(
 
   // Compare only settled, earlier points results for this game.
   let previousBest: number | undefined;
+  let priorValidPointsSessions = 0;
+  let previousWorst: number | undefined;
   if (resolved) {
     for (const previous of orderedSessions.slice(0, sessionIndex)) {
+      if ((previous.status as string | undefined) === 'pending') continue;
       const result = resolveShareResult(previous, game);
       if (!result.resolved || result.mode !== 'points') continue;
       for (const { score } of previous.players) {
         if (previousBest === undefined || (lowestScoreWins ? score! < previousBest : score! > previousBest)) previousBest = score!;
       }
+      if (resolveSessionLowestScoreWins(previous, game) !== lowestScoreWins) continue;
+      const prevScores = (Array.isArray(previous.players) ? previous.players : [])
+        .map((p) => p.score)
+        .filter((s): s is number => typeof s === 'number' && Number.isFinite(s));
+      if (prevScores.length < 2) continue;
+      priorValidPointsSessions += 1;
+      for (const s of prevScores) {
+        if (previousWorst === undefined || (lowestScoreWins ? s > previousWorst : s < previousWorst)) previousWorst = s;
+      }
     }
   }
   const isNewRecord = previousBest !== undefined && topScore !== undefined && (lowestScoreWins ? topScore < previousBest : topScore > previousBest);
+  const bottomAnalysis = resolved
+    ? analyzeBottomTable({
+        desk,
+        mode,
+        gameBggId: game?.bggId,
+        gameTitle,
+        roster: rawPlayers.map((p) => ({
+          name: getPlayerDetails(p).playerName,
+          score: Number.isFinite(p.score) ? p.score : undefined,
+          won: winnerIds.has(p.playerId),
+          scoreBreakdown: p.scoreBreakdown,
+        })),
+        lowest: lowestScoreWins,
+        isNewRecordLow: priorValidPointsSessions >= 5 && previousWorst !== undefined,
+        previousWorstScore: previousWorst,
+      })
+    : { hasRecordLow: false, hasCellarGap: false };
+  const isNewRecordLow = bottomAnalysis.hasRecordLow;
+  const hasCellarGap = bottomAnalysis.hasCellarGap;
   const calloutBadge = isNewRecord ? '★ NEW RECORD' : shared ? 'SHARED WIN'
     : close ? `CLOSE CALL · +${formatNumber(margin)}` : blowout ? `BIG WIN · +${formatNumber(margin)}`
     : margin === 0 ? 'LEVEL ON POINTS' : margin !== undefined ? `+${formatNumber(margin)} POINTS AHEAD` : 'WINNER';
@@ -653,7 +822,8 @@ export function buildSessionShareCardData(
     };
   }));
   return {
-    ...base, ...presentation(desk, calloutBadge, { winnerGameStreak, isNewRecord }), lowestScoreWins, isNewRecord, winnerGameStreak,
+    ...base, ...presentation(desk, calloutBadge, { winnerGameStreak, isNewRecord, isNewRecordLow, previousWorstScore: previousWorst }),
+    lowestScoreWins, isNewRecord, isNewRecordLow, hasCellarGap, winnerGameStreak,
     leaderboard: leaderboard.rows, overflowPlayerCount: leaderboard.overflow,
   };
 }

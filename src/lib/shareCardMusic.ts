@@ -106,6 +106,20 @@ export const contextMusic: Record<ContextPool, MusicEntry[]> = {
     intl('On Top of the World', 'Imagine Dragons', "I'm on top of the world"),
     vn('Đường Đến Ngày Vinh Quang', 'Bức Tường', 'Đường đến những ngày vinh quang'),
   ],
+  recordLow: [
+    intl('The Sound of Silence', 'Simon & Garfunkel', 'Hello darkness, my old friend'),
+    intl('Bad Day', 'Daniel Powter', 'You had a bad day'),
+    intl('Zero', 'Imagine Dragons'),
+    vn('Lạc Trôi', 'Sơn Tùng M-TP'),
+    vn('Đi Về Nhà', 'Đen & JustaTee'),
+  ],
+  cellarGap: [
+    intl('Help!', 'The Beatles'),
+    intl('Shake It Off', 'Taylor Swift'),
+    intl('Another One Bites the Dust', 'Queen'),
+    vn('Cắt Đôi Nỗi Sầu', 'Tăng Duy Tân'),
+    vn('Vì Tôi Còn Sống', 'Tiên Tiên', 'Cứ sai đi vì cuộc đời cho phép'),
+  ],
   blitz: [
     intl("Don't Stop Me Now", 'Queen', "I'm travelling at the speed of light"),
     intl('The Final Countdown', 'Europe'),

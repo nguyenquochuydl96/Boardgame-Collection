@@ -1,5 +1,13 @@
 export type Desk = 'close' | 'blowout' | 'lowest' | 'tie' | 'coopWon' | 'coopLost' | 'crowded' | 'standard';
-export type ContextPool = 'negativeLast' | 'streak' | 'record' | 'marathon' | 'blitz' | 'duel';
+export type ContextPool =
+  | 'negativeLast'
+  | 'streak'
+  | 'record'
+  | 'recordLow'
+  | 'cellarGap'
+  | 'marathon'
+  | 'blitz'
+  | 'duel';
 
 export interface Edition {
   id: string;
@@ -7,13 +15,21 @@ export interface Edition {
   subhead: string;
   dispatch: string;
   footer: string;
+  scoring?: 'high' | 'low';
 }
 
 // Playful A2-B1 friend-group roasting. Allowed tokens: {winner} {runnerUp} {last} {margin}
-// {score} {lastScore} {game} {duration} {streak} {playerCount}. No pronouns for people,
-// no game-specific props, and win_only pools stay clear of score tokens.
-const e = (id: string, headline: string, subhead: string, dispatch: string, footer: string): Edition =>
-  ({ id, headline, subhead, dispatch, footer });
+// {score} {lastScore} {prevWorstScore} {recordLowGap} {cellarGap} {game} {duration} {streak}
+// {playerCount}. No pronouns for people, no game-specific props, and win_only pools stay
+// clear of score tokens.
+const e = (
+  id: string,
+  headline: string,
+  subhead: string,
+  dispatch: string,
+  footer: string,
+  scoring?: 'high' | 'low',
+): Edition => (scoring ? { id, headline, subhead, dispatch, footer, scoring } : { id, headline, subhead, dispatch, footer });
 
 export const editions: Record<Desk, Edition[]> = {
   blowout: [
@@ -334,6 +350,70 @@ export const contextEditions: Record<ContextPool, Edition[]> = {
     e("record-06", "History updated: {score} pts by {winner}", "Not just a win, a loud statement.",
       "{winner} turned an ordinary session of {game} into a score everybody will chase all year. Hope your rivals brought patience and extra caffeine!",
       "Good luck beating {score} next."),
+  ],
+  recordLow: [
+    e("rec-low-01", "NEW FLOOR! {last} hit {lastScore} in {game}!", "Old rock bottom was {prevWorstScore} pts.",
+      "Across every past {game} sheet, nobody ever dropped under {prevWorstScore} until {last} posted {lastScore}. That {recordLowGap}-point dip just dug a brand new cellar!",
+      "All-time low updated: {lastScore} pts.", "high"),
+    e("rec-low-02", "History made! {last} broke the {game} floor!", "{lastScore} pts dips {recordLowGap} under the old low.",
+      "Most records go upward, yet {last} somehow snuck {recordLowGap} below the old {prevWorstScore} mark in {game}. The archive crew had to add an extra row at the bottom!",
+      "Frame this basement receipt fast.", "high"),
+    e("rec-low-03", "Archive alert: {last} set a {game} low!", "Goodbye {prevWorstScore}, hello {lastScore} pts.",
+      "Previous last-place owners can breathe easy now that {last} claimed the all-time {game} low with {lastScore}. Going {recordLowGap} under {prevWorstScore} takes bold energy!",
+      "Former record holders send thanks.", "high"),
+    e("rec-low-04", "{last} rewrote the bottom of {game}!", "Dropped {recordLowGap} under the old {prevWorstScore} mark.",
+      "Someone check if the score pad flipped upside down because {last} finished {game} on a historic {lastScore}. Every past rough game now looks cozy beside that number!",
+      "Only way from {lastScore} is up.", "high"),
+    e("rec-low-05", "Lowest {game} tally ever: {lastScore} by {last}", "Snuck {recordLowGap} beneath the previous {prevWorstScore}.",
+      "Breaking a club record always earns front-page ink, even when {last} lowers the {game} floor to {lastScore}. At least {winner} cannot hog all the chat headlines today!",
+      "New low bar set for future plays.", "high"),
+    e("rec-low-06", "Wait, {lastScore}?! New {game} record low!", "{last} cleared {prevWorstScore} by {recordLowGap} the wrong way.",
+      "Every earlier {game} session stayed at {prevWorstScore} or higher until {last} rolled into {lastScore}. At least claiming a better finish next week should feel super easy!",
+      "Hard to dip lower than {lastScore}.", "high"),
+    e("rec-low-worst-01", "NEW WORST! {last} hit {lastScore} in {game}!", "Blew past the old {prevWorstScore} cap by {recordLowGap}.",
+      "In {game}, giant numbers belong in the hall of infamy, and {last} just blew past {prevWorstScore} to land on {lastScore}. Nobody in group history ever collected that much!",
+      "All-time worst mark: {lastScore} pts.", "low"),
+    e("rec-low-worst-02", "{last} shattered the {game} ceiling!", "Too bad {lastScore} is the wrong kind of record.",
+      "Stacking {lastScore} points topped the old {prevWorstScore} disaster by {recordLowGap} where small numbers win {game}. Somewhere, the previous worst scorer is clapping loudly!",
+      "Historic pile-up by {last}.", "low"),
+    e("rec-low-worst-03", "Record pain: {last} piled up {lastScore}!", "{recordLowGap} heavier than the old {prevWorstScore} mark.",
+      "Every past {game} player stayed at {prevWorstScore} or lower until {last} marched straight up to {lastScore}. Next time, leave a few unwanted points on the table!",
+      "Smallest totals win, remember?", "low"),
+    e("rec-low-worst-04", "Archive update: {lastScore} sets {game} worst!", "{last} added {recordLowGap} onto the old {prevWorstScore}.",
+      "Small numbers take trophies in {game}, yet {last} went full collector mode and broke the all-time high at {lastScore}. Even {winner} could not stop laughing at that pad!",
+      "New danger zone: {lastScore} pts.", "low"),
+  ],
+  cellarGap: [
+    e("cellar-01", "Send a rescue map to {last}!", "{lastScore} pts sat {cellarGap} behind the main pack.",
+      "While the rest of the {game} table traded blows up top, {last} drifted {cellarGap} points below the nearest seat on {lastScore}. Somebody check if {last} played a sequel!",
+      "Mind the {cellarGap}-point cliff, {last}.", "high"),
+    e("cellar-02", "{last} rented a solo basement at {lastScore}!", "{cellarGap} points back from the closest rival.",
+      "Everyone else stayed packed tight across {game} while {last} dropped {cellarGap} behind the next player up. At least {lastScore} comes with quiet rooms and zero traffic!",
+      "Plenty of legroom at {lastScore} pts.", "high"),
+    e("cellar-03", "Wait, did {last} miss a whole round?!", "Fell {cellarGap} behind the crowd on {lastScore}.",
+      "The front group battled neck and neck in {game}, then the leaderboard plunged {cellarGap} points straight down to {last} at {lastScore}. Next session, join the same race!",
+      "GPS signal lost at {lastScore} pts.", "high"),
+    e("cellar-04", "Huge gap below! {last} stranded on {lastScore}", "Trailed the nearest {game} rival by {cellarGap}.",
+      "Forget the battle up front where {winner} edged ahead; the real shock in {game} was {last} sitting {cellarGap} back on {lastScore}. That drop looks steep from every chair!",
+      "Drop a rope down to {last}.", "high"),
+    e("cellar-05", "{last} took the scenic route in {game}", "Parked {cellarGap} beneath the pack at {lastScore}.",
+      "All {playerCount} seats started even, yet {last} somehow watched the whole {game} pack pull {cellarGap} ahead before finishing on {lastScore}. Pure chill vibes, zero rush!",
+      "No speeding tickets for {last}.", "high"),
+    e("cellar-06", "Who left {last} behind on {lastScore}?!", "A wild {cellarGap}-point chasm opened at the bottom.",
+      "You need binoculars to spot the rest of the {game} scoreboard from {last}'s {lastScore} mark. Sitting {cellarGap} behind the next chair earns instant rematch priority!",
+      "Rematch rights belong to {last}.", "high"),
+    e("cellar-low-01", "{last} towered {cellarGap} above the pack!", "Wrong game to stack {lastScore} pts solo.",
+      "Every other seat stayed slim in {game} while {last} floated {cellarGap} points past the nearest rival on {lastScore}. Somebody hand {last} a reminder about reverse math!",
+      "Too generous with points, {last}.", "low"),
+    e("cellar-low-02", "Alone in the clouds: {last} on {lastScore}!", "Ate {cellarGap} more than the closest chair.",
+      "While the {game} crowd huddled near the low end, {last} blasted {cellarGap} higher than anybody else to finish at {lastScore}. Carrying that many extra points takes nerve!",
+      "Pack lighter next round, {last}.", "low"),
+    e("cellar-low-03", "Nobody came close to {last}'s {lastScore}!", "{cellarGap} points ahead of every seat, wrong way.",
+      "The main group stayed tightly bunched in {game} while {last} collected {cellarGap} extra points above the next seat to hit {lastScore}. Next time, dodge the shiny bait!",
+      "Huge score, wrong direction.", "low"),
+    e("cellar-low-04", "{last} ran away upward to {lastScore}!", "Left the nearest {game} rival {cellarGap} below.",
+      "All {playerCount} players tried avoiding points in {game}, except {last} somehow climbed {cellarGap} past the nearest seat on {lastScore}. Even {winner} paused to salute!",
+      "Keep totals tiny next session.", "low"),
   ],
   marathon: [
     e("marathon-01", "{duration}?! {winner} finally escaped!", "Back pain took second place today.",
