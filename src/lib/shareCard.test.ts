@@ -1407,10 +1407,10 @@ test('edition bank has 116 hand-written, distinct friend-table editions with zer
   assert.equal(total, 116);
 });
 
-test('game-specific rulebook lore covers all 48 games cleanly without token bugs or boilerplate', () => {
-  assert.equal(gameLoreProfiles.length, 48);
+test('game-specific rulebook lore covers all 49 games cleanly without token bugs or boilerplate', () => {
+  assert.equal(gameLoreProfiles.length, 49);
   const allLore = gameLoreProfiles.flatMap(p => p.editions);
-  assert.ok(allLore.length >= 177);
+  assert.ok(allLore.length >= 181);
 
   // Global ID uniqueness and zero 5-gram boilerplate across ALL lore + general editions
   const allGeneral = [...Object.values(editions).flat(), ...Object.values(contextEditions).flat()];
@@ -1497,6 +1497,16 @@ test('game-specific rulebook lore covers all 48 games cleanly without token bugs
   assert.equal(resolveGameLoreProfile('277085', 'Custom Title')?.slug, 'love-letter');
   assert.equal(resolveGameLoreProfile('129622', 'Custom Title'), undefined);
   assert.equal(resolveGameLoreProfile('266524', 'Custom Title'), undefined);
+  assert.equal(resolveGameLoreProfile('420087', 'Other')?.slug, 'flip-7');
+  assert.equal(resolveGameLoreProfile(undefined, 'Flip 7')?.slug, 'flip-7');
+  assert.equal(resolveGameLoreProfile('463441', 'Other')?.slug, 'flip-7-vengeance');
+  assert.equal(resolveGameLoreProfile(undefined, 'Flip 7: With A Vengeance')?.slug, 'flip-7-vengeance');
+  const flip7BaseProfile = gameLoreProfiles.find(p => p.slug === 'flip-7');
+  assert.ok(flip7BaseProfile);
+  for (const item of flip7BaseProfile.editions) {
+    const copy = [item.headline, item.subhead, item.dispatch, item.footer].join(' ');
+    assert.doesNotMatch(copy, /Just One More|Flip Four|Unlucky 7|Lucky 13|Steal|Swap|÷2|Brutal Mode/i, `${item.id} leaks Vengeance mechanics`);
+  }
   assert.equal(resolveGameLoreProfile(undefined, 'Phase 10')?.slug, 'phase-10');
   assert.equal(resolveGameLoreProfile(undefined, 'Saboteur')?.slug, 'saboteur');
   assert.equal(resolveGameLoreProfile(undefined, 'Secret Hitler')?.slug, 'secret-hitler');
@@ -1618,7 +1628,7 @@ test('game-specific rulebook lore covers all 48 games cleanly without token bugs
   }
 });
 
-test('breakdown templates pass all quality guards and maintain global 319-edition integrity', () => {
+test('breakdown templates pass all quality guards and maintain global 323-edition integrity', () => {
   assert.ok(breakdownEditions.filter(e => e.signal === 'breakdownCarry' && e.variant === 'high').length >= 5);
   assert.ok(breakdownEditions.filter(e => e.signal === 'breakdownCarry' && e.variant === 'low').length >= 4);
   assert.ok(breakdownEditions.filter(e => e.signal === 'breakdownSwing').length >= 5);
@@ -1632,7 +1642,7 @@ test('breakdown templates pass all quality guards and maintain global 319-editio
     ...gameLoreProfiles.flatMap(p => p.editions),
     ...breakdownEditions,
   ];
-  assert.equal(new Set(allCombined.map(e => e.id)).size, allCombined.length, 'all 319 edition IDs must be globally unique');
+  assert.equal(new Set(allCombined.map(e => e.id)).size, allCombined.length, 'all 323 edition IDs must be globally unique');
 
   const supported = resolveShareEditorialWords(editorialFacts());
   const wordsOf = (str: string) => str.toLowerCase().replace(/\{[^}]+\}/g, '').match(/[a-z']+/g) ?? [];
@@ -1678,7 +1688,7 @@ test('breakdown templates pass all quality guards and maintain global 319-editio
       global5Grams.set(phrase, (global5Grams.get(phrase) ?? 0) + 1);
     }
   }
-  assert.deepEqual([...global5Grams.entries()].filter(([, count]) => count >= 3), [], 'repeated 5-word boilerplate across all 319 editions');
+  assert.deepEqual([...global5Grams.entries()].filter(([, count]) => count >= 3), [], 'repeated 5-word boilerplate across all 323 editions');
 });
 
 test('shareCardBreakdown detects carry, swing, drag, lowestScoreWins, Ark Nova math, and ignores ties/coop/flat', () => {
