@@ -8,6 +8,12 @@ import {
   BGG_OFFICIAL_IRON_CLAYS,
 } from '../lib/utils';
 
+let healingGameCovers = false;
+
+export function isHealingGameCovers(): boolean {
+  return healingGameCovers;
+}
+
 export const INITIAL_GAMES: BoardGame[] = [];
 
 export interface GameStore {
@@ -103,8 +109,13 @@ export const useGameStore = create<GameStore>()(
         });
 
         if (changed) {
-          state.games = nextGames;
-          useGameStore.setState({ games: nextGames });
+          healingGameCovers = true;
+          try {
+            state.games = nextGames;
+            useGameStore.setState({ games: nextGames });
+          } finally {
+            healingGameCovers = false;
+          }
         }
       },
     }

@@ -25,9 +25,11 @@ let returnedRows: ((written: Row) => Row[]) | null = null;
 let backupRows: any[] = [];
 let onBackupPut: (() => void) | null = null;
 
-// Minimal IndexedDB implementation, including transaction completion/readback.
+let backupRecords = new Map<string, any>();
+
+// Minimal IndexedDB implementation, including transaction completion/readback, getAll, and delete.
 function installBackupDb() {
-  const records = new Map<string, any>();
+  backupRecords = new Map<string, any>();
   backupRows = [];
   Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: {
     open: () => {
@@ -37,24 +39,48 @@ function installBackupDb() {
         createObjectStore: () => ({}),
         close: () => {},
         transaction: () => {
+          let scheduledComplete = false;
+          const scheduleComplete = () => {
+            if (scheduledComplete) return;
+            scheduledComplete = true;
+            queueMicrotask(() => tx.oncomplete?.());
+          };
           const tx: any = { objectStore: () => ({
             put: (value: any) => {
               const req: any = {};
               queueMicrotask(() => {
-                records.set(value.id, structuredClone(value));
+                backupRecords.set(value.id, structuredClone(value));
                 backupRows.push(structuredClone(value));
                 onBackupPut?.();
                 req.onsuccess?.();
-                queueMicrotask(() => tx.oncomplete?.());
+                scheduleComplete();
               });
               return req;
             },
             get: (key: string) => {
               const req: any = {};
               queueMicrotask(() => {
-                req.result = records.get(key);
+                req.result = backupRecords.get(key);
                 req.onsuccess?.();
-                queueMicrotask(() => tx.oncomplete?.());
+                scheduleComplete();
+              });
+              return req;
+            },
+            getAll: () => {
+              const req: any = {};
+              queueMicrotask(() => {
+                req.result = Array.from(backupRecords.values()).map((item) => structuredClone(item));
+                req.onsuccess?.();
+                scheduleComplete();
+              });
+              return req;
+            },
+            delete: (key: string) => {
+              const req: any = {};
+              queueMicrotask(() => {
+                backupRecords.delete(key);
+                req.onsuccess?.();
+                scheduleComplete();
               });
               return req;
             },
@@ -108,6 +134,7 @@ const { useSessionStore } = await import('../store/useSessionStore');
 const { usePlayerStore } = await import('../store/usePlayerStore');
 const { useLocationStore } = await import('../store/useLocationStore');
 const { setSyncApplyingRemote } = await import('./syncGuard');
+const { backupSyncSide, MAX_SYNC_BACKUPS } = await import('./syncPrivate');
 
 const base = '2026-01-01T00:00:00.000Z';
 const changed = '2026-01-01T00:00:00.001Z';
@@ -363,7 +390,7 @@ test('failed local persistence cannot acknowledge a pull', async () => {
   assert.notEqual(useSyncStore.getState().syncStatus, 'synced');
 });
 
-test('recent sessions and guest players survive an incoming cloud replacement', async () => {
+test('explicit Use Cloud conflict resolution replaces local recent sessions and guests cleanly without dirty state', async () => {
   const session: any = { id: 'recent', gameId: 'g', players: [], createdAt: new Date().toISOString() };
   const guest: any = { id: 'guest-1', name: 'Guest', isGuest: true, avatar: 'x' };
   setSyncApplyingRemote(true);
@@ -375,9 +402,64 @@ test('recent sessions and guest players survive an incoming cloud replacement', 
   await sync.pullVaultFromCloud();
   installBackupDb();
   assert.equal((await (sync as any).resolveSyncConflict('cloud')).success, true);
-  assert.ok(useSessionStore.getState().sessions.some((s) => s.id === 'recent'));
-  assert.ok(usePlayerStore.getState().players.some((p) => p.id === 'guest-1'));
-  assert.equal(pending(), true);
+  assert.equal(useSessionStore.getState().sessions.some((s) => s.id === 'recent'), false);
+  assert.equal(usePlayerStore.getState().players.some((p) => p.id === 'guest-1'), false);
+  assert.equal(pending(), false);
+  assert.match(JSON.stringify(backupRows), /recent/);
+});
+
+test('Keep Local recovers when cloud room is missing or deleted instead of deadlocking', async () => {
+  installBackupDb();
+  await initialPull();
+  addLocal('recovered-local');
+  row = null; // Simulate remote room deleted on server
+  const push = await sync.pushVaultToCloud();
+  assert.equal(push.success, false);
+  assert.equal(useSyncStore.getState().syncStatus, 'conflict');
+  assert.equal(conflict().remoteUpdatedAt, null);
+
+  // Choosing Use Cloud fails clearly when cloud room is empty
+  const cloudChoice = await sync.resolveSyncConflict('cloud');
+  assert.equal(cloudChoice.success, false);
+
+  // Choosing Keep Local recreates the missing cloud room via POST and clears conflict
+  const localChoice = await sync.resolveSyncConflict('local');
+  assert.equal(localChoice.success, true, localChoice.error);
+  assert.equal(row!.games[0].id, 'recovered-local');
+  assert.equal(mutations().at(-1)!.method, 'POST');
+  assert.equal(conflict(), null);
+  assert.equal(pending(), false);
+});
+
+test('pulling remote with duplicate locations does not cause false pendingChanges dirty state', async () => {
+  row = {
+    vault_id: 'room',
+    games: [game('cloud-clean')],
+    sessions: [],
+    players: [],
+    locations: [
+      { id: 'loc-1', name: 'Home Table', address: 'Room 1' },
+      { id: 'loc-2', name: 'home table', address: 'Room 1 dup' },
+    ],
+    updated_at: base,
+  };
+  const result = await sync.pullVaultFromCloud();
+  assert.equal(result.success, true, result.error);
+  assert.equal(useLocationStore.getState().locations.length, 1);
+  assert.equal(pending(), false);
+});
+
+test('backupSyncSide retains at most MAX_SYNC_BACKUPS (5) records in IndexedDB', async () => {
+  installBackupDb();
+  assert.equal(MAX_SYNC_BACKUPS, 5);
+  for (let i = 0; i < 8; i++) {
+    await backupSyncSide('local', 'https://sync.test.invalid/cap', 'room', { games: [game(`g-${i}`)] });
+    await new Promise((resolve) => setTimeout(resolve, 2));
+  }
+  assert.equal(backupRecords.size, 5);
+  const storedJson = JSON.stringify(Array.from(backupRecords.values()));
+  assert.match(storedJson, /g-7/);
+  assert.doesNotMatch(storedJson, /"id":"g-0"/);
 });
 
 test('realtime treats close timestamps as invalidation and never applies its payload', async () => {

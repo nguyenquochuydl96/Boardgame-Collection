@@ -1,7 +1,7 @@
 import { BoardGame, GameStatus, GameScoringMode, PlaySession, Player, SessionDraft, GameLocation } from '../types';
 import { EXPANDED_BGG_CATALOG } from './bggCatalogData';
 import { getScoringTemplateForGame } from './scoringPresets';
-import { resolveSessionLowestScoreWins } from './sessionResults';
+import { isPendingPointsResult, resolveSessionLowestScoreWins } from './sessionResults';
 import {
   GAME_SCORING_PRESETS,
   KNOWN_COOP_FRANCHISE_KEYWORDS,
@@ -186,6 +186,56 @@ export function getLocalDateString(date: Date = new Date()): string {
 }
 
 /**
+ * Extracts a YYYY-MM-DD calendar date in the user's local timezone.
+ * - Bare YYYY-MM-DD strings are returned verbatim without timezone shift.
+ * - ISO timestamps with an explicit non-Z offset (e.g. +07:00) preserve their recorded wall-clock date.
+ * - UTC ISO timestamps (ending in Z) and other date strings are converted to local timezone calendar date.
+ */
+export function toLocalCalendarDate(isoDate?: string | null): string {
+  if (!isoDate) return '';
+  const trimmed = isoDate.trim();
+  if (!trimmed) return '';
+
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return trimmed;
+  }
+
+  if (/^\d{4}-\d{2}-\d{2}[T\s].*[+-]\d{2}:?\d{2}$/.test(trimmed)) {
+    return trimmed.slice(0, 10);
+  }
+
+  const d = new Date(trimmed);
+  if (Number.isNaN(d.getTime())) {
+    const prefix = trimmed.match(/^(\d{4}-\d{2}-\d{2})/);
+    return prefix ? prefix[1] : '';
+  }
+
+  // Year 9999 rollover protection in positive timezones (e.g. UTC+7)
+  if (d.getFullYear() >= 10000) {
+    return '9999-12-31';
+  }
+
+  const year = String(d.getFullYear()).padStart(4, '0');
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Extracts local calendar year (YYYY) and 1-based month (1..12) safely across timezones.
+ */
+export function toLocalYearMonth(isoDate?: string | null): { year: string; month: number } | null {
+  const cal = toLocalCalendarDate(isoDate);
+  if (!cal || cal.length < 7) return null;
+  const year = cal.slice(0, 4);
+  const month = parseInt(cal.slice(5, 7), 10);
+  if (Number.isNaN(Number(year)) || Number.isNaN(month) || month < 1 || month > 12) {
+    return null;
+  }
+  return { year, month };
+}
+
+/**
  * Builds an authentic UTC ISO string preserving user's calendar date and actual wall-clock time
  */
 export function buildLocalDateTimeISO(calendarDateYYYYMMDD: string, refTime: Date = new Date()): string {
@@ -315,13 +365,9 @@ export function getPlayCountsByGameId(sessions: PlaySession[]): Record<string, n
 
 export function formatMonthYear(isoDate: string): string {
   if (!isoDate) return 'Recent';
-  // Fast path for standard ISO 8601 strings (zero Date and Intl allocations)
-  if (isoDate.length >= 7 && isoDate[4] === '-') {
-    const year = isoDate.slice(0, 4);
-    const mIdx = parseInt(isoDate.slice(5, 7), 10) - 1;
-    if (mIdx >= 0 && mIdx < 12) {
-      return `${FULL_MONTHS[mIdx]} ${year}`;
-    }
+  const ym = toLocalYearMonth(isoDate);
+  if (ym) {
+    return `${FULL_MONTHS[ym.month - 1]} ${ym.year}`;
   }
   const d = new Date(isoDate);
   if (Number.isNaN(d.getTime())) return 'Recent';
@@ -797,6 +843,147 @@ export interface GameStatsSummary {
 export type SessionRecordScope = 'competitive' | 'all';
 export const DEFAULT_RECORD_SCOPE: SessionRecordScope = 'competitive';
 
+/** Returns true only for completed sessions with a finalized outcome (excludes drafts, in-progress, and pending blank-score sessions). */
+export function isCompletedResultSession(session?: PlaySession | null): boolean {
+  if (!session) return false;
+  if (session.status === 'draft' || session.status === 'in_progress') return false;
+  if (isPendingPointsResult(session)) return false;
+  return true;
+}
+
+/**
+ * Resolves Wooden Spoon (last-place) player IDs for a session.
+ * - Only applies to 3+ player competitive scored/ranked matches (never 2-player games, co-op, or win-only).
+ * - Awards Wooden Spoon to ALL players tied for last place.
+ */
+export function getWoodenSpoonPlayerIds(
+  session?: PlaySession | null,
+  game?: BoardGame | null
+): Set<string> {
+  if (!session || !Array.isArray(session.players) || session.players.length < 3) {
+    return new Set();
+  }
+  if (isCoopSession(session, game) || isWinOnlySession(session, game)) {
+    return new Set();
+  }
+
+  const winnerIds = new Set(getSessionWinners(session, game).map((w) => w.playerId));
+  if (winnerIds.size >= session.players.length) {
+    return new Set();
+  }
+
+  const scoredPlayers = session.players.filter(
+    (p) => typeof p.score === 'number' && Number.isFinite(p.score)
+  );
+  if (scoredPlayers.length === session.players.length) {
+    const lowestWins = resolveSessionLowestScoreWins(session, game);
+    const scores = scoredPlayers.map((p) => p.score as number);
+    const worstScore = lowestWins ? Math.max(...scores) : Math.min(...scores);
+    const bestScore = lowestWins ? Math.min(...scores) : Math.max(...scores);
+    if (worstScore === bestScore) return new Set();
+    return new Set(
+      scoredPlayers
+        .filter((p) => p.score === worstScore && !winnerIds.has(p.playerId))
+        .map((p) => p.playerId)
+    );
+  }
+
+  const rankedPlayers = session.players.filter(
+    (p) => typeof p.rank === 'number' && Number.isFinite(p.rank) && p.rank > 0
+  );
+  if (rankedPlayers.length >= 3) {
+    const maxRank = Math.max(...rankedPlayers.map((p) => p.rank as number));
+    if (maxRank <= 1) return new Set();
+    return new Set(
+      rankedPlayers
+        .filter((p) => p.rank === maxRank && !winnerIds.has(p.playerId))
+        .map((p) => p.playerId)
+    );
+  }
+
+  return new Set();
+}
+
+export interface HIndexGameProgress {
+  id: string;
+  name: string;
+  plays: number;
+  needed: number;
+}
+
+export interface HIndexProgressSummary {
+  hIndex: number;
+  nextTarget: number;
+  totalPlaysNeeded: number;
+  completedTargetPlays: number;
+  totalTargetPlays: number;
+  progressPct: number;
+  gamesNeedingPlays: HIndexGameProgress[];
+  needsNewGameSlots: number;
+}
+
+/**
+ * Computes exact H-Index and total additional plays required across the top (H+1) games
+ * to advance to the next H-Index tier.
+ */
+export function calculateHIndexProgress<T extends { id: string; name: string; plays: number }>(
+  gamesByPlays: readonly T[]
+): HIndexProgressSummary {
+  const sorted = [...gamesByPlays].sort((a, b) => b.plays - a.plays);
+  let hIndex = 0;
+  for (let i = 0; i < sorted.length; i++) {
+    if (sorted[i].plays >= i + 1) {
+      hIndex = i + 1;
+    } else {
+      break;
+    }
+  }
+
+  const nextTarget = hIndex + 1;
+  const totalTargetPlays = nextTarget * nextTarget;
+  const gamesNeedingPlays: HIndexGameProgress[] = [];
+  let totalPlaysNeeded = 0;
+  let completedTargetPlays = 0;
+  let needsNewGameSlots = 0;
+
+  for (let i = 0; i < nextTarget; i++) {
+    const game = sorted[i];
+    if (!game) {
+      totalPlaysNeeded += nextTarget;
+      needsNewGameSlots += 1;
+      continue;
+    }
+    const plays = Math.max(0, game.plays);
+    const needed = Math.max(0, nextTarget - plays);
+    completedTargetPlays += Math.min(plays, nextTarget);
+    totalPlaysNeeded += needed;
+    if (needed > 0) {
+      gamesNeedingPlays.push({
+        id: game.id,
+        name: game.name,
+        plays,
+        needed,
+      });
+    }
+  }
+
+  const progressPct =
+    totalTargetPlays > 0
+      ? Math.min(100, Math.round((completedTargetPlays / totalTargetPlays) * 100))
+      : 0;
+
+  return {
+    hIndex,
+    nextTarget,
+    totalPlaysNeeded,
+    completedTargetPlays,
+    totalTargetPlays,
+    progressPct,
+    gamesNeedingPlays,
+    needsNewGameSlots,
+  };
+}
+
 /** Filters individual-record calculations; Co-op remains available as an explicit scope. */
 export function filterSessionsByRecordScope(
   sessions: PlaySession[],
@@ -835,19 +1022,42 @@ export function calculateCoopOutcomes(
  */
 export function formatRecordTimeAgo(isoDate?: string): string {
   if (!isoDate) return '';
-  const d = new Date(isoDate);
-  if (isNaN(d.getTime())) return isoDate;
+  const localCal = toLocalCalendarDate(isoDate);
+  let targetLocal: Date;
+  let day: string;
+  let month: string;
+  let year: number;
 
-  const day = String(d.getDate()).padStart(2, '0');
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const year = d.getFullYear();
+  if (localCal && /^\d{4}-\d{2}-\d{2}$/.test(localCal)) {
+    const [yStr, mStr, dStr] = localCal.split('-');
+    year = parseInt(yStr, 10);
+    const monthNum = parseInt(mStr, 10);
+    const dayNum = parseInt(dStr, 10);
+    day = dStr;
+    month = mStr;
+    targetLocal = new Date(year, monthNum - 1, dayNum);
+  } else {
+    const d = new Date(isoDate);
+    if (isNaN(d.getTime())) return isoDate;
+    year = d.getFullYear();
+    month = String(d.getMonth() + 1).padStart(2, '0');
+    day = String(d.getDate()).padStart(2, '0');
+    targetLocal = new Date(year, d.getMonth(), d.getDate());
+  }
+
   const dateStr = `${day}/${month}/${year}`;
 
   const now = new Date();
-  const diffMs = now.getTime() - d.getTime();
-  const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+  const todayLocal = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const diffDays = Math.round((todayLocal.getTime() - targetLocal.getTime()) / (1000 * 60 * 60 * 24));
 
-  if (diffDays <= 0) return `${dateStr} (Today)`;
+  if (diffDays < 0) {
+    const daysAhead = Math.abs(diffDays);
+    if (daysAhead === 1) return `${dateStr} (Tomorrow)`;
+    if (daysAhead < 30) return `${dateStr} (In ${daysAhead}d)`;
+    return `${dateStr} (Upcoming)`;
+  }
+  if (diffDays === 0) return `${dateStr} (Today)`;
   if (diffDays === 1) return `${dateStr} (Yesterday)`;
   if (diffDays < 30) return `${dateStr} (${diffDays}d ago)`;
 
@@ -873,9 +1083,10 @@ export function calculateGameStats(
   minPlaysThreshold = 5,
   gamesById?: ReadonlyMap<string, BoardGame>
 ): GameStatsSummary {
-  const totalPlays = sessions.length;
-  const competitiveSessions = filterSessionsByRecordScope(sessions, DEFAULT_RECORD_SCOPE, gamesById);
-  const coopOutcomes = calculateCoopOutcomes(sessions, gamesById);
+  const completedSessions = sessions.filter(isCompletedResultSession);
+  const totalPlays = completedSessions.length;
+  const competitiveSessions = filterSessionsByRecordScope(completedSessions, DEFAULT_RECORD_SCOPE, gamesById);
+  const coopOutcomes = calculateCoopOutcomes(completedSessions, gamesById);
   if (totalPlays === 0) {
     return {
       totalPlays: 0,
@@ -890,7 +1101,7 @@ export function calculateGameStats(
     };
   }
 
-  const durations = sessions
+  const durations = completedSessions
     .map((s) => s.durationMinutes || 0)
     .filter((d) => d > 0);
   const averageDuration =
@@ -916,9 +1127,12 @@ export function calculateGameStats(
     }
   >();
 
-  // Chronological sort to accurately track lastWonDate / lastPlayedDate
+  // Chronological sort with createdAt tie-breaker to accurately track lastWonDate / lastPlayedDate
   const chrono = [...competitiveSessions].sort(
-    (a, b) => new Date(a.datePlayed).getTime() - new Date(b.datePlayed).getTime()
+    (a, b) =>
+      (a.datePlayed || '').localeCompare(b.datePlayed || '') ||
+      (a.createdAt || '').localeCompare(b.createdAt || '') ||
+      (a.id || '').localeCompare(b.id || '')
   );
 
   for (const session of chrono) {
@@ -1082,9 +1296,18 @@ export function calculatePlayerStreaks(
   scope: SessionRecordScope = DEFAULT_RECORD_SCOPE,
   gamesById?: ReadonlyMap<string, BoardGame>
 ): PlayerStreakDetails {
-  const sorted = filterSessionsByRecordScope(sessions, scope, gamesById)
+  const sorted = filterSessionsByRecordScope(
+    sessions.filter(isCompletedResultSession),
+    scope,
+    gamesById
+  )
     .filter((s) => s.players?.some((p) => p.playerId === playerId))
-    .sort((a, b) => (a.datePlayed || '').localeCompare(b.datePlayed || ''));
+    .sort(
+      (a, b) =>
+        (a.datePlayed || '').localeCompare(b.datePlayed || '') ||
+        (a.createdAt || '').localeCompare(b.createdAt || '') ||
+        (a.id || '').localeCompare(b.id || '')
+    );
 
   let curWins: PlaySession[] = [];
   let maxWins: PlaySession[] = [];

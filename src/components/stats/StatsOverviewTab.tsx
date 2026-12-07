@@ -23,6 +23,7 @@ import {
   calculateMinRequiredPlays,
   calculatePlayerStreaks,
   calculateCoopOutcomes,
+  calculateHIndexProgress,
   filterSessionsByRecordScope,
   StreakData,
   formatDate,
@@ -30,6 +31,8 @@ import {
   formatNumber,
   formatCount,
   pluralize,
+  toLocalCalendarDate,
+  toLocalYearMonth,
 } from '../../lib/utils';
 import { Player, PlaySession, BoardGame } from '../../types';
 
@@ -98,9 +101,9 @@ export const StatsOverviewTab: React.FC<StatsOverviewTabProps> = React.memo(
     // Overview sessions filtered by date range and selected years
     const overviewSessions = useMemo(() => {
       return sessions.filter((s) => {
-        if (!s.datePlayed) return false;
-        const sDate = s.datePlayed.slice(0, 10);
-        const sYear = s.datePlayed.slice(0, 4);
+        const sDate = toLocalCalendarDate(s.datePlayed);
+        if (!sDate) return false;
+        const sYear = sDate.slice(0, 4);
 
         if (selectedYears.length > 0 && !selectedYears.includes(sYear)) {
           return false;
@@ -201,20 +204,13 @@ export const StatsOverviewTab: React.FC<StatsOverviewTabProps> = React.memo(
 
     const mostPlayedGame = sortedGamesByPlays.find((g) => g.plays > 0) || sortedGamesByPlays[0];
 
-    // H-Index computation
-    const { hIndex, hIndexClub, nextHIndexGame } = useMemo(() => {
-      let h = 0;
-      for (let i = 0; i < sortedGamesByPlays.length; i++) {
-        if (sortedGamesByPlays[i].plays >= i + 1) {
-          h = i + 1;
-        } else {
-          break;
-        }
-      }
+    // H-Index computation (summing exact deficit across all top H+1 games)
+    const { hIndex, hIndexClub, hIndexProgress } = useMemo(() => {
+      const progress = calculateHIndexProgress(sortedGamesByPlays);
       return {
-        hIndex: h,
-        hIndexClub: sortedGamesByPlays.slice(0, h),
-        nextHIndexGame: sortedGamesByPlays[h],
+        hIndex: progress.hIndex,
+        hIndexClub: sortedGamesByPlays.slice(0, progress.hIndex),
+        hIndexProgress: progress,
       };
     }, [sortedGamesByPlays]);
 
@@ -270,10 +266,10 @@ export const StatsOverviewTab: React.FC<StatsOverviewTabProps> = React.memo(
         (a, b) => (a.datePlayed || '').localeCompare(b.datePlayed || '')
       );
       for (const s of sortedChron) {
-        if (!s.datePlayed || s.datePlayed.length < 7) continue;
-        const y = s.datePlayed.slice(2, 4);
-        const m = parseInt(s.datePlayed.slice(5, 7), 10);
-        const label = `M${m}/${y}`;
+        const ym = toLocalYearMonth(s.datePlayed);
+        if (!ym) continue;
+        const y = ym.year.slice(2, 4);
+        const label = `M${ym.month}/${y}`;
         monthCounts.set(label, (monthCounts.get(label) || 0) + 1);
       }
       return Array.from(monthCounts.entries()).map(([month, count]) => ({
@@ -411,7 +407,7 @@ export const StatsOverviewTab: React.FC<StatsOverviewTabProps> = React.memo(
                       {availableYears.map((yr) => {
                         const isChecked = selectedYears.includes(yr);
                         const count = sessions.filter(
-                          (s) => s.datePlayed && s.datePlayed.startsWith(yr)
+                          (s) => toLocalYearMonth(s.datePlayed)?.year === yr
                         ).length;
                         return (
                           <label
@@ -526,24 +522,45 @@ export const StatsOverviewTab: React.FC<StatsOverviewTabProps> = React.memo(
                 )}
               </p>
 
-              {nextHIndexGame && (
+              {hIndexProgress.totalPlaysNeeded > 0 && (
                 <div className="pt-2">
-                  <div className="flex justify-between text-xs font-bold text-[var(--ink)] mb-1.5">
-                    <span>Progress towards H-{hIndex + 1}:</span>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-[var(--ink)] mb-1.5">
+                    <span>Progress towards H-{formatNumber(hIndexProgress.nextTarget)}:</span>
                     <span className="text-amber-600 dark:text-amber-400 font-mono font-bold">
-                      {nextHIndexGame.name} ({formatNumber(nextHIndexGame.plays)}/{formatNumber(hIndex + 1)} plays)
+                      {formatNumber(hIndexProgress.completedTargetPlays)}/{formatNumber(hIndexProgress.totalTargetPlays)} plays ({hIndexProgress.progressPct}%)
                     </span>
                   </div>
                   <div className="w-full h-3 rounded-full bg-[var(--card-3)] overflow-hidden shadow-[inset_0_0_0_1px_var(--line)]">
                     <div
                       className="h-full bg-gradient-to-r from-amber-500 to-orange-500 rounded-full transition-all duration-700"
                       style={{
-                        width: `${Math.min(100, Math.round((nextHIndexGame.plays / (hIndex + 1)) * 100))}%`,
+                        width: `${hIndexProgress.progressPct}%`,
                       }}
                     />
                   </div>
-                  <p className="text-[11px] text-[var(--muted)] mt-1 font-medium">
-                    Only <strong className="text-[var(--ink)]">{formatCount((hIndex + 1) - nextHIndexGame.plays, 'more play', 'more plays')}</strong> for {nextHIndexGame.name} to advance to <strong className="text-[var(--ink)]">H-{formatNumber(hIndex + 1)}</strong>!
+                  <p className="text-[11px] text-[var(--muted)] mt-1.5 font-medium leading-relaxed">
+                    Need <strong className="text-[var(--ink)]">{formatCount(hIndexProgress.totalPlaysNeeded, 'more play', 'more plays')}</strong> to reach <strong className="text-[var(--ink)]">H-{formatNumber(hIndexProgress.nextTarget)}</strong>
+                    {hIndexProgress.gamesNeedingPlays.length > 0 && (
+                      <>
+                        {' — '}
+                        {hIndexProgress.gamesNeedingPlays
+                          .slice(0, 2)
+                          .map((g) => `${g.name} (+${formatNumber(g.needed)})`)
+                          .join(', ')}
+                        {hIndexProgress.gamesNeedingPlays.length > 2
+                          ? `, and ${formatCount(hIndexProgress.gamesNeedingPlays.length - 2, 'other game')}`
+                          : ''}
+                        {hIndexProgress.needsNewGameSlots > 0
+                          ? `, plus ${formatCount(hIndexProgress.needsNewGameSlots, 'new game')} (${formatCount(hIndexProgress.nextTarget, 'play')} each)`
+                          : ''}
+                      </>
+                    )}
+                    {hIndexProgress.gamesNeedingPlays.length === 0 && hIndexProgress.needsNewGameSlots > 0 && (
+                      <>
+                        {' — '}play {formatCount(hIndexProgress.needsNewGameSlots, 'new game')} at least {formatCount(hIndexProgress.nextTarget, 'time')}
+                      </>
+                    )}
+                    .
                   </p>
                 </div>
               )}

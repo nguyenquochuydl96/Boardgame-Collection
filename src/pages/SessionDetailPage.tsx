@@ -27,11 +27,14 @@ import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { Input } from '../components/ui/Input';
 import { PlayerAvatar } from '../components/player/PlayerAvatar';
 import { GameCoverImage } from '../components/game/GameCoverImage';
-import { SessionShareModal } from '../components/session/SessionShareModal';
 import { useGameStore } from '../store/useGameStore';
 import { useSessionStore } from '../store/useSessionStore';
 import { usePlayerStore } from '../store/usePlayerStore';
 import { useResolvedMedia } from '../hooks/useResolvedMedia';
+
+const SessionShareModal = React.lazy(() =>
+  import('../components/session/SessionShareModal').then((m) => ({ default: m.SessionShareModal }))
+);
 
 const SessionGalleryPhoto: React.FC<{
   photo: string;
@@ -297,8 +300,11 @@ export const SessionDetailPage: React.FC = () => {
           <p className="text-sm text-[var(--text-secondary)]">
             This session may have been deleted or does not exist.
           </p>
-          <Link to="/sessions">
-            <Button variant="primary">Back to Sessions</Button>
+          <Link
+            to="/sessions"
+            className="inline-flex items-center justify-center whitespace-nowrap shrink-0 transition-transform duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] select-none hover:scale-[1.015] active:scale-[0.96] bg-[var(--accent)] text-[var(--accent-ink)] shadow-md shadow-[var(--accent)]/20 hover:brightness-105 active:brightness-95 font-bold min-h-[42px] px-4 py-2 text-sm rounded-xl gap-2"
+          >
+            Back to Sessions
           </Link>
         </Card>
       </PageTransition>
@@ -326,8 +332,10 @@ export const SessionDetailPage: React.FC = () => {
     if (rankA !== undefined && rankB !== undefined && rankA !== rankB) {
       return rankA - rankB;
     }
-    if (a.isWinner && !b.isWinner) return -1;
-    if (!a.isWinner && b.isWinner) return 1;
+    const winA = isCanonicalWinner(a.playerId, Boolean(a.isWinner || session.winnerId === a.playerId));
+    const winB = isCanonicalWinner(b.playerId, Boolean(b.isWinner || session.winnerId === b.playerId));
+    if (winA && !winB) return -1;
+    if (!winA && winB) return 1;
     if (typeof a.score === 'number' && typeof b.score === 'number' && a.score !== b.score) {
       return sessionLowScoreWins ? a.score - b.score : b.score - a.score;
     }
@@ -463,7 +471,9 @@ export const SessionDetailPage: React.FC = () => {
     e.preventDefault();
     setEditError(null);
     const rawPlayers: PlayerScore[] = editPlayers.map((p) => {
-      const numericScore = p.score.trim() === '' ? undefined : Number(p.score);
+      const trimmedScore = p.score.trim();
+      const parsedScore = trimmedScore === '' || trimmedScore === '-' ? undefined : Number(trimmedScore);
+      const numericScore = parsedScore !== undefined && Number.isFinite(parsedScore) ? parsedScore : undefined;
       const breakdown = editBreakdowns[p.playerId];
       return {
         playerId: p.playerId,
@@ -499,7 +509,19 @@ export const SessionDetailPage: React.FC = () => {
     }
     const activeFirstPlayer = editPlayers.find((p) => p.isFirstPlayer);
     const categories = editSheetCategories.length > 0 ? editSheetCategories : breakdownCategories;
+    const hasResolvedOutcome =
+      editScoringMode === 'coop' ||
+      (editScoringMode === 'win_only' && normalized.winnerIds.length > 0) ||
+      (editScoringMode === 'points' &&
+        (normalized.winnerIds.length > 0 ||
+          normalized.players.some((p) => typeof p.score === 'number' && Number.isFinite(p.score))));
+    const nextStatus =
+      (session.status === 'draft' || session.status === 'in_progress') && hasResolvedOutcome
+        ? 'completed'
+        : session.status;
+
     updateSession(session.id, {
+      status: nextStatus,
       datePlayed: editDatetime ? new Date(editDatetime).toISOString() : session.datePlayed,
       location: editLocation.trim() || undefined,
       durationMinutes,
@@ -525,10 +547,9 @@ export const SessionDetailPage: React.FC = () => {
   const handleConfirmDelete = () => {
     if (!session) return;
     const sessionId = session.id;
+    setIsDeleteConfirmOpen(false);
+    deleteSession(sessionId);
     navigate('/sessions', { replace: true });
-    setTimeout(() => {
-      deleteSession(sessionId);
-    }, 50);
   };
 
   const handleRematch = () => {
@@ -1348,12 +1369,14 @@ export const SessionDetailPage: React.FC = () => {
         />
 
         {canShare && isShareModalOpen && (
-          <SessionShareModal
-            isOpen={isShareModalOpen}
-            onClose={() => setIsShareModalOpen(false)}
-            session={session}
-            game={game}
-          />
+          <React.Suspense fallback={null}>
+            <SessionShareModal
+              isOpen={isShareModalOpen}
+              onClose={() => setIsShareModalOpen(false)}
+              session={session}
+              game={game}
+            />
+          </React.Suspense>
         )}
       </div>
     </PageTransition>

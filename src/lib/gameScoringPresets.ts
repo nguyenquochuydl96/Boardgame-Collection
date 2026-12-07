@@ -80,9 +80,9 @@ export const GAME_SCORING_PRESETS: GameScoringPreset[] = [
   { bggId: '30549', name: 'Pandemic', scoringMode: 'coop' },
   { bggId: '307002', name: 'Regicide', scoringMode: 'coop' },
   { bggId: '377470', name: 'Sail', scoringMode: 'coop' },
-  { bggId: '338960', name: 'Slay the Spire: The Board Game', scoringMode: 'coop' },
+  { bggId: '338960', name: 'Slay the Spire: The Board Game', aliases: ['Slay the Spire'], scoringMode: 'coop' },
   { bggId: '162886', name: 'Spirit Island', scoringMode: 'coop' },
-  { bggId: '332290', name: 'Stardew Valley: The Board Game', scoringMode: 'coop' },
+  { bggId: '332290', name: 'Stardew Valley: The Board Game', aliases: ['Stardew Valley'], scoringMode: 'coop' },
 
   // --- 20 WIN-ONLY COMPETITIVE GAMES ---
   { bggId: '10547', name: 'Betrayal at House on the Hill', scoringMode: 'win_only' },
@@ -183,18 +183,6 @@ export function getGameScoringPreset(
     const clean = cleanGameKey(game.name);
     if (PRESET_BY_CLEAN_KEY.has(clean)) {
       return PRESET_BY_CLEAN_KEY.get(clean);
-    }
-
-    // Prefix match for game titles with subtitle variants (e.g. "Mind MGMT")
-    for (const [presetKey, preset] of PRESET_BY_NAME_KEY.entries()) {
-      if (key.startsWith(presetKey) || presetKey.startsWith(key)) {
-        return preset;
-      }
-    }
-    for (const [presetClean, preset] of PRESET_BY_CLEAN_KEY.entries()) {
-      if (clean.startsWith(presetClean) || presetClean.startsWith(clean)) {
-        return preset;
-      }
     }
   }
 
@@ -351,10 +339,20 @@ export function isCoopSession(
     }
   }
 
-  // 6. Multi-player team win in untracked game (where all players marked isWinner: true)
+  // 6. Legacy multi-player (3+) scoreless team win in an untracked game without ranks or single winnerId.
+  // Never treat 2-player ties or scored competitive ties as cooperative sessions.
+  const hasRecordedScores = (session.players || []).some(
+    (p) => typeof p.score === 'number' && Number.isFinite(p.score)
+  );
+  const hasRecordedRanks = (session.players || []).some(
+    (p) => typeof p.rank === 'number' && Number.isFinite(p.rank)
+  );
   if (
+    !hasRecordedScores &&
+    !hasRecordedRanks &&
+    !session.winnerId &&
     Array.isArray(session.players) &&
-    session.players.length > 1 &&
+    session.players.length >= 3 &&
     session.players.every((p) => p.isWinner)
   ) {
     return true;

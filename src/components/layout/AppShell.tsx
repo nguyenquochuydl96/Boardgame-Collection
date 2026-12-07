@@ -82,12 +82,17 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     setIsUpdating(true);
     try {
       if (typeof window !== 'undefined' && (window as any).forceAppUpdate) {
-        await (window as any).forceAppUpdate();
-      } else {
+        const proceeded = await (window as any).forceAppUpdate();
+        if (proceeded === false) {
+          setIsUpdating(false);
+        }
+      } else if (typeof navigator === 'undefined' || navigator.onLine !== false) {
         window.location.reload();
+      } else {
+        setIsUpdating(false);
       }
     } catch {
-      window.location.reload();
+      setIsUpdating(false);
     }
   };
 
@@ -235,8 +240,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
     const triggerPush = () => {
       if (isSyncApplyingRemote()) return;
-      const { hasCompletedInitialPull } = useSyncStore.getState();
-      if (!hasCompletedInitialPull) return;
+      const { hasCompletedInitialPull, syncConflict, syncStatus } = useSyncStore.getState();
+      if (!hasCompletedInitialPull || syncConflict || syncStatus === 'conflict') return;
 
       const localGames = useGameStore.getState().games.length;
       const localSessions = useSessionStore.getState().sessions.length;
@@ -245,14 +250,36 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
         if (isSyncApplyingRemote()) return;
-        const { hasCompletedInitialPull: ready } = useSyncStore.getState();
-        if (!ready) return;
+        const {
+          hasCompletedInitialPull: ready,
+          pendingChanges: hasPending,
+          syncConflict: activeConflict,
+          syncStatus: currentStatus,
+        } = useSyncStore.getState();
+        if (
+          !ready ||
+          !hasPending ||
+          activeConflict ||
+          currentStatus === 'conflict' ||
+          currentStatus === 'syncing'
+        ) {
+          return;
+        }
         const currentGames = useGameStore.getState().games.length;
         const currentSessions = useSessionStore.getState().sessions.length;
         if (currentGames === 0 && currentSessions === 0) return;
 
         import('../../lib/supabaseSync').then((sync) => {
           if (isSyncApplyingRemote()) return;
+          const latest = useSyncStore.getState();
+          if (
+            !latest.pendingChanges ||
+            latest.syncConflict ||
+            latest.syncStatus === 'conflict' ||
+            latest.syncStatus === 'syncing'
+          ) {
+            return;
+          }
           sync.pushVaultToCloud();
         });
       }, 2500);
@@ -816,6 +843,10 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           <CloudSyncModal
             isOpen={showSyncModal}
             onClose={() => setShowSyncModal(false)}
+            onReviewConflict={() => {
+              setShowSyncModal(false);
+              setConflictDeferred(nextConflictPresentation(conflictDeferred, 'reopen'));
+            }}
           />
         </Suspense>
       )}

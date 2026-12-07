@@ -18,16 +18,46 @@ export default defineConfig(() => {
         registerType: 'prompt',
         workbox: {
           cleanupOutdatedCaches: true,
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           navigateFallback: 'index.html',
           runtimeCaching: [
             {
-              // Navigation requests (HTML pages) should always try Network first
-              // so iOS PWA picks up new deployments immediately instead of serving old stale cache
-              urlPattern: ({ request }) => request.mode === 'navigate',
-              handler: 'NetworkFirst',
+              urlPattern: /^https:\/\/cf\.geekdo-images\.com\/.*/i,
+              handler: 'CacheFirst',
               options: {
-                cacheName: 'html-cache',
-                networkTimeoutSeconds: 3,
+                cacheName: 'bgg-images-cache',
+                expiration: {
+                  maxEntries: 250,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'google-fonts-stylesheets',
+                expiration: {
+                  maxEntries: 10,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'google-fonts-webfonts',
+                expiration: {
+                  maxEntries: 30,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
                 cacheableResponse: {
                   statuses: [0, 200],
                 },

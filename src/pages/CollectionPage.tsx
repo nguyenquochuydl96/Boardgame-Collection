@@ -26,9 +26,6 @@ const QuickEditGameModal = React.lazy(() =>
 const CollectionImportModal = React.lazy(() =>
   import('../components/game/CollectionImportModal').then((m) => ({ default: m.CollectionImportModal }))
 );
-const BGGConfigModal = React.lazy(() =>
-  import('../components/game/BGGConfigModal').then((m) => ({ default: m.BGGConfigModal }))
-);
 const WhatToPlayModal = React.lazy(() =>
   import('../components/game/WhatToPlayModal').then((m) => ({ default: m.WhatToPlayModal }))
 );
@@ -67,14 +64,17 @@ export const CollectionPage: React.FC = () => {
   useEffect(() => {
     if (urlStatus && FILTER_TABS.some((t) => t.id === urlStatus)) {
       setActiveFilter(urlStatus);
+    } else if (!urlStatus) {
+      setActiveFilter('all');
     }
   }, [urlStatus]);
 
   const handleTabChange = (tabId: FilterTab) => {
     setActiveFilter(tabId);
     if (tabId === 'all') {
-      searchParams.delete('status');
-      setSearchParams(searchParams, { replace: true });
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('status');
+      setSearchParams(nextParams, { replace: true });
     } else {
       setSearchParams({ status: tabId }, { replace: true });
     }
@@ -87,7 +87,6 @@ export const CollectionPage: React.FC = () => {
   const [quickEditGame, setQuickEditGame] = useState<BoardGame | null>(null);
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [importModalTab, setImportModalTab] = useState<'import' | 'export'>('import');
-  const [isConfigOpen, setIsConfigOpen] = useState(false);
   const [isWhatToPlayOpen, setIsWhatToPlayOpen] = useState(false);
 
   // Status counts memoized once across [games]
@@ -175,14 +174,12 @@ export const CollectionPage: React.FC = () => {
               <span>Import / Export</span>
             </button>
 
-            <Link to="/collection/add">
-              <button
-                type="button"
-                className="px-4 py-2 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-sm active:scale-95 transition-transform cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add Game</span>
-              </button>
+            <Link
+              to="/collection/add"
+              className="px-4 py-2 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-sm active:scale-95 transition-transform cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Game</span>
             </Link>
           </div>
         </div>
@@ -332,7 +329,7 @@ export const CollectionPage: React.FC = () => {
                 <Button
                   variant="secondary"
                   onClick={() => {
-                    setActiveFilter('all');
+                    handleTabChange('all');
                     setSearchQuery('');
                   }}
                   className="rounded-full"
@@ -350,11 +347,12 @@ export const CollectionPage: React.FC = () => {
                   Import Collection
                 </Button>
               )}
-              <Link to="/collection/add">
-                <Button variant="primary" className="rounded-full">
-                  <Plus className="w-4 h-4 mr-1" />
-                  Add New Game
-                </Button>
+              <Link
+                to="/collection/add"
+                className="inline-flex items-center justify-center gap-2 font-semibold transition-all duration-200 cursor-pointer select-none min-h-[44px] px-4 py-2.5 text-sm rounded-full bg-[var(--accent)] text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] shadow-sm active:scale-[0.98]"
+              >
+                <Plus className="w-4 h-4" />
+                Add New Game
               </Link>
             </div>
           </div>
@@ -379,11 +377,6 @@ export const CollectionPage: React.FC = () => {
               onClose={() => setIsImportOpen(false)}
               initialTab={importModalTab}
             />
-          </Suspense>
-        )}
-        {isConfigOpen && (
-          <Suspense fallback={null}>
-            <BGGConfigModal isOpen={isConfigOpen} onClose={() => setIsConfigOpen(false)} />
           </Suspense>
         )}
         {isWhatToPlayOpen && (

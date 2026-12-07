@@ -8,6 +8,7 @@ import { BoardGame, PlaySession, Player, GameLocation } from '../types';
 import { setSyncApplyingRemote, isSyncApplyingRemote } from './syncGuard';
 import { backupSyncSide, saveIncomingSyncMedia } from './syncPrivate';
 import { resolvePortableVaultMedia } from './portableVaultMedia';
+import { pruneOrphanMedia } from './mediaStorage';
 import {
   getGameThumbnail,
   isLowResBGGThumbnail,
@@ -490,6 +491,7 @@ async function pushImpl(scope: Scope): Promise<SyncResult> {
     const result = await writeGuarded(client, scope, remote, payload);
     if (!result.success) return result;
     acknowledge(scope, result.error!, revision);
+    void pruneOrphanMedia().catch(() => {});
     return { success: true };
   } catch (err) {
     return fail(err);
@@ -501,13 +503,23 @@ export function pushVaultToCloud(): Promise<SyncResult> {
   return serialize(() => pushImpl(scope));
 }
 
-async function applyRemote(scope: Scope, remote: VaultPayload, mode: 'replace' | 'merge', revision: number, before: LocalData): Promise<PullResult> {
+async function applyRemote(
+  scope: Scope,
+  remote: VaultPayload,
+  mode: 'replace' | 'merge',
+  revision: number,
+  before: LocalData,
+  options?: { strictReplace?: boolean }
+): Promise<PullResult> {
   const { players, sessions } = await processIncomingMedia(remote.players, remote.sessions);
   requireScope(scope);
   if (currentRevision() !== revision) return conflict('Local data changed while the cloud collection was loading.', remote);
+  const strictReplace = Boolean(options?.strictReplace);
   const remoteLocations = deduplicateLocationsList(remote.locations, sessions);
-  const candidates = mode === 'merge' ? mergeById(before.games, remote.games) : remote.games;
-  const games = healIncomingGames(candidates, before.games).games;
+  const healedRemoteGames = healIncomingGames(remote.games, before.games).games;
+  const games = mode === 'merge'
+    ? healIncomingGames(mergeById(before.games, remote.games), before.games).games
+    : healedRemoteGames;
   const nextSessions = mode === 'merge' ? mergeById(before.sessions, sessions) : sessions;
   const nextPlayers = mode === 'merge' ? mergeById(before.players, players) : players;
   const nextLocations = mode === 'merge'
@@ -518,8 +530,8 @@ async function applyRemote(scope: Scope, remote: VaultPayload, mode: 'replace' |
   setSyncApplyingRemote(true);
   try {
     useGameStore.getState().bulkAddGames(games, true);
-    useSessionStore.getState().bulkAddSessions(nextSessions, true); // preserves recent sessions
-    usePlayerStore.getState().bulkAddPlayers(nextPlayers, true); // preserves guests
+    useSessionStore.getState().bulkAddSessions(nextSessions, true, { preserveRecent: !strictReplace });
+    usePlayerStore.getState().bulkAddPlayers(nextPlayers, true, { preserveGuests: !strictReplace });
     useLocationStore.setState({ locations: nextLocations, hasSyncedHistory: true });
     verifyDurableLocal();
   } catch (err) {
@@ -533,9 +545,10 @@ async function applyRemote(scope: Scope, remote: VaultPayload, mode: 'replace' |
     setSyncApplyingRemote(false);
   }
   const applied = snapshotLocal();
-  const remoteComparable = { games: remote.games, sessions, players, locations: remote.locations };
+  const remoteComparable = { games: healedRemoteGames, sessions, players, locations: remoteLocations };
   const stillDirty = JSON.stringify(applied) !== JSON.stringify(remoteComparable);
   acknowledge(scope, remote.updated_at, revision, stillDirty);
+  void pruneOrphanMedia().catch(() => {});
   return { success: true, count: { games: remote.games.length, sessions: sessions.length, players: players.length } };
 }
 
@@ -595,23 +608,33 @@ export function resolveSyncConflict(choice: 'cloud' | 'local' | 'later'): Promis
       const revision = state.localRevision;
       const before = snapshotLocal();
       const remote = await readRemote(client, scope);
-      if (!remote || remote.updated_at !== expected) {
+      if (expected === null) {
+        if (remote !== null) {
+          return conflict('Cloud changed again. Review the latest collection before deciding.', remote);
+        }
+      } else if (!remote || remote.updated_at !== expected) {
         return conflict('Cloud changed again. Review the latest collection before deciding.', remote);
       }
       if (choice === 'cloud') {
+        if (!remote) {
+          return conflict('The cloud collection is still missing. Choose Keep Local to restore it.', null);
+        }
         await backupSyncSide('local', scope.url, scope.vaultId, before);
         requireScope(scope);
         if (currentRevision() !== revision) return conflict('Local data changed during backup. Review again.', remote);
-        return await applyRemote(scope, remote, 'replace', revision, before);
+        return await applyRemote(scope, remote, 'replace', revision, before, { strictReplace: true });
       }
-      await backupSyncSide('cloud', scope.url, scope.vaultId, remote);
-      requireScope(scope);
+      if (remote) {
+        await backupSyncSide('cloud', scope.url, scope.vaultId, remote);
+        requireScope(scope);
+      }
       const sentRevision = currentRevision();
       const local = snapshotLocal();
-      const payload = await makePayload(local, scope.vaultId, remote.updated_at);
+      const payload = await makePayload(local, scope.vaultId, remote?.updated_at || null);
       const result = await writeGuarded(client, scope, remote, payload);
       if (!result.success) return result;
       acknowledge(scope, result.error!, sentRevision);
+      void pruneOrphanMedia().catch(() => {});
       return { success: true };
     } catch (err) {
       const result = fail(err);

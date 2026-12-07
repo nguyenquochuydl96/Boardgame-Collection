@@ -1,4 +1,4 @@
-import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
   Check,
@@ -35,10 +35,10 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
   game,
 }) => {
   const [headline, setHeadline] = useState('');
-  const deferredHeadline = useDeferredValue(headline);
+  const [debouncedHeadline, setDebouncedHeadline] = useState('');
   const [showCustomNote, setShowCustomNote] = useState(false);
   const [customNote, setCustomNote] = useState('');
-  const deferredNote = useDeferredValue(customNote);
+  const [debouncedNote, setDebouncedNote] = useState('');
   const [shuffleSeed, setShuffleSeed] = useState(0);
   const [photoSource, setPhotoSource] = useState<'box' | 'table'>('box');
   const [isRendering, setIsRendering] = useState(false);
@@ -66,13 +66,25 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     setHeadline('');
+    setDebouncedHeadline('');
     setShowCustomNote(false);
     setCustomNote('');
+    setDebouncedNote('');
     setShuffleSeed(0);
     setPhotoSource('box');
     setCopied(false);
     setError(null);
   }, [isOpen, session.id]);
+
+  // Debounce headline & custom note input (~280ms) so typing never triggers full PNG re-renders on every keystroke
+  useEffect(() => {
+    if (headline === debouncedHeadline && customNote === debouncedNote) return;
+    const timer = window.setTimeout(() => {
+      setDebouncedHeadline(headline);
+      setDebouncedNote(customNote);
+    }, 280);
+    return () => window.clearTimeout(timer);
+  }, [headline, customNote, debouncedHeadline, debouncedNote]);
 
   useEffect(() => () => releasePreviewUrl(), []);
 
@@ -98,8 +110,8 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
           locations,
           useTablePhoto,
           shuffleSeed,
-          customHeadline: deferredHeadline,
-          customDispatch: deferredNote,
+          customHeadline: debouncedHeadline,
+          customDispatch: debouncedNote,
           seenEditionIds: history.seenEditionIds,
           seenMusicKeys: history.seenMusicKeys,
         });
@@ -127,8 +139,8 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
     };
   }, [
     allSessions,
-    deferredHeadline,
-    deferredNote,
+    debouncedHeadline,
+    debouncedNote,
     game,
     hasPhotos,
     history,

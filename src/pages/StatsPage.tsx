@@ -11,7 +11,7 @@ import { cn } from '../components/ui/cn';
 import { useGameStore } from '../store/useGameStore';
 import { useSessionStore } from '../store/useSessionStore';
 import { usePlayerStore } from '../store/usePlayerStore';
-import { getTotalPlayHours, formatNumber } from '../lib/utils';
+import { getTotalPlayHours, formatNumber, toLocalYearMonth } from '../lib/utils';
 
 import { StatsOverviewTab } from '../components/stats/StatsOverviewTab';
 import { StatsYearsTab } from '../components/stats/StatsYearsTab';
@@ -28,14 +28,12 @@ export const StatsPage: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<StatsTab>('overview');
 
-  // Available unique years from all sessions
+  // Available unique years from all sessions (local timezone aware)
   const availableYears = useMemo(() => {
     const set = new Set<string>();
     sessions.forEach((s) => {
-      if (s.datePlayed && s.datePlayed.length >= 4) {
-        const y = s.datePlayed.slice(0, 4);
-        if (!isNaN(Number(y))) set.add(y);
-      }
+      const ym = toLocalYearMonth(s.datePlayed);
+      if (ym) set.add(ym.year);
     });
     return Array.from(set).sort().reverse();
   }, [sessions]);

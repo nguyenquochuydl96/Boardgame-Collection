@@ -3,6 +3,7 @@ import { getDeterministicAvatar } from './boardgameAvatars';
 import {
   normalizeLocationKey,
   resolveAvatarImage,
+  toLocalCalendarDate,
 } from './utils';
 import { resolveSessionLowestScoreWins, resolveSessionTeamScore } from './sessionResults';
 import { resolveShareResult } from './sessionShareEligibility';
@@ -156,16 +157,7 @@ export interface BuildShareCardContext extends ShareCardPresentationOptions {
  * Prevents raw ISO timestamps (e.g. "2026-11-22T13:07:47.708Z") from leaking into barcodes or filenames.
  */
 export function extractCalendarDate(raw?: string | null): string {
-  if (!raw) return '';
-  const trimmed = raw.trim();
-  const isoPrefixMatch = trimmed.match(/^(\d{4}-\d{2}-\d{2})/);
-  if (isoPrefixMatch) return isoPrefixMatch[1];
-
-  const parsed = new Date(trimmed);
-  if (!Number.isNaN(parsed.getTime())) {
-    return parsed.toISOString().slice(0, 10);
-  }
-  return '';
+  return toLocalCalendarDate(raw);
 }
 
 /**

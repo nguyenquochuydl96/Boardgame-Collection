@@ -8,7 +8,11 @@ export const INITIAL_SESSIONS: PlaySession[] = [];
 export interface SessionStore {
   sessions: PlaySession[];
   addSession: (session: Omit<PlaySession, 'id' | 'createdAt'>) => PlaySession;
-  bulkAddSessions: (sessions: PlaySession[], replaceExisting?: boolean) => void;
+  bulkAddSessions: (
+    sessions: PlaySession[],
+    replaceExisting?: boolean,
+    options?: { preserveRecent?: boolean }
+  ) => void;
   updateSession: (id: string, updates: Partial<PlaySession>) => void;
   renameSessionsAtLocation: (previousName: string, nextName: string) => number;
   clearSessionsAtLocation: (venueName: string) => number;
@@ -33,9 +37,12 @@ export const useSessionStore = create<SessionStore>()(
         }));
         return newSession;
       },
-      bulkAddSessions: (newSessions, replaceExisting = false) => {
+      bulkAddSessions: (newSessions, replaceExisting = false, options) => {
         set((state) => {
           if (replaceExisting) {
+            if (options?.preserveRecent === false) {
+              return { sessions: [...newSessions] };
+            }
             // Smart Store Merge: Even when replacing with remote cloud data,
             // preserve any local sessions created recently (within last 60s)
             // that are not yet present in the incoming payload.

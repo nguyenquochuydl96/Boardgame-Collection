@@ -15,6 +15,8 @@ import {
   formatNumber,
   formatCount,
   isWinOnlySession,
+  isCompletedResultSession,
+  getWoodenSpoonPlayerIds,
   getSessionWinners,
   calculatePlayerStreaks,
   calculateCoopOutcomes,
@@ -76,6 +78,9 @@ interface CriterionConfig {
   getSecondaryMetric: (st: PlayerComprehensiveStats) => string;
   sortFn: (a: PlayerComprehensiveStats, b: PlayerComprehensiveStats) => number;
   filterFn?: (st: PlayerComprehensiveStats) => boolean;
+  topRankIcon?: string;
+  topRankLabel?: string;
+  topBadgeLabel?: string;
 }
 
 const CRITERIA_CONFIG: CriterionConfig[] = [
@@ -170,6 +175,9 @@ const CRITERIA_CONFIG: CriterionConfig[] = [
     getSecondaryMetric: (st) => `${formatCount(st.secondPlaces, 'time')} / ${formatCount(st.plays, 'play')}`,
     sortFn: (a, b) => b.secondRate - a.secondRate || b.secondPlaces - a.secondPlaces || b.plays - a.plays,
     filterFn: (st) => st.secondPlaces > 0,
+    topRankIcon: '🥈',
+    topRankLabel: '🥈 #1 SILVER',
+    topBadgeLabel: '🥈 Forever Second',
   },
   {
     id: 'wooden_spoon',
@@ -181,13 +189,16 @@ const CRITERIA_CONFIG: CriterionConfig[] = [
     badgeBg: 'bg-rose-500/15 border-rose-500/30 text-rose-700 dark:text-rose-300',
     badgeText: '🥄 Wooden Spoon',
     tagline: 'Highest Last-Place Rate',
-    description: 'Ranked by highest last-place finish rate (anchor of the table).',
+    description: 'Ranked by highest last-place finish rate in 3+ player games (including ties for last).',
     metricHeader: 'Last Place Rate',
     contextHeader: 'Last Places / Total Plays',
     getPrimaryMetric: (st) => `${st.lastRate}%`,
     getSecondaryMetric: (st) => `${formatCount(st.lastPlaces, 'time')} / ${formatCount(st.plays, 'play')}`,
     sortFn: (a, b) => b.lastRate - a.lastRate || b.lastPlaces - a.lastPlaces || b.plays - a.plays,
     filterFn: (st) => st.lastPlaces > 0,
+    topRankIcon: '🥄',
+    topRankLabel: '🥄 #1 ANCHOR',
+    topBadgeLabel: '🥄 Chief Anchor',
   },
   {
     id: 'cold_streak',
@@ -206,6 +217,9 @@ const CRITERIA_CONFIG: CriterionConfig[] = [
     getSecondaryMetric: (st) => `Current drought: ${formatCount(st.currentColdStreak, 'game')} without a win`,
     sortFn: (a, b) => b.maxColdStreak - a.maxColdStreak || b.plays - a.plays,
     filterFn: (st) => st.maxColdStreak > 0,
+    topRankIcon: '❄️',
+    topRankLabel: '❄️ #1 COLD',
+    topBadgeLabel: '❄️ Frost King',
   },
   {
     id: 'heartbreak',
@@ -224,6 +238,9 @@ const CRITERIA_CONFIG: CriterionConfig[] = [
     getSecondaryMetric: (st) => `${(st.secondPlaces > 0 ? Math.round((st.closeLosses / st.secondPlaces) * 100) : 0)}% of 2nd places (${formatCount(st.secondPlaces, 'time')})`,
     sortFn: (a, b) => b.closeLosses - a.closeLosses || b.secondPlaces - a.secondPlaces,
     filterFn: (st) => st.closeLosses > 0,
+    topRankIcon: '💔',
+    topRankLabel: '💔 #1 HEARTBREAK',
+    topBadgeLabel: '💔 Heartbreak Magnet',
   },
 ];
 
@@ -254,15 +271,20 @@ export const PlayerLeaderboardSection: React.FC<PlayerLeaderboardSectionProps> =
     const [selectedStreakData, setSelectedStreakData] = useState<StreakData | null>(null);
     const [isStreakModalOpen, setIsStreakModalOpen] = useState(false);
 
+    const completedSessions = useMemo(
+      () => sessions.filter(isCompletedResultSession),
+      [sessions]
+    );
+
     // Individual wins, losses and streaks default to competitive-only; callers can
     // explicitly include Co-op with the existing scope switch.
     const activeSessions = useMemo(
-      () => filterSessionsByRecordScope(sessions, sessionScope, gamesById),
-      [sessions, sessionScope, gamesById]
+      () => filterSessionsByRecordScope(completedSessions, sessionScope, gamesById),
+      [completedSessions, sessionScope, gamesById]
     );
     const coopOutcomes = useMemo(
-      () => calculateCoopOutcomes(sessions, gamesById),
-      [sessions, gamesById]
+      () => calculateCoopOutcomes(completedSessions, gamesById),
+      [completedSessions, gamesById]
     );
 
     // Dynamic qualification threshold: >= 5% of total recorded sessions (uncapped)
@@ -278,7 +300,8 @@ export const PlayerLeaderboardSection: React.FC<PlayerLeaderboardSectionProps> =
       const chrono = [...activeSessions].sort(
         (a, b) =>
           (a.datePlayed || '').localeCompare(b.datePlayed || '') ||
-          (a.createdAt || '').localeCompare(b.createdAt || '')
+          (a.createdAt || '').localeCompare(b.createdAt || '') ||
+          (a.id || '').localeCompare(b.id || '')
       );
 
       const statsMap = new Map<string, PlayerComprehensiveStats>();
@@ -306,9 +329,9 @@ export const PlayerLeaderboardSection: React.FC<PlayerLeaderboardSectionProps> =
       players.forEach((p) => uniqueGamesMap.set(p.id, new Set<string>()));
 
       chrono.forEach((s) => {
-        const totalPlayers = s.players.length;
         const game = gamesById.get(s.gameId);
         const winners = getSessionWinners(s, game);
+        const woodenSpoonIds = getWoodenSpoonPlayerIds(s, game);
         const winnerScore =
           typeof winners[0]?.score === 'number' ? winners[0].score : undefined;
 
@@ -317,7 +340,7 @@ export const PlayerLeaderboardSection: React.FC<PlayerLeaderboardSectionProps> =
           if (!st) return;
 
           st.plays += 1;
-          uniqueGamesMap.get(ps.playerId)?.add(s.gameName);
+          uniqueGamesMap.get(ps.playerId)?.add(s.gameId || s.gameName);
 
           const isWin = winners.some((w) => w.playerId === ps.playerId);
           if (isWin) {
@@ -347,7 +370,7 @@ export const PlayerLeaderboardSection: React.FC<PlayerLeaderboardSectionProps> =
                 }
               }
 
-              if (totalPlayers > 1 && ps.rank === totalPlayers) {
+              if (woodenSpoonIds.has(ps.playerId)) {
                 st.lastPlaces += 1;
               }
             }
@@ -405,7 +428,7 @@ export const PlayerLeaderboardSection: React.FC<PlayerLeaderboardSectionProps> =
     const currentStreakType: 'win' | 'loss' = activeCriterion.id === 'cold_streak' ? 'loss' : 'win';
 
     const handleStreakClick = (player: Player) => {
-      const streaks = calculatePlayerStreaks(player.id, activeSessions, 'all');
+      const streaks = calculatePlayerStreaks(player.id, activeSessions, 'all', gamesById);
       setSelectedStreakPlayer(player);
       setSelectedStreakType(currentStreakType);
       setSelectedStreakData(
@@ -643,22 +666,43 @@ export const PlayerLeaderboardSection: React.FC<PlayerLeaderboardSectionProps> =
               <div
                 onClick={isStreakCriterion ? () => handleStreakClick(top1.player) : undefined}
                 className={cn(
-                  'order-1 sm:order-2 p-4 rounded-2xl bg-gradient-to-b from-amber-500/15 via-[var(--card-2)] to-[var(--card)] border-2 border-amber-500/50 shadow-lg relative flex flex-col items-center text-center',
-                  isStreakCriterion && 'cursor-pointer hover:border-amber-500 hover:shadow-xl transition-all'
+                  'order-1 sm:order-2 p-4 rounded-2xl shadow-lg relative flex flex-col items-center text-center',
+                  activeCriterion.group === 'negative'
+                    ? 'bg-gradient-to-b from-rose-500/12 via-[var(--card-2)] to-[var(--card)] border-2 border-rose-500/40'
+                    : 'bg-gradient-to-b from-amber-500/15 via-[var(--card-2)] to-[var(--card)] border-2 border-amber-500/50',
+                  isStreakCriterion && 'cursor-pointer hover:shadow-xl transition-all'
                 )}
                 title={isStreakCriterion ? 'Click to inspect streak match history' : undefined}
               >
-                <span className="absolute -top-3 px-3 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-yellow-400 text-stone-900 font-black text-[11px] shadow">
-                  🥇 TOP 1
+                <span
+                  className={cn(
+                    'absolute -top-3 px-3 py-0.5 rounded-full font-black text-[11px] shadow',
+                    activeCriterion.group === 'negative'
+                      ? 'bg-rose-600 text-white'
+                      : 'bg-gradient-to-r from-amber-500 to-yellow-400 text-stone-900'
+                  )}
+                >
+                  {activeCriterion.group === 'negative'
+                    ? activeCriterion.topRankLabel || '#1'
+                    : '🥇 TOP 1'}
                 </span>
                 <div className="relative mt-2">
                   <PlayerAvatar player={top1.player} size="lg" />
-                  <Crown className="w-5 h-5 text-amber-400 absolute -top-2.5 -right-2 drop-shadow" />
+                  {activeCriterion.group === 'positive' && (
+                    <Crown className="w-5 h-5 text-amber-400 absolute -top-2.5 -right-2 drop-shadow" />
+                  )}
                 </div>
                 <h4 className="font-display font-bold text-base text-[var(--ink)] mt-2">
                   {top1.player.name}
                 </h4>
-                <div className="text-2xl font-black font-mono text-amber-500 dark:text-amber-400 mt-1">
+                <div
+                  className={cn(
+                    'text-2xl font-black font-mono mt-1',
+                    activeCriterion.group === 'negative'
+                      ? 'text-rose-600 dark:text-rose-400'
+                      : 'text-amber-500 dark:text-amber-400'
+                  )}
+                >
                   {activeCriterion.getPrimaryMetric(top1)}
                 </div>
                 <p className="text-[11px] text-[var(--muted)] mt-1 font-medium line-clamp-1">
@@ -678,7 +722,7 @@ export const PlayerLeaderboardSection: React.FC<PlayerLeaderboardSectionProps> =
                 title={isStreakCriterion ? 'Click to inspect streak match history' : undefined}
               >
                 <span className="absolute -top-3 px-2.5 py-0.5 rounded-full bg-slate-300 dark:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-[10px] border border-slate-400/40">
-                  🥈 TOP 2
+                  {activeCriterion.group === 'negative' ? '#2' : '🥈 TOP 2'}
                 </span>
                 <div className="mt-2">
                   <PlayerAvatar player={top2.player} size="md" />
@@ -706,7 +750,7 @@ export const PlayerLeaderboardSection: React.FC<PlayerLeaderboardSectionProps> =
                 title={isStreakCriterion ? 'Click to inspect streak match history' : undefined}
               >
                 <span className="absolute -top-3 px-2.5 py-0.5 rounded-full bg-amber-800/30 text-amber-600 dark:text-amber-400 font-bold text-[10px] border border-amber-600/40">
-                  🥉 TOP 3
+                  {activeCriterion.group === 'negative' ? '#3' : '🥉 TOP 3'}
                 </span>
                 <div className="mt-2">
                   <PlayerAvatar player={top3.player} size="md" />
@@ -762,7 +806,13 @@ export const PlayerLeaderboardSection: React.FC<PlayerLeaderboardSectionProps> =
                     >
                       {/* RANK */}
                       <td className="py-3.5 px-4 font-mono font-bold text-[var(--muted)]">
-                        {isTop1 ? (
+                        {activeCriterion.group === 'negative' ? (
+                          isTop1 ? (
+                            <span className="text-base">{activeCriterion.topRankIcon || '#1'}</span>
+                          ) : (
+                            `#${idx + 1}`
+                          )
+                        ) : isTop1 ? (
                           <span className="text-base">🥇</span>
                         ) : isTop2 ? (
                           <span className="text-base">🥈</span>
@@ -779,9 +829,15 @@ export const PlayerLeaderboardSection: React.FC<PlayerLeaderboardSectionProps> =
                           <PlayerAvatar player={st.player} size="sm" />
                           <span className="text-sm">{st.player.name}</span>
                           {isTop1 && (
-                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-300 font-bold border border-amber-500/30">
-                              👑 Champion
-                            </span>
+                            activeCriterion.group === 'negative' ? (
+                              <span className={cn('text-[10px] px-2 py-0.5 rounded-full font-bold border', activeCriterion.badgeBg)}>
+                                {activeCriterion.topBadgeLabel || activeCriterion.badgeText}
+                              </span>
+                            ) : (
+                              <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-300 font-bold border border-amber-500/30">
+                                👑 Champion
+                              </span>
+                            )
                           )}
                         </div>
                       </td>

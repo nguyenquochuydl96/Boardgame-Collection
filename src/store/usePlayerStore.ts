@@ -16,7 +16,11 @@ export interface PlayerStore {
   players: Player[];
   addPlayer: (player: Omit<Player, 'id' | 'createdAt'>) => Player;
   registerGuestPlayer: (guest: Player) => void;
-  bulkAddPlayers: (players: Player[], replaceExisting?: boolean) => void;
+  bulkAddPlayers: (
+    players: Player[],
+    replaceExisting?: boolean,
+    options?: { preserveGuests?: boolean }
+  ) => void;
   updatePlayer: (id: string, updates: Partial<Player>) => void;
   deletePlayer: (id: string) => void;
   getPlayerById: (id: string) => Player | undefined;
@@ -59,13 +63,14 @@ export const usePlayerStore = create<PlayerStore>()(
           };
         });
       },
-      bulkAddPlayers: (newPlayers, replaceExisting = false) => {
+      bulkAddPlayers: (newPlayers, replaceExisting = false, options) => {
         set((state) => {
           if (replaceExisting) {
-            // Preserve guest players so remote sync does not break guest match links or details
-            const guestPlayers = state.players.filter((p) => p.isGuest || p.id.startsWith('guest-'));
+            const preserveGuests = options?.preserveGuests !== false;
             const incomingIds = new Set(newPlayers.map((p) => p.id));
-            const preservedGuests = guestPlayers.filter((g) => !incomingIds.has(g.id));
+            const preservedGuests = preserveGuests
+              ? state.players.filter((p) => (p.isGuest || p.id.startsWith('guest-')) && !incomingIds.has(p.id))
+              : [];
             const mapped = newPlayers.map((p) => {
               if (!p.avatar || !p.avatar.trim()) {
                 const bg = getDeterministicAvatar(p.name || p.id);

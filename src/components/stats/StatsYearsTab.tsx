@@ -8,6 +8,7 @@ import {
   getSessionWinners,
   getTotalPlayHours,
   pluralize,
+  toLocalYearMonth,
 } from '../../lib/utils';
 import { PlaySession } from '../../types';
 import { useGameStore } from '../../store/useGameStore';
@@ -28,7 +29,7 @@ export const StatsYearsTab: React.FC<StatsYearsTabProps> = React.memo(
 
     const yearFilteredSessions = useMemo(() => {
       if (selectedYear === 'all') return sessions;
-      return sessions.filter((s) => s.datePlayed && s.datePlayed.startsWith(selectedYear));
+      return sessions.filter((s) => toLocalYearMonth(s.datePlayed)?.year === selectedYear);
     }, [sessions, selectedYear]);
     const competitiveYearSessions = useMemo(
       () => filterSessionsByRecordScope(yearFilteredSessions, 'competitive', gamesById),

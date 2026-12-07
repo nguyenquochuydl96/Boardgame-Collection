@@ -38,9 +38,10 @@ import { ConflictBackupRecovery } from './ConflictBackupRecovery';
 interface CloudSyncModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onReviewConflict?: () => void;
 }
 
-export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({ isOpen, onClose }) => {
+export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({ isOpen, onClose, onReviewConflict }) => {
   const {
     supabaseUrl,
     supabaseAnonKey,
@@ -84,15 +85,26 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({ isOpen, onClose 
   const [isDisconnectConfirmOpen, setIsDisconnectConfirmOpen] = useState(false);
 
   const handleForceAppUpdate = async () => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setActionSuccess(null);
+      setActionError('You are offline. Connect to the internet before updating so your offline cache stays intact.');
+      return;
+    }
     setIsUpdatingApp(true);
+    setActionError(null);
     try {
       if (typeof window !== 'undefined' && (window as any).forceAppUpdate) {
-        await (window as any).forceAppUpdate();
+        const updated = await (window as any).forceAppUpdate();
+        if (updated === false) {
+          setIsUpdatingApp(false);
+          setActionError('You are offline. Connect to the internet before updating so your offline cache stays intact.');
+        }
       } else {
         window.location.reload();
       }
     } catch {
-      window.location.reload();
+      setIsUpdatingApp(false);
+      setActionError('Could not refresh the app right now. Check your connection and try again.');
     }
   };
 
@@ -288,7 +300,25 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({ isOpen, onClose 
                 </span>
               </div>
               {errorMessage && <p role="alert" className="text-sm text-[var(--bad)] break-words">{errorMessage}</p>}
-              {conflictActive && <p className="text-sm text-[var(--bad)]">A conflict needs review. Close this panel and select cloud status to review it.</p>}
+              {conflictActive && (
+                <div className="p-3 rounded-xl bg-[var(--bad-soft)] border border-[var(--bad)]/30 space-y-2.5">
+                  <p className="text-xs sm:text-sm text-[var(--bad)] font-medium">
+                    A sync conflict needs your decision before automatic sync can continue.
+                  </p>
+                  {onReviewConflict && (
+                    <Button
+                      type="button"
+                      variant="danger"
+                      size="sm"
+                      onClick={onReviewConflict}
+                      className="w-full sm:w-auto justify-center"
+                    >
+                      <AlertTriangle className="w-3.5 h-3.5 mr-1.5" />
+                      Review Conflict Now
+                    </Button>
+                  )}
+                </div>
+              )}
 
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-2 border-t border-[var(--line)] text-xs">
                 <div>

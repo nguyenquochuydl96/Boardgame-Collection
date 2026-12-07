@@ -23,7 +23,13 @@ try {
   localStorage.removeItem('bg-vault-theme-pref');
   localStorage.removeItem('bg-vault-theme');
 
-  const savedMode = localStorage.getItem('bg-vault-theme-mode') || 'light';
+  const rawSavedMode = localStorage.getItem('bg-vault-theme-mode');
+  const savedMode =
+    rawSavedMode === 'dark' || rawSavedMode === 'light'
+      ? rawSavedMode
+      : typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches
+      ? 'dark'
+      : 'light';
   document.documentElement.setAttribute('data-theme', savedMode);
   if (savedMode === 'dark') {
     document.documentElement.classList.add('dark');
@@ -33,7 +39,14 @@ try {
 } catch {}
 
 // Force purge all service worker caches and reload newest version (available globally)
-export async function forceAppUpdate(): Promise<void> {
+export async function forceAppUpdate(): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('pwa-offline-update-blocked'));
+    }
+    return false;
+  }
+
   try {
     if ('caches' in window) {
       const keys = await caches.keys();
@@ -47,6 +60,7 @@ export async function forceAppUpdate(): Promise<void> {
     console.error('Failed to clear app cache:', err);
   }
   window.location.reload();
+  return true;
 }
 
 // Service worker registration with onNeedRefresh notification banner
@@ -83,6 +97,8 @@ if (typeof window !== 'undefined') {
     updateServiceWorker = registerSW({
       immediate: true,
       onNeedRefresh() {
+        // Persist flag so PwaUpdateToast never misses an update triggered before React mounts
+        (window as any).__pwaNeedRefresh = true;
         // Dispatches event to display non-disruptive update banner in AppShell
         window.dispatchEvent(new CustomEvent('pwa-need-refresh'));
       },
@@ -95,6 +111,11 @@ if (typeof window !== 'undefined') {
     });
 
     (window as any).updatePwaSW = async (reloadPage = true) => {
+      if (!updateServiceWorker && typeof navigator !== 'undefined' && navigator.onLine === false) {
+        window.dispatchEvent(new CustomEvent('pwa-offline-update-blocked'));
+        return;
+      }
+
       // Guaranteed fallback: force page reload after 1500ms if controllerchange does not fire (common on iOS Safari PWA)
       if (reloadPage && typeof window !== 'undefined') {
         setTimeout(() => {

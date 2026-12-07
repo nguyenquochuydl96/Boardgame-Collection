@@ -26,7 +26,7 @@ import { GameCoverImage } from '../components/game/GameCoverImage';
 import { useSessionStore } from '../store/useSessionStore';
 import { usePlayerStore } from '../store/usePlayerStore';
 import { useGameStore } from '../store/useGameStore';
-import { formatMonthYear, isDraftMatchingCompletedSession, formatNumber } from '../lib/utils';
+import { formatMonthYear, isDraftMatchingCompletedSession, formatNumber, toLocalYearMonth } from '../lib/utils';
 import { DRAFT_STORAGE_KEY, parseSessionDraft, removeDraftIfUnchanged } from '../lib/draftSafety';
 import { PlaySession, SessionDraft, BoardGame } from '../types';
 import { cn } from '../components/ui/cn';
@@ -174,14 +174,12 @@ export const SessionsPage: React.FC = () => {
     return map;
   }, [games]);
 
-  // Available years from session history (optimized O(S) string slicing without Date instantiations)
+  // Available years from session history (local timezone aware)
   const availableYears = useMemo(() => {
     const years = new Set<string>();
     for (const s of sessions) {
-      if (s.datePlayed && s.datePlayed.length >= 4) {
-        const y = s.datePlayed.slice(0, 4);
-        if (!isNaN(Number(y))) years.add(y);
-      }
+      const ym = toLocalYearMonth(s.datePlayed);
+      if (ym) years.add(ym.year);
     }
     return Array.from(years).sort().reverse();
   }, [sessions]);
@@ -224,18 +222,18 @@ export const SessionsPage: React.FC = () => {
           }
         }
 
-        // 4. Multi-Year Filter
+        // 4. Multi-Year Filter (local timezone aware)
         if (selectedYears.length > 0) {
-          const y = s.datePlayed?.slice(0, 4);
-          if (!y || !selectedYears.includes(y)) {
+          const ym = toLocalYearMonth(s.datePlayed);
+          if (!ym || !selectedYears.includes(ym.year)) {
             return false;
           }
         }
 
-        // 5. Multi-Month Filter (1 to 12)
+        // 5. Multi-Month Filter (1 to 12, local timezone aware)
         if (selectedMonths.length > 0) {
-          const m = s.datePlayed && s.datePlayed.length >= 7 ? parseInt(s.datePlayed.slice(5, 7), 10) : 0;
-          if (!selectedMonths.includes(m)) {
+          const ym = toLocalYearMonth(s.datePlayed);
+          if (!ym || !selectedMonths.includes(ym.month)) {
             return false;
           }
         }

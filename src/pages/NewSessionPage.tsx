@@ -18,6 +18,7 @@ import { useGameStore } from '../store/useGameStore';
 import { usePlayerStore } from '../store/usePlayerStore';
 import { useSessionStore } from '../store/useSessionStore';
 import { useLocationStore } from '../store/useLocationStore';
+import { useSyncStore } from '../store/useSyncStore';
 import {
   FirstPlayerMethod,
   GameScoringMode,
@@ -173,9 +174,17 @@ export const NewSessionPage: React.FC = () => {
   const [saveGuestToVault, setSaveGuestToVault] = useState(true);
 
   // Step 4: First Player
-  const [firstPlayerId, setFirstPlayerId] = useState<string | undefined>(
-    isRematchMode ? undefined : (preselectedFirstPlayerId || savedPlayers[0]?.id)
-  );
+  const [firstPlayerId, setFirstPlayerId] = useState<string | undefined>(() => {
+    if (isRematchMode) return undefined;
+    if (
+      preselectedFirstPlayerId &&
+      preselectedPlayerIds &&
+      preselectedPlayerIds.includes(preselectedFirstPlayerId)
+    ) {
+      return preselectedFirstPlayerId;
+    }
+    return undefined;
+  });
   const [firstPlayerMethod, setFirstPlayerMethod] = useState<FirstPlayerMethod>('random_wheel');
   const [firstPlayerAnimStyle, setFirstPlayerAnimStyle] = useState<'card_shuffle' | 'manual'>('card_shuffle');
 
@@ -744,9 +753,17 @@ export const NewSessionPage: React.FC = () => {
     }));
   }, [activeSessionPlayers]);
 
+  // Keep firstPlayerId strictly within the active player roster (prevent ghost first player)
+  useEffect(() => {
+    if (restoring || restoringRef.current) return;
+    if (firstPlayerId && !selectedPlayerIds.includes(firstPlayerId)) {
+      setFirstPlayerId(undefined);
+    }
+  }, [selectedPlayerIds, firstPlayerId, restoring]);
+
   const firstPlayerObj = useMemo(() => {
-    return allAvailablePlayers.find((p) => p.id === firstPlayerId);
-  }, [allAvailablePlayers, firstPlayerId]);
+    return activeSessionPlayers.find((p) => p.id === firstPlayerId);
+  }, [activeSessionPlayers, firstPlayerId]);
 
   // One canonical resolver keeps wizard output consistent with edit/import paths.
   const computedPlayerScores: PlayerScore[] = useMemo(() => {
@@ -920,6 +937,10 @@ export const NewSessionPage: React.FC = () => {
     const computedIsoDate = buildLocalDateTimeISO(cleanDate, new Date());
 
     try {
+      const validFirstPlayerId =
+        firstPlayerId && activeSessionPlayers.some((p) => p.id === firstPlayerId)
+          ? firstPlayerId
+          : activeSessionPlayers[0]?.id;
       const { session: created, durable, draftRemoved } = saveSessionAndCleanDraft(localStorage, expectedDraftRawRef.current, () => addSession({
       status: 'completed',
       gameId: selectedGame.id,
@@ -938,7 +959,7 @@ export const NewSessionPage: React.FC = () => {
       scoringMode: activeScoringMode,
       coopOutcome: normalizedResult.coopOutcome,
       firstPlayerMethod: isCoop ? 'manual' : firstPlayerMethod,
-      firstPlayerId: isCoop ? undefined : (firstPlayerId || activeSessionPlayers[0]?.id),
+      firstPlayerId: isCoop ? undefined : validFirstPlayerId,
       photos: photos.length > 0 ? photos : undefined,
       notes: notes.trim() || undefined,
       }));
@@ -952,7 +973,16 @@ export const NewSessionPage: React.FC = () => {
       if (draftRemoved) window.dispatchEvent(new CustomEvent('boardgame_draft_updated'));
 
       try {
-        pushVaultToCloud();
+        const syncState = useSyncStore.getState();
+        if (
+          syncState.isEnabled &&
+          syncState.autoSync &&
+          syncState.hasCompletedInitialPull &&
+          !syncState.syncConflict &&
+          syncState.syncStatus !== 'syncing'
+        ) {
+          void pushVaultToCloud();
+        }
       } catch (err) {
         console.warn('Immediate sync push after session save skipped or failed:', err);
       }

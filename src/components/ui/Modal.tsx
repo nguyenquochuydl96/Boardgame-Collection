@@ -1,8 +1,12 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { X } from 'lucide-react';
 import { cn } from './cn';
+
+// Module-level stack ensures nested/stacked modals only close the topmost layer on Escape
+// and keep body scroll locked until every open modal has closed.
+const openModalStack: symbol[] = [];
 
 export interface ModalProps {
   isOpen: boolean;
@@ -19,22 +23,37 @@ export const Modal: React.FC<ModalProps> = ({
   children,
   maxWidthClass = 'max-w-lg',
 }) => {
+  const modalTokenRef = useRef<symbol | null>(null);
+  if (!modalTokenRef.current) {
+    modalTokenRef.current = Symbol('modal');
+  }
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  // Register on modal stack: lock body scroll and let only the topmost modal handle Escape
   useEffect(() => {
     if (!isOpen) return;
+    const token = modalTokenRef.current!;
+    if (openModalStack.length === 0) {
+      document.body.style.overflow = 'hidden';
+    }
+    openModalStack.push(token);
+
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && openModalStack[openModalStack.length - 1] === token) {
+        e.stopPropagation();
+        onCloseRef.current();
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
 
-  // Lock body scroll when modal is open
-  useEffect(() => {
-    if (!isOpen) return;
-    const originalOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
     return () => {
-      document.body.style.overflow = originalOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+      const idx = openModalStack.lastIndexOf(token);
+      if (idx !== -1) openModalStack.splice(idx, 1);
+      if (openModalStack.length === 0) {
+        document.body.style.overflow = '';
+      }
     };
   }, [isOpen]);
 

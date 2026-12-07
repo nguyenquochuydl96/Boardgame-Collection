@@ -84,7 +84,7 @@ export const Step6Memories: React.FC<Step6MemoriesProps> = React.memo(
       () => getScoringTemplateForGame(selectedGame?.name),
       [selectedGame?.name]
     );
-    const isCoop = scoringMode === 'coop' || scoringTemplate.isCoop;
+    const isCoop = scoringMode !== undefined ? scoringMode === 'coop' : Boolean(scoringTemplate.isCoop);
     const isWinOnly = scoringMode === 'win_only';
     return (
       <div className="space-y-6">
@@ -179,7 +179,7 @@ export const Step6Memories: React.FC<Step6MemoriesProps> = React.memo(
                     <>
                       {' · '}First turn:{' '}
                       <strong className="text-[var(--ink)]">
-                        {allAvailablePlayers.find((p) => p.id === firstPlayerId)?.name ||
+                        {activeSessionPlayers.find((p) => p.id === firstPlayerId)?.name ||
                           activeSessionPlayers[0]?.name}
                       </strong>
                     </>

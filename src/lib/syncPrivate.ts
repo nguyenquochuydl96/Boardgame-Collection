@@ -64,11 +64,64 @@ async function inlineMedia(side: 'local' | 'cloud', value: unknown): Promise<unk
   return value;
 }
 
+export const MAX_SYNC_BACKUPS = 5;
+
+async function pruneOldSyncBackups(keepLatest: number, newestId: string): Promise<void> {
+  let db: IDBDatabase | null = null;
+  try {
+    db = await openDb(BACKUP_DB, BACKUP_STORE);
+    const records = await new Promise<Array<{ id: string; createdAt?: string }>>((resolve, reject) => {
+      const tx = db!.transaction(BACKUP_STORE, 'readonly');
+      const store = tx.objectStore(BACKUP_STORE);
+      if (typeof store.getAll !== 'function') {
+        resolve([]);
+        return;
+      }
+      const req = store.getAll();
+      req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
+      req.onerror = () => reject(req.error || new Error('Could not list sync backups'));
+      tx.onabort = () => reject(tx.error || new Error('Sync backup read aborted'));
+    });
+
+    if (records.length <= keepLatest) return;
+
+    const sorted = [...records].sort((a, b) => {
+      if (a.id === newestId && b.id !== newestId) return -1;
+      if (b.id === newestId && a.id !== newestId) return 1;
+      return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+    });
+
+    const staleIds = sorted.slice(keepLatest).map((item) => item.id).filter(Boolean);
+    if (staleIds.length === 0) return;
+
+    await new Promise<void>((resolve, reject) => {
+      const tx = db!.transaction(BACKUP_STORE, 'readwrite');
+      const store = tx.objectStore(BACKUP_STORE);
+      if (typeof store.delete !== 'function') {
+        resolve();
+        return;
+      }
+      for (const staleId of staleIds) {
+        store.delete(staleId);
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error || new Error('Could not prune old sync backups'));
+      tx.onabort = () => reject(tx.error || new Error('Sync backup prune aborted'));
+    });
+  } catch {
+    // Retention pruning is best-effort and must never invalidate a verified backup write.
+  } finally {
+    db?.close();
+  }
+}
+
 export async function backupSyncSide(side: 'local' | 'cloud', url: string, vaultId: string, data: unknown): Promise<void> {
   const payload = await inlineMedia(side, data);
+  const backupId = id();
   await writeAndVerify(BACKUP_DB, BACKUP_STORE, {
-    id: id(), side, url, vaultId, createdAt: new Date().toISOString(), data: payload,
+    id: backupId, side, url, vaultId, createdAt: new Date().toISOString(), data: payload,
   } as { id: string });
+  await pruneOldSyncBackups(MAX_SYNC_BACKUPS, backupId);
 }
 
 // Never reuse a local media key: a pending pull must not modify an image that

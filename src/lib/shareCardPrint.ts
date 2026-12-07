@@ -101,13 +101,52 @@ export async function readyFonts() {
   try { await Promise.race([load(),new Promise<void>(done=>{id=setTimeout(done,2500);})]); } catch { /* Offline: use system serif. */ }
   finally { clearTimeout(id); }
 }
-export function newsprint(c: Ink) {
+let cachedNewsprintCanvas: HTMLCanvasElement | OffscreenCanvas | null = null;
+
+function paintNewsprint(c: Ink) {
   c.fillStyle=PAPER; c.fillRect(0,0,W,H);
   // Repeatable grain, tiny enough not to muddy letters at phone scale.
   let seed=1884; const rnd=()=>{ seed=(Math.imul(seed,1664525)+1013904223)>>>0; return seed/4294967296; };
   c.save(); c.fillStyle=INK; c.globalAlpha=.055;
   for(let i=0;i<17500;i++) c.fillRect(rnd()*W,rnd()*H,rnd()*1.3+.35,rnd()*1.4+.45);
   c.globalAlpha=.055; for(let i=0;i<950;i++){const x=rnd()*W,y=rnd()*H;rule(c,x,y,x+2+rnd()*5,y+rnd()*2,.65);} c.restore();
+}
+
+function getCachedNewsprintCanvas(): HTMLCanvasElement | OffscreenCanvas | null {
+  if (cachedNewsprintCanvas) return cachedNewsprintCanvas;
+  try {
+    if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+      const offscreen = document.createElement('canvas');
+      offscreen.width = W;
+      offscreen.height = H;
+      const ctx = offscreen.getContext('2d');
+      if (ctx) {
+        paintNewsprint(ctx);
+        cachedNewsprintCanvas = offscreen;
+        return cachedNewsprintCanvas;
+      }
+    } else if (typeof OffscreenCanvas !== 'undefined') {
+      const offscreen = new OffscreenCanvas(W, H);
+      const ctx = offscreen.getContext('2d');
+      if (ctx) {
+        paintNewsprint(ctx as unknown as Ink);
+        cachedNewsprintCanvas = offscreen;
+        return cachedNewsprintCanvas;
+      }
+    }
+  } catch {
+    // Non-DOM test environments without offscreen canvas support fall back to direct paint.
+  }
+  return null;
+}
+
+export function newsprint(c: Ink) {
+  const cached = typeof c.drawImage === 'function' ? getCachedNewsprintCanvas() : null;
+  if (cached) {
+    c.drawImage(cached as CanvasImageSource, 0, 0);
+    return;
+  }
+  paintNewsprint(c);
 }
 export function diamond(c: Ink,x: number,y: number,r: number) {
   c.fillStyle=INK;c.beginPath();c.moveTo(x,y-r);c.lineTo(x+r,y);c.lineTo(x,y+r);c.lineTo(x-r,y);c.closePath();c.fill();
