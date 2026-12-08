@@ -5,10 +5,8 @@ import {
   Swords,
   Trophy,
   Gamepad2,
-  Check,
   Edit3,
   Quote,
-  Sparkles,
   MapPin,
   Users,
   Plus,
@@ -21,10 +19,8 @@ import {
 import { PageTransition } from '../components/layout/PageTransition';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
-import { Input } from '../components/ui/Input';
 import { PlayerAvatar } from '../components/player/PlayerAvatar';
 import { PlayerFormModal } from '../components/player/PlayerFormModal';
-import { PlayerCompareModal } from '../components/dashboard/PlayerCompareModal';
 import { LocationCard, LocationMetrics } from '../components/location/LocationCard';
 import { LocationFormModal } from '../components/location/LocationFormModal';
 import { cn } from '../components/ui/cn';
@@ -34,6 +30,7 @@ import { useLocationStore } from '../store/useLocationStore';
 import { useGameStore } from '../store/useGameStore';
 import { getPlayStyleInfo } from '../lib/boardgameAvatars';
 import { formatNumber, formatCount, normalizeLocationKey, sortVenuesByPlayCount, sortPlayersByPlayCount, getSessionWinners, filterSessionsByRecordScope } from '../lib/utils';
+import { buildStatsPlayersUrl } from '../lib/statsNavigation';
 import { Player, GameLocation } from '../types';
 
 export const PlayersPage: React.FC = () => {
@@ -75,20 +72,11 @@ export const PlayersPage: React.FC = () => {
   // Player state
   const [isAddPlayerModalOpen, setIsAddPlayerModalOpen] = useState(false);
   const [editingPlayer, setEditingPlayer] = useState<Player | null>(null);
-  const [compareMode, setCompareMode] = useState(false);
-  const [selectedCompareIds, setSelectedCompareIds] = useState<string[]>([]);
-  const [isCompareModalOpen, setIsCompareModalOpen] = useState(false);
 
   // Location state
   const [locationSearch, setLocationSearch] = useState('');
   const [isLocationModalOpen, setIsLocationModalOpen] = useState(false);
   const [editingLocation, setEditingLocation] = useState<GameLocation | null>(null);
-
-  const toggleComparePlayer = (id: string) => {
-    setSelectedCompareIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-    );
-  };
 
   const gamesById = useMemo(() => {
     const map = new Map<string, typeof games[0]>();
@@ -130,15 +118,6 @@ export const PlayersPage: React.FC = () => {
   const sortedPlayers = useMemo(
     () => sortPlayersByPlayCount(players, playerStatsMap),
     [players, playerStatsMap]
-  );
-
-  const selectedComparePlayers = useMemo(
-    () =>
-      sortPlayersByPlayCount(
-        players.filter((p) => selectedCompareIds.includes(p.id)),
-        playerStatsMap
-      ),
-    [players, selectedCompareIds, playerStatsMap]
   );
 
   // 2. Precomputed per-venue metrics in a single O(S) pass, keyed by normalizeLocationKey
@@ -268,7 +247,7 @@ export const PlayersPage: React.FC = () => {
               Players &amp; Venues
             </h1>
             <p className="text-sm text-[var(--text-secondary)]">
-              Manage your tabletop crew, head-to-head records, and favorite game night venues
+              Manage your tabletop crew and favorite game night venues
             </p>
           </div>
 
@@ -336,23 +315,13 @@ export const PlayersPage: React.FC = () => {
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5">
-                <Button
-                  variant={compareMode ? 'outline' : 'secondary'}
-                  size="sm"
-                  onClick={() => {
-                    if (compareMode && selectedCompareIds.length >= 2) {
-                      setIsCompareModalOpen(true);
-                    } else {
-                      setCompareMode((c) => !c);
-                      setSelectedCompareIds(players.slice(0, 2).map((p) => p.id));
-                    }
-                  }}
+                <Link
+                  to={buildStatsPlayersUrl()}
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[var(--card-2)] hover:bg-[var(--card-3)] text-[var(--ink)] border border-[var(--line)] text-xs sm:text-sm font-bold transition-all active:scale-95 shadow-xs"
                 >
-                  <Swords className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400 mr-1" />
-                  {compareMode
-                    ? `Compare (${selectedCompareIds.length})`
-                    : 'Head-to-Head Compare'}
-                </Button>
+                  <Swords className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400 shrink-0" />
+                  <span>Compare in Stats</span>
+                </Link>
 
                 <Button
                   variant="primary"
@@ -365,35 +334,6 @@ export const PlayersPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Compare Mode Banner */}
-            {compareMode && (
-              <div className="p-4 rounded-2xl bg-[var(--card-2)] border border-[var(--line-2)] shadow-sm flex flex-wrap items-center justify-between gap-3 animate-in fade-in">
-                <p className="text-xs sm:text-sm text-[var(--ink)] font-semibold">
-                  Select 2 or more players below to inspect head-to-head records.
-                </p>
-                <div className="flex items-center gap-2">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      setCompareMode(false);
-                      setSelectedCompareIds([]);
-                    }}
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    disabled={selectedCompareIds.length < 2}
-                    onClick={() => setIsCompareModalOpen(true)}
-                  >
-                    Open Comparison ({selectedCompareIds.length})
-                  </Button>
-                </div>
-              </div>
-            )}
-
             {/* Players Grid */}
             {sortedPlayers.length > 0 ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
@@ -402,7 +342,6 @@ export const PlayersPage: React.FC = () => {
                   const totalGames = pStat.totalGames;
                   const winRate = pStat.winRate;
 
-                  const isSelectedForCompare = selectedCompareIds.includes(player.id);
                   const playStyleInfo = getPlayStyleInfo(player.playStyle);
 
                   return (
@@ -410,45 +349,22 @@ export const PlayersPage: React.FC = () => {
                       key={player.id}
                       className="transition-transform duration-200 hover:-translate-y-1 active:scale-[0.99] h-full"
                     >
-                      <Card
-                        className={cn(
-                          'p-5 flex flex-col justify-between gap-4 relative h-full transition-all group border-2',
-                          isSelectedForCompare
-                            ? 'border-cyan-500 ring-2 ring-cyan-500/30'
-                            : 'hover:border-amber-400/40'
-                        )}
-                      >
+                      <Card className="p-5 flex flex-col justify-between gap-4 relative h-full transition-all group border-2 hover:border-amber-400/40">
                         {/* Top Right Actions */}
                         <div className="absolute top-3.5 right-3.5 flex items-center gap-1.5 z-10">
-                          {compareMode ? (
-                            <button
-                              type="button"
-                              aria-label={`Select ${player.name} for comparison`}
-                              onClick={() => toggleComparePlayer(player.id)}
-                              className={cn(
-                                'w-10 h-10 rounded-xl border flex items-center justify-center cursor-pointer transition-colors',
-                                isSelectedForCompare
-                                  ? 'bg-[var(--accent)] border-[var(--accent)] text-[var(--accent-ink)] font-bold'
-                                  : 'bg-[var(--card-2)] border-[var(--line-2)] text-transparent'
-                              )}
-                            >
-                              <Check className="w-4 h-4" />
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              aria-label={`Edit ${player.name}`}
-                              onClick={(e) => {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                setEditingPlayer(player);
-                              }}
-                              className="w-10 h-10 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--accent-soft)] text-[var(--text-secondary)] hover:text-[var(--accent)] border border-[var(--border-subtle)] flex items-center justify-center transition-colors cursor-pointer"
-                              title="Edit Profile"
-                            >
-                              <Edit3 className="w-4 h-4" />
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            aria-label={`Edit ${player.name}`}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setEditingPlayer(player);
+                            }}
+                            className="w-10 h-10 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--accent-soft)] text-[var(--text-secondary)] hover:text-[var(--accent)] border border-[var(--border-subtle)] flex items-center justify-center transition-colors cursor-pointer"
+                            title="Edit Profile"
+                          >
+                            <Edit3 className="w-4 h-4" />
+                          </button>
                         </div>
 
                         {/* Player Info Link */}
@@ -729,14 +645,6 @@ export const PlayersPage: React.FC = () => {
             setIsAddPlayerModalOpen(false);
             setEditingPlayer(null);
           }}
-        />
-
-        {/* Player Compare Modal */}
-        <PlayerCompareModal
-          isOpen={isCompareModalOpen}
-          onClose={() => setIsCompareModalOpen(false)}
-          players={selectedComparePlayers}
-          sessions={sessions}
         />
 
         {/* Location Form Modal (Add & Edit) */}

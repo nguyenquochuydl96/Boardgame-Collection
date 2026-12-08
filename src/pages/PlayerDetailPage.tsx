@@ -10,13 +10,13 @@ import {
   Edit3,
   Heart,
   Skull,
-  Swords,
   Search,
   Quote,
   Flame,
   CloudRain,
   ArrowRight,
   ChevronRight,
+  Swords,
 } from 'lucide-react';
 import { PageTransition } from '../components/layout/PageTransition';
 import { Card } from '../components/ui/Card';
@@ -26,6 +26,7 @@ import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { PlayerAvatar } from '../components/player/PlayerAvatar';
 import { PlayerFormModal } from '../components/player/PlayerFormModal';
 import { StreakDetailModal } from '../components/player/StreakDetailModal';
+import { RivalrySpotlightSection } from '../components/player/RivalrySpotlightSection';
 import { SessionCard } from '../components/session/SessionCard';
 import { GameCoverImage } from '../components/game/GameCoverImage';
 import { usePlayerStore } from '../store/usePlayerStore';
@@ -40,6 +41,12 @@ import {
   formatCount,
   getSessionWinners,
 } from '../lib/utils';
+import {
+  calculateTableAdjustedRatings,
+  formatTableRating,
+  getPlayerRivalrySpotlight,
+} from '../lib/playerMetrics';
+import { buildStatsPlayersUrl } from '../lib/statsNavigation';
 import { getPlayStyleInfo } from '../lib/boardgameAvatars';
 import { cn } from '../components/ui/cn';
 
@@ -218,51 +225,30 @@ export const PlayerDetailPage: React.FC = () => {
     return null;
   }, [player?.weaknessGameId, perGameStats, gamesById]);
 
-  // Arch-Rival Calculation: Top Opponent by Co-occurrence
-  const rivalInfo = useMemo(() => {
+  // Rivalry Spotlight (Nemesis, Favorite Rival, Closest Rivalry with last 5 H2H form)
+  const rivalrySpotlight = useMemo(() => {
+    if (!player) {
+      return { nemesis: null, favoriteRival: null, closestRivalry: null };
+    }
+    return getPlayerRivalrySpotlight(player.id, allSessions, allPlayers, gamesById);
+  }, [player?.id, allSessions, allPlayers, gamesById]);
+
+  const playersMap = useMemo(
+    () => new Map(allPlayers.map((p) => [p.id, p])),
+    [allPlayers]
+  );
+
+  // Table-Adjusted Rating (all-time competitive N >= 2)
+  const playerTableRating = useMemo(() => {
     if (!player) return null;
-    const opponentCounts = new Map<
-      string,
-      { plays: number; playerWins: number; opponentWins: number }
-    >();
-
-    for (const s of competitivePlayerSessions) {
-      const winners = getSessionWinners(s, gamesById.get(s.gameId));
-      const isPlayerWin = winners.some((w) => w.playerId === player.id);
-
-      for (const p of s.players || []) {
-        if (p.playerId === player.id) continue;
-        const cur = opponentCounts.get(p.playerId) || {
-          plays: 0,
-          playerWins: 0,
-          opponentWins: 0,
-        };
-        cur.plays += 1;
-        if (isPlayerWin) cur.playerWins += 1;
-        if (winners.some((w) => w.playerId === p.playerId)) cur.opponentWins += 1;
-        opponentCounts.set(p.playerId, cur);
-      }
-    }
-
-    let topRivalId = '';
-    let maxPlays = 0;
-    for (const [pid, stat] of opponentCounts.entries()) {
-      if (stat.plays > maxPlays) {
-        maxPlays = stat.plays;
-        topRivalId = pid;
-      }
-    }
-
-    if (!topRivalId) return null;
-    const rivalPlayer = allPlayers.find((p) => p.id === topRivalId);
-    const rivalStat = opponentCounts.get(topRivalId);
-    return {
-      player: rivalPlayer,
-      plays: maxPlays,
-      playerWins: rivalStat?.playerWins || 0,
-      rivalWins: rivalStat?.opponentWins || 0,
-    };
-  }, [competitivePlayerSessions, player?.id, allPlayers, gamesById]);
+    return (
+      calculateTableAdjustedRatings(allSessions, {
+        window: 'all',
+        gamesById,
+        playersById: playersMap,
+      }).byPlayerId.get(player.id) ?? null
+    );
+  }, [player?.id, allSessions, gamesById, playersMap]);
 
   // Filtered & Sorted breakdown list
   const filteredBreakdown = useMemo(() => {
@@ -316,7 +302,7 @@ export const PlayerDetailPage: React.FC = () => {
     <PageTransition>
       <div className="space-y-6">
         {/* Navigation & Actions Bar */}
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
           <Link
             to="/players"
             className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-[var(--muted)] hover:text-[var(--ink)] transition-colors"
@@ -325,7 +311,15 @@ export const PlayerDetailPage: React.FC = () => {
             <span>Players Roster</span>
           </Link>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              to={buildStatsPlayersUrl([player.id])}
+              className="inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1.5 rounded-xl bg-[var(--card-2)] hover:bg-[var(--card-3)] text-[var(--ink)] border border-[var(--line)] text-xs font-bold transition-all active:scale-95 shadow-xs"
+            >
+              <Swords className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400 shrink-0" />
+              <span>Compare H2H</span>
+            </Link>
+
             <Button
               variant="secondary"
               size="sm"
@@ -456,17 +450,25 @@ export const PlayerDetailPage: React.FC = () => {
               </span>
             </div>
 
-            {/* 5. Nemesis / Total Wins */}
-            {rivalInfo && rivalInfo.player ? (
-              <div className="p-3 rounded-2xl bg-[var(--card-2)] border border-purple-500/30 text-center min-w-[105px]">
-                <span className="text-[11px] text-purple-700 dark:text-purple-300 block flex items-center justify-center gap-1">
-                  <Swords className="w-3 h-3" /> Top Nemesis
+            {/* 5. Table Rating / Total Wins */}
+            {playerTableRating && playerTableRating.plays > 0 ? (
+              <div
+                className={cn(
+                  'col-span-2 sm:col-span-1 p-3 rounded-2xl bg-[var(--card-2)] border border-[var(--accent)]/30 text-center min-w-[105px]',
+                  !playerTableRating.isQualified && 'opacity-75'
+                )}
+                title="1.00x = expected average for table size"
+              >
+                <span className="text-[11px] text-[var(--accent-text)] font-bold block">
+                  Table Rating
                 </span>
-                <p className="font-display font-bold text-xs text-[var(--ink)] truncate mt-1">
-                  {rivalInfo.player.name}
+                <p className="font-mono font-black text-xl text-[var(--ink)] mt-0.5">
+                  {formatTableRating(playerTableRating.rating)}
                 </p>
-                <span className="text-[10px] text-amber-700 dark:text-amber-300 font-mono">
-                  {formatNumber(rivalInfo.playerWins)} - {formatNumber(rivalInfo.rivalWins)}
+                <span className="text-[10px] text-[var(--muted)] font-mono">
+                  {playerTableRating.isQualified
+                    ? `avg ${playerTableRating.avgTableSize.toFixed(1)}p`
+                    : `${formatNumber(playerTableRating.plays)}/${formatNumber(playerTableRating.minPlaysRequired)} plays`}
                 </span>
               </div>
             ) : (
@@ -504,6 +506,13 @@ export const PlayerDetailPage: React.FC = () => {
             </div>
           </Card>
         )}
+
+        {/* RIVALRY SPOTLIGHT: NEMESIS · FAVORITE RIVAL · CLOSEST RIVALRY */}
+        <RivalrySpotlightSection
+          spotlight={rivalrySpotlight}
+          playerId={player.id}
+          playerName={player.name}
+        />
 
         {/* 3 GAME IDENTITIES: FAVORITE, SIGNATURE, NEMESIS */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

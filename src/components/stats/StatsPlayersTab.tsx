@@ -4,32 +4,77 @@ import { Card } from '../ui/Card';
 import { PlayerChip } from '../player/PlayerChip';
 import { PlayerAvatar } from '../player/PlayerAvatar';
 import { PlayerLeaderboardSection } from '../dashboard/PlayerLeaderboardSection';
-import { calculateHeadToHead, DEFAULT_RECORD_SCOPE, formatNumber, pluralize } from '../../lib/utils';
+import { HeadToHeadFormStrip } from '../player/RivalrySpotlightSection';
+import { calculateHeadToHead, DEFAULT_RECORD_SCOPE, formatCount, formatNumber, pluralize } from '../../lib/utils';
+import { getHeadToHeadPairRecord } from '../../lib/playerMetrics';
+import {
+  parseStatsPlayerIdsParam,
+  resolveComparisonPlayerIds,
+} from '../../lib/statsNavigation';
 import { useGameStore } from '../../store/useGameStore';
 import { PlaySession, Player } from '../../types';
 
 interface StatsPlayersTabProps {
   sessions: PlaySession[];
   players: Player[];
+  rawPlayersParam?: string | null;
+  onSelectedPlayerIdsChange?: (ids: string[]) => void;
 }
 
 export const StatsPlayersTab: React.FC<StatsPlayersTabProps> = React.memo(
-  ({ sessions, players }) => {
+  ({ sessions, players, rawPlayersParam, onSelectedPlayerIdsChange }) => {
     const games = useGameStore((s) => s.games);
     const gamesById = useMemo(
       () => new Map(games.map((g) => [g.id, g])),
       [games]
     );
+    const playersById = useMemo(
+      () => new Map(players.map((p) => [p.id, p])),
+      [players]
+    );
+
     const [selectedPlayerIds, setSelectedPlayerIds] = useState<string[]>(() =>
-      players.slice(0, 2).map((p) => p.id)
+      resolveComparisonPlayerIds(rawPlayersParam, players).selectedIds
     );
     const hasAutoInitializedRef = useRef(players.length > 0);
+    const lastLocalSyncedParamRef = useRef<string | null>(null);
+    const lastScrolledParamRef = useRef<string | null>(null);
+    const h2hSectionRef = useRef<HTMLDivElement | null>(null);
 
     useEffect(() => {
+      if (players.length === 0) return;
+
       const validIds = new Set(players.map((p) => p.id));
+      const parsedFromUrl = parseStatsPlayerIdsParam(rawPlayersParam, validIds);
+      const normalizedRaw = rawPlayersParam ?? '';
+
+      if (parsedFromUrl.length > 0) {
+        hasAutoInitializedRef.current = true;
+        setSelectedPlayerIds((prev) =>
+          prev.length === parsedFromUrl.length &&
+          prev.every((id, idx) => id === parsedFromUrl[idx])
+            ? prev
+            : parsedFromUrl
+        );
+
+        // Scroll H2H card into view when arriving from an external deep-link
+        // (e.g., Player Detail "Compare H2H" or Rivalry Spotlight "H2H"),
+        // without jumping when the user is clicking chips locally on this page.
+        if (
+          normalizedRaw !== lastLocalSyncedParamRef.current &&
+          normalizedRaw !== lastScrolledParamRef.current
+        ) {
+          lastScrolledParamRef.current = normalizedRaw;
+          requestAnimationFrame(() => {
+            h2hSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          });
+        }
+        return;
+      }
+
       setSelectedPlayerIds((prev) => {
         const filtered = prev.filter((id) => validIds.has(id));
-        if (!hasAutoInitializedRef.current && players.length > 0) {
+        if (!hasAutoInitializedRef.current) {
           hasAutoInitializedRef.current = true;
           return players.slice(0, 2).map((p) => p.id);
         }
@@ -38,18 +83,24 @@ export const StatsPlayersTab: React.FC<StatsPlayersTabProps> = React.memo(
         }
         return prev;
       });
-    }, [players]);
+    }, [players, rawPlayersParam]);
 
     const togglePlayerSelection = (id: string) => {
       hasAutoInitializedRef.current = true;
-      setSelectedPlayerIds((prev) =>
-        prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-      );
+      const next = selectedPlayerIds.includes(id)
+        ? selectedPlayerIds.filter((x) => x !== id)
+        : [...selectedPlayerIds, id];
+      lastLocalSyncedParamRef.current = next.join(',');
+      setSelectedPlayerIds(next);
+      onSelectedPlayerIdsChange?.(next);
     };
 
     const activeComparisonPlayers = useMemo(
-      () => players.filter((p) => selectedPlayerIds.includes(p.id)),
-      [players, selectedPlayerIds]
+      () =>
+        selectedPlayerIds
+          .map((id) => playersById.get(id))
+          .filter((p): p is Player => Boolean(p)),
+      [playersById, selectedPlayerIds]
     );
 
     const headToHead = useMemo(
@@ -57,12 +108,24 @@ export const StatsPlayersTab: React.FC<StatsPlayersTabProps> = React.memo(
       [activeComparisonPlayers, sessions, gamesById]
     );
 
+    const directPairRecord = useMemo(() => {
+      if (activeComparisonPlayers.length !== 2) return null;
+      return getHeadToHeadPairRecord(
+        activeComparisonPlayers[0].id,
+        activeComparisonPlayers[1].id,
+        sessions,
+        players,
+        gamesById
+      );
+    }, [activeComparisonPlayers, sessions, players, gamesById]);
+
     return (
       <div className="space-y-6">
         {/* MULTI-DIMENSIONAL PLAYER LEADERBOARDS (POSITIVE & NEGATIVE) */}
         <PlayerLeaderboardSection players={players} sessions={sessions} />
 
         {/* HEAD-TO-HEAD COMPARISON SECTION */}
+        <div id="h2h-comparison" ref={h2hSectionRef} className="scroll-mt-20">
         <Card className="p-6 space-y-6 bg-[var(--card)] border border-[var(--line)]">
           <div className="space-y-2">
             <div className="flex items-center gap-2">
@@ -94,17 +157,41 @@ export const StatsPlayersTab: React.FC<StatsPlayersTabProps> = React.memo(
             </div>
           ) : (
             <div className="space-y-4">
-              <div className="p-4 rounded-2xl bg-[var(--card-2)] border border-[var(--line)] flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <Swords className="w-5 h-5 text-cyan-600 dark:text-cyan-400" />
+              <div className="p-4 rounded-2xl bg-[var(--card-2)] border border-[var(--line)] flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Swords className="w-5 h-5 text-cyan-600 dark:text-cyan-400 shrink-0" />
                   <span className="font-display font-bold text-sm text-[var(--ink)]">
                     Shared Sessions Played
                   </span>
                 </div>
-                <span className="font-mono font-black text-2xl text-cyan-700 dark:text-cyan-400 tabular-nums">
+                <span className="font-mono font-black text-xl sm:text-2xl text-cyan-700 dark:text-cyan-400 tabular-nums whitespace-nowrap shrink-0">
                   {pluralize(headToHead.sharedSessionsCount, 'play')}
                 </span>
               </div>
+
+              {/* Direct 1v1 Head-to-Head Table Matchup & Last 5 Form */}
+              {directPairRecord && activeComparisonPlayers.length === 2 && (
+                <div className="p-4 rounded-2xl bg-[var(--card-2)] border border-[var(--line)] space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
+                      Direct Table Matchup ({activeComparisonPlayers[0].name} vs {activeComparisonPlayers[1].name})
+                    </div>
+                    <div className="font-mono font-black text-base text-[var(--ink)] tabular-nums">
+                      {formatNumber(directPairRecord.wins)} – {formatNumber(directPairRecord.losses)}
+                      {directPairRecord.ties > 0 && (
+                        <span className="text-xs font-semibold text-[var(--muted)] ml-1.5">
+                          ({formatCount(directPairRecord.ties, 'tie')})
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <HeadToHeadFormStrip
+                    form={directPairRecord.recentForm}
+                    opponentName={activeComparisonPlayers[1].name}
+                    compact
+                  />
+                </div>
+              )}
 
               {/* Head-to-Head Summary Table */}
               <div className="overflow-x-auto rounded-2xl border border-[var(--line)]">
@@ -196,6 +283,7 @@ export const StatsPlayersTab: React.FC<StatsPlayersTabProps> = React.memo(
             </div>
           )}
         </Card>
+        </div>
       </div>
     );
   }

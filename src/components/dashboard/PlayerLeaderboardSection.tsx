@@ -8,6 +8,7 @@ import {
   Frown,
   Snowflake,
   HeartCrack,
+  Scale,
 } from 'lucide-react';
 import { Player, PlaySession } from '../../types';
 import {
@@ -24,6 +25,14 @@ import {
   DEFAULT_RECORD_SCOPE,
   StreakData,
 } from '../../lib/utils';
+import {
+  LeaderboardWindow,
+  calculateTableAdjustedRatings,
+  compareSessionsChronologicallyAsc,
+  filterSessionsByWindow,
+  formatTableRating,
+  getTableRatingMinPlays,
+} from '../../lib/playerMetrics';
 import { useGameStore } from '../../store/useGameStore';
 import { StreakDetailModal } from '../player/StreakDetailModal';
 import { PlayerAvatar } from '../player/PlayerAvatar';
@@ -33,6 +42,7 @@ import { cn } from '../ui/cn';
 export type LeaderboardCriterion =
   // Positive / Hall of Fame
   | 'win_rate'
+  | 'table_rating'
   | 'total_wins'
   | 'win_streak'
   | 'game_variety'
@@ -44,11 +54,23 @@ export type LeaderboardCriterion =
 
 export type LeaderboardGroup = 'all' | 'positive' | 'negative';
 
+const LEADERBOARD_WINDOW_OPTIONS: ReadonlyArray<{ id: LeaderboardWindow; label: string }> = [
+  { id: 'all', label: 'All-time' },
+  { id: 'year', label: 'This Year' },
+  { id: 'recent20', label: 'Last 20' },
+];
+
 export interface PlayerComprehensiveStats {
   player: Player;
   plays: number;
   wins: number;
   winRate: number;
+  tableRating: number;
+  tableRatingPlays: number;
+  actualWinShares: number;
+  expectedWins: number;
+  avgTableSize: number;
+  tableRatingQualified: boolean;
   secondPlaces: number;
   secondRate: number;
   lastPlaces: number;
@@ -101,6 +123,36 @@ const CRITERIA_CONFIG: CriterionConfig[] = [
     getPrimaryMetric: (st) => `${st.winRate}%`,
     getSecondaryMetric: (st) => `${formatCount(st.wins, 'win')} / ${formatCount(st.plays, 'play')}`,
     sortFn: (a, b) => b.winRate - a.winRate || b.wins - a.wins,
+  },
+  {
+    id: 'table_rating',
+    label: 'Table Rating',
+    shortLabel: 'Table Rating',
+    group: 'positive',
+    icon: Scale,
+    iconColor: 'text-[var(--accent)]',
+    badgeBg: 'bg-[var(--accent-soft)] border-[var(--accent)]/30 text-[var(--accent-text)]',
+    badgeText: '⚖️ Table-Adjusted',
+    tagline: 'Win Shares vs Expected',
+    description: 'Actual win shares divided by expected wins (1/N per seat; 1/K on ties).',
+    metricHeader: 'Table Rating',
+    contextHeader: 'Actual / Expected',
+    getPrimaryMetric: (st) => formatTableRating(st.tableRating),
+    getSecondaryMetric: (st) =>
+      `${st.actualWinShares.toFixed(1)} / ${st.expectedWins.toFixed(1)} exp · ${formatCount(st.tableRatingPlays, 'play')}`,
+    sortFn: (a, b) => {
+      if (a.tableRatingQualified !== b.tableRatingQualified) {
+        return a.tableRatingQualified ? -1 : 1;
+      }
+      if (Math.abs(b.tableRating - a.tableRating) > 1e-9) {
+        return b.tableRating - a.tableRating;
+      }
+      if (Math.abs(b.actualWinShares - a.actualWinShares) > 1e-9) {
+        return b.actualWinShares - a.actualWinShares;
+      }
+      return b.tableRatingPlays - a.tableRatingPlays;
+    },
+    filterFn: (st) => st.tableRatingPlays > 0,
   },
   {
     id: 'total_wins',
@@ -253,6 +305,7 @@ export const PlayerLeaderboardSection: React.FC<PlayerLeaderboardSectionProps> =
   ({ players, sessions }) => {
     const [activeGroup, setActiveGroup] = useState<LeaderboardGroup>('all');
     const [activeCriterionId, setActiveCriterionId] = useState<LeaderboardCriterion>('win_rate');
+    const [timeWindow, setTimeWindow] = useState<LeaderboardWindow>('all');
     const [showAllPlayers, setShowAllPlayers] = useState(false);
     const [sessionScope, setSessionScope] = useState<'competitive' | 'all'>(DEFAULT_RECORD_SCOPE);
 
@@ -264,6 +317,14 @@ export const PlayerLeaderboardSection: React.FC<PlayerLeaderboardSectionProps> =
       }
       return map;
     }, [games]);
+
+    const playersById = useMemo(() => {
+      const map = new Map<string, Player>();
+      for (const p of players) {
+        if (p.id) map.set(p.id, p);
+      }
+      return map;
+    }, [players]);
 
     // Modal state for streak inspection
     const [selectedStreakPlayer, setSelectedStreakPlayer] = useState<Player | null>(null);
@@ -278,40 +339,60 @@ export const PlayerLeaderboardSection: React.FC<PlayerLeaderboardSectionProps> =
 
     // Individual wins, losses and streaks default to competitive-only; callers can
     // explicitly include Co-op with the existing scope switch.
-    const activeSessions = useMemo(
+    const scopedSessions = useMemo(
       () => filterSessionsByRecordScope(completedSessions, sessionScope, gamesById),
       [completedSessions, sessionScope, gamesById]
     );
-    const coopOutcomes = useMemo(
-      () => calculateCoopOutcomes(completedSessions, gamesById),
-      [completedSessions, gamesById]
+
+    const activeSessions = useMemo(
+      () => filterSessionsByWindow(scopedSessions, timeWindow),
+      [scopedSessions, timeWindow]
     );
 
-    // Dynamic qualification threshold: >= 5% of total recorded sessions (uncapped)
+    const tableRatingSummary = useMemo(
+      () =>
+        calculateTableAdjustedRatings(completedSessions, {
+          window: timeWindow,
+          gamesById,
+          playersById,
+        }),
+      [completedSessions, timeWindow, gamesById, playersById]
+    );
+
+    const tableRatingMinPlays = getTableRatingMinPlays(timeWindow);
+
+    const coopOutcomes = useMemo(
+      () => calculateCoopOutcomes(filterSessionsByWindow(completedSessions, timeWindow), gamesById),
+      [completedSessions, timeWindow, gamesById]
+    );
+
+    // Dynamic qualification threshold: >= 5% of total recorded sessions in active window
     const minRequiredPlays = useMemo(
       () => Math.max(1, calculateMinRequiredPlays(activeSessions.length, 0.05)),
       [activeSessions.length]
     );
     const effectiveMinPlays = showAllPlayers ? 1 : minRequiredPlays;
 
-    // 1. Compute comprehensive stats for all players from session history
+    // 1. Compute comprehensive stats for all players from windowed session history
     const allStats = useMemo(() => {
-      // Sort sessions chronologically for accurate streak calculations (string compare is O(1) per pair)
-      const chrono = [...activeSessions].sort(
-        (a, b) =>
-          (a.datePlayed || '').localeCompare(b.datePlayed || '') ||
-          (a.createdAt || '').localeCompare(b.createdAt || '') ||
-          (a.id || '').localeCompare(b.id || '')
-      );
+      // Sort sessions chronologically for accurate streak calculations
+      const chrono = [...activeSessions].sort(compareSessionsChronologicallyAsc);
 
       const statsMap = new Map<string, PlayerComprehensiveStats>();
 
       players.forEach((p) => {
+        const tr = tableRatingSummary.byPlayerId.get(p.id);
         statsMap.set(p.id, {
           player: p,
           plays: 0,
           wins: 0,
           winRate: 0,
+          tableRating: tr?.rating ?? 0,
+          tableRatingPlays: tr?.plays ?? 0,
+          actualWinShares: tr?.actualWinShares ?? 0,
+          expectedWins: tr?.expectedWins ?? 0,
+          avgTableSize: tr?.avgTableSize ?? 0,
+          tableRatingQualified: tr?.isQualified ?? false,
           secondPlaces: 0,
           secondRate: 0,
           lastPlaces: 0,
@@ -390,8 +471,10 @@ export const PlayerLeaderboardSection: React.FC<PlayerLeaderboardSectionProps> =
         st.uniqueGamesCount = uniqueGamesMap.get(p.id)?.size || 0;
       });
 
-      return Array.from(statsMap.values()).filter((st) => st.plays > 0);
-    }, [players, activeSessions, gamesById]);
+      return Array.from(statsMap.values()).filter(
+        (st) => st.plays > 0 || st.tableRatingPlays > 0
+      );
+    }, [players, activeSessions, gamesById, tableRatingSummary]);
 
     // 2. Filter criteria options by group (All, Positive, Negative)
     const availableCriteria = useMemo(() => {
@@ -405,6 +488,8 @@ export const PlayerLeaderboardSection: React.FC<PlayerLeaderboardSectionProps> =
       return match || availableCriteria[0] || CRITERIA_CONFIG[0];
     }, [availableCriteria, activeCriterionId]);
 
+    const isTableRatingMode = activeCriterion.id === 'table_rating';
+
     const positiveCount = useMemo(
       () => CRITERIA_CONFIG.filter((c) => c.group === 'positive').length,
       []
@@ -416,13 +501,32 @@ export const PlayerLeaderboardSection: React.FC<PlayerLeaderboardSectionProps> =
 
     // 4. Sorted ranking list for the active criterion
     const rankedStats = useMemo(() => {
-      // Base qualification: player must have played at least effectiveMinPlays in the app
+      if (isTableRatingMode) {
+        return allStats
+          .filter((st) => st.tableRatingPlays > 0 && st.tableRatingQualified)
+          .sort(activeCriterion.sortFn);
+      }
+
+      // Base qualification: player must have played at least effectiveMinPlays in the active window
       let list = allStats.filter((st) => st.plays >= effectiveMinPlays);
       if (activeCriterion.filterFn) {
         list = list.filter(activeCriterion.filterFn);
       }
       return [...list].sort(activeCriterion.sortFn);
-    }, [allStats, effectiveMinPlays, activeCriterion]);
+    }, [allStats, effectiveMinPlays, activeCriterion, isTableRatingMode]);
+
+    // Unqualified players in Table Rating mode appear dimmed at the bottom with progress labels
+    const unqualifiedTableRatingStats = useMemo(() => {
+      if (!isTableRatingMode) return [];
+      return allStats
+        .filter((st) => st.tableRatingPlays > 0 && !st.tableRatingQualified)
+        .sort(
+          (a, b) =>
+            b.tableRatingPlays - a.tableRatingPlays ||
+            b.tableRating - a.tableRating ||
+            a.player.name.localeCompare(b.player.name, 'vi', { sensitivity: 'base' })
+        );
+    }, [allStats, isTableRatingMode]);
 
     const isStreakCriterion = activeCriterion.id === 'win_streak' || activeCriterion.id === 'cold_streak';
     const currentStreakType: 'win' | 'loss' = activeCriterion.id === 'cold_streak' ? 'loss' : 'win';
@@ -444,24 +548,58 @@ export const PlayerLeaderboardSection: React.FC<PlayerLeaderboardSectionProps> =
 
     return (
       <Card className="p-4 sm:p-6 space-y-6 bg-[var(--card)] border border-[var(--line)]">
-        {/* HEADER - TIER 1: TITLE & SUBTITLE */}
-        <div className="space-y-1 pb-4 border-b border-[var(--line)]">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        {/* HEADER - TIER 1: TITLE, TIME WINDOW SWITCH & SUBTITLE */}
+        <div className="space-y-2 pb-4 border-b border-[var(--line)]">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <h2 className="font-display font-bold text-xl sm:text-2xl text-[var(--ink)] flex items-center gap-2.5">
               <Trophy className="w-6 h-6 text-amber-500 shrink-0" />
               <span>Multi-Dimensional Leaderboards</span>
             </h2>
+
+            {/* COMPACT LEADERBOARD WINDOW TOGGLE (fits cleanly on 390px mobile) */}
+            <div
+              role="group"
+              aria-label="Leaderboard time window"
+              className="inline-flex items-center p-1 rounded-xl bg-[var(--card-2)] border border-[var(--line)] self-start sm:self-auto max-w-full"
+            >
+              {LEADERBOARD_WINDOW_OPTIONS.map((opt) => {
+                const isActive = timeWindow === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => setTimeWindow(opt.id)}
+                    className={cn(
+                      'px-2.5 sm:px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer select-none whitespace-nowrap min-h-[32px] inline-flex items-center',
+                      isActive
+                        ? 'bg-[var(--ink)] text-[var(--bg)] shadow-xs'
+                        : 'text-[var(--ink-2)] hover:text-[var(--ink)]'
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-          <p className="text-xs sm:text-sm text-[var(--muted)] font-medium">
-            Competitive record by default · use the scope switch to include Co-op ·{' '}
-            {showAllPlayers ? (
-              <span className="text-amber-500 font-semibold">All Players view (≥ 1 play)</span>
-            ) : (
-              <span>
-                Qualification: ≥ {formatCount(minRequiredPlays, 'play')} (5% of {formatNumber(activeSessions.length)})
-              </span>
-            )}
-          </p>
+
+          {isTableRatingMode ? (
+            <p className="text-xs sm:text-sm text-[var(--muted)] font-medium">
+              1.00x = expected average for table size
+            </p>
+          ) : (
+            <p className="text-xs sm:text-sm text-[var(--muted)] font-medium">
+              Competitive record by default · use the scope switch to include Co-op ·{' '}
+              {showAllPlayers ? (
+                <span className="text-amber-500 font-semibold">All Players view (≥ 1 play)</span>
+              ) : (
+                <span>
+                  Qualification: ≥ {formatCount(minRequiredPlays, 'play')} (5% of {formatNumber(activeSessions.length)})
+                </span>
+              )}
+            </p>
+          )}
         </div>
 
         {coopOutcomes.coopPlays > 0 && (
@@ -536,56 +674,58 @@ export const PlayerLeaderboardSection: React.FC<PlayerLeaderboardSectionProps> =
           </div>
 
           {/* SCOPE & QUALIFICATION CONTROLS */}
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Competitive Only vs All (incl. Co-op) Scope Toggle */}
-            <div className="inline-flex items-center p-1 rounded-xl bg-[var(--card-2)] border border-[var(--line)]">
+          {!isTableRatingMode && (
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Competitive Only vs All (incl. Co-op) Scope Toggle */}
+              <div className="inline-flex items-center p-1 rounded-xl bg-[var(--card-2)] border border-[var(--line)]">
+                <button
+                  type="button"
+                  onClick={() => setSessionScope('competitive')}
+                  className={cn(
+                    'px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer select-none whitespace-nowrap min-h-[34px] inline-flex items-center',
+                    sessionScope === 'competitive'
+                      ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-xs'
+                      : 'text-[var(--ink-2)] hover:text-[var(--ink)]'
+                  )}
+                  title="Exclude cooperative games from all leaderboard calculations"
+                >
+                  Competitive Only
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSessionScope('all')}
+                  className={cn(
+                    'px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer select-none whitespace-nowrap min-h-[34px] inline-flex items-center',
+                    sessionScope === 'all'
+                      ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-xs'
+                      : 'text-[var(--ink-2)] hover:text-[var(--ink)]'
+                  )}
+                  title="Include both competitive and cooperative sessions"
+                >
+                  All (incl. Co-op)
+                </button>
+              </div>
+
+              {/* Qualified vs All Players Toggle */}
               <button
                 type="button"
-                onClick={() => setSessionScope('competitive')}
+                onClick={() => setShowAllPlayers((prev) => !prev)}
                 className={cn(
-                  'px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer select-none whitespace-nowrap min-h-[34px] inline-flex items-center',
-                  sessionScope === 'competitive'
-                    ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-xs'
-                    : 'text-[var(--ink-2)] hover:text-[var(--ink)]'
+                  'px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer select-none inline-flex items-center gap-1.5 border min-h-[34px] whitespace-nowrap',
+                  showAllPlayers
+                    ? 'bg-amber-500/15 border-amber-500/40 text-amber-600 dark:text-amber-400 shadow-xs'
+                    : 'bg-[var(--card-2)] border-[var(--line)] text-[var(--ink-2)] hover:text-[var(--ink)]'
                 )}
-                title="Exclude cooperative games from all leaderboard calculations"
+                title={
+                  showAllPlayers
+                    ? 'Showing all players with at least 1 play'
+                    : `Filter by qualified (≥ ${formatCount(minRequiredPlays, 'play')})`
+                }
               >
-                Competitive Only
-              </button>
-              <button
-                type="button"
-                onClick={() => setSessionScope('all')}
-                className={cn(
-                  'px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer select-none whitespace-nowrap min-h-[34px] inline-flex items-center',
-                  sessionScope === 'all'
-                    ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-xs'
-                    : 'text-[var(--ink-2)] hover:text-[var(--ink)]'
-                )}
-                title="Include both competitive and cooperative sessions"
-              >
-                All (incl. Co-op)
+                <span>{showAllPlayers ? '👥 All Players' : `🏆 Qualified (≥ ${formatNumber(minRequiredPlays)})`}</span>
               </button>
             </div>
-
-            {/* Qualified vs All Players Toggle */}
-            <button
-              type="button"
-              onClick={() => setShowAllPlayers((prev) => !prev)}
-              className={cn(
-                'px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer select-none inline-flex items-center gap-1.5 border min-h-[34px] whitespace-nowrap',
-                showAllPlayers
-                  ? 'bg-amber-500/15 border-amber-500/40 text-amber-600 dark:text-amber-400 shadow-xs'
-                  : 'bg-[var(--card-2)] border-[var(--line)] text-[var(--ink-2)] hover:text-[var(--ink)]'
-              )}
-              title={
-                showAllPlayers
-                  ? 'Showing all players with at least 1 play'
-                  : `Filter by qualified (≥ ${formatCount(minRequiredPlays, 'play')})`
-              }
-            >
-              <span>{showAllPlayers ? '👥 All Players' : `🏆 Qualified (≥ ${formatNumber(minRequiredPlays)})`}</span>
-            </button>
-          </div>
+          )}
         </div>
 
         {/* HORIZONTAL CRITERIA SUB-TAB PILLS */}
@@ -650,7 +790,9 @@ export const PlayerLeaderboardSection: React.FC<PlayerLeaderboardSectionProps> =
                 {formatCount(rankedStats.length, 'qualified player')}
               </span>
               <span className="text-[11px] text-[var(--muted)] font-mono">
-                {showAllPlayers
+                {isTableRatingMode
+                  ? `(min ${formatCount(tableRatingMinPlays, 'competitive play')})`
+                  : showAllPlayers
                   ? '(≥ 1 play)'
                   : `(≥ 5% · min ${formatCount(minRequiredPlays, 'play')})`}
               </span>
@@ -781,86 +923,116 @@ export const PlayerLeaderboardSection: React.FC<PlayerLeaderboardSectionProps> =
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--line)] tabular-nums bg-[var(--card)]">
-              {rankedStats.length === 0 ? (
+              {rankedStats.length === 0 && unqualifiedTableRatingStats.length === 0 ? (
                 <tr>
                   <td colSpan={4} className="py-8 text-center text-sm text-[var(--muted)]">
-                    No players qualified for this leaderboard yet (requires ≥ 5% of sessions: min {formatCount(minRequiredPlays, 'play')}).
+                    {isTableRatingMode
+                      ? `No competitive sessions found in this window (min ${formatCount(tableRatingMinPlays, 'play')} to qualify).`
+                      : `No players qualified for this leaderboard yet (requires ≥ 5% of sessions: min ${formatCount(minRequiredPlays, 'play')}).`}
                   </td>
                 </tr>
               ) : (
-                rankedStats.map((st, idx) => {
-                  const isTop1 = idx === 0;
-                  const isTop2 = idx === 1;
-                  const isTop3 = idx === 2;
+                <>
+                  {rankedStats.map((st, idx) => {
+                    const isTop1 = idx === 0;
+                    const isTop2 = idx === 1;
+                    const isTop3 = idx === 2;
 
-                  return (
-                    <tr
-                      key={st.player.id}
-                      onClick={isStreakCriterion ? () => handleStreakClick(st.player) : undefined}
-                      className={cn(
-                        'transition-colors hover:bg-[var(--card-2)]/50',
-                        isTop1 && 'bg-amber-500/5',
-                        isStreakCriterion && 'cursor-pointer hover:bg-[var(--card-2)]'
-                      )}
-                      title={isStreakCriterion ? 'Click to inspect streak match history' : undefined}
-                    >
-                      {/* RANK */}
-                      <td className="py-3.5 px-4 font-mono font-bold text-[var(--muted)]">
-                        {activeCriterion.group === 'negative' ? (
-                          isTop1 ? (
-                            <span className="text-base">{activeCriterion.topRankIcon || '#1'}</span>
+                    return (
+                      <tr
+                        key={st.player.id}
+                        onClick={isStreakCriterion ? () => handleStreakClick(st.player) : undefined}
+                        className={cn(
+                          'transition-colors hover:bg-[var(--card-2)]/50',
+                          isTop1 && 'bg-amber-500/5',
+                          isStreakCriterion && 'cursor-pointer hover:bg-[var(--card-2)]'
+                        )}
+                        title={isStreakCriterion ? 'Click to inspect streak match history' : undefined}
+                      >
+                        {/* RANK */}
+                        <td className="py-3.5 px-4 font-mono font-bold text-[var(--muted)]">
+                          {activeCriterion.group === 'negative' ? (
+                            isTop1 ? (
+                              <span className="text-base">{activeCriterion.topRankIcon || '#1'}</span>
+                            ) : (
+                              `#${idx + 1}`
+                            )
+                          ) : isTop1 ? (
+                            <span className="text-base">🥇</span>
+                          ) : isTop2 ? (
+                            <span className="text-base">🥈</span>
+                          ) : isTop3 ? (
+                            <span className="text-base">🥉</span>
                           ) : (
                             `#${idx + 1}`
-                          )
-                        ) : isTop1 ? (
-                          <span className="text-base">🥇</span>
-                        ) : isTop2 ? (
-                          <span className="text-base">🥈</span>
-                        ) : isTop3 ? (
-                          <span className="text-base">🥉</span>
-                        ) : (
-                          `#${idx + 1}`
-                        )}
-                      </td>
-
-                      {/* PLAYER */}
-                      <td className="py-3.5 px-4 font-display font-bold text-[var(--ink)]">
-                        <div className="flex items-center gap-2.5">
-                          <PlayerAvatar player={st.player} size="sm" />
-                          <span className="text-sm">{st.player.name}</span>
-                          {isTop1 && (
-                            activeCriterion.group === 'negative' ? (
-                              <span className={cn('text-[10px] px-2 py-0.5 rounded-full font-bold border', activeCriterion.badgeBg)}>
-                                {activeCriterion.topBadgeLabel || activeCriterion.badgeText}
-                              </span>
-                            ) : (
-                              <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-300 font-bold border border-amber-500/30">
-                                👑 Champion
-                              </span>
-                            )
                           )}
-                        </div>
-                      </td>
+                        </td>
 
-                      {/* PRIMARY METRIC */}
-                      <td className="py-3.5 px-4 text-right font-mono font-black text-sm text-[var(--ink)]">
-                        <span
-                          className={cn(
-                            isTop1 && 'text-amber-600 dark:text-amber-400 font-extrabold text-base',
-                            activeCriterion.group === 'negative' && isTop1 && 'text-rose-500'
-                          )}
-                        >
+                        {/* PLAYER */}
+                        <td className="py-3.5 px-4 font-display font-bold text-[var(--ink)]">
+                          <div className="flex items-center gap-2.5">
+                            <PlayerAvatar player={st.player} size="sm" />
+                            <span className="text-sm">{st.player.name}</span>
+                            {isTop1 && (
+                              activeCriterion.group === 'negative' ? (
+                                <span className={cn('text-[10px] px-2 py-0.5 rounded-full font-bold border', activeCriterion.badgeBg)}>
+                                  {activeCriterion.topBadgeLabel || activeCriterion.badgeText}
+                                </span>
+                              ) : (
+                                <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-300 font-bold border border-amber-500/30">
+                                  👑 Champion
+                                </span>
+                              )
+                            )}
+                          </div>
+                        </td>
+
+                        {/* PRIMARY METRIC */}
+                        <td className="py-3.5 px-4 text-right font-mono font-black text-sm text-[var(--ink)]">
+                          <span
+                            className={cn(
+                              isTop1 && 'text-amber-600 dark:text-amber-400 font-extrabold text-base',
+                              activeCriterion.group === 'negative' && isTop1 && 'text-rose-500'
+                            )}
+                          >
+                            {activeCriterion.getPrimaryMetric(st)}
+                          </span>
+                        </td>
+
+                        {/* SECONDARY / CONTEXT */}
+                        <td className="py-3.5 px-4 text-right font-mono text-xs text-[var(--muted)]">
+                          {activeCriterion.getSecondaryMetric(st)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+
+                  {/* Unqualified players in Table Rating mode: dimmed at bottom with progress badge */}
+                  {isTableRatingMode &&
+                    unqualifiedTableRatingStats.map((st) => (
+                      <tr
+                        key={`unqualified-${st.player.id}`}
+                        className="opacity-60 bg-[var(--card-2)]/30"
+                      >
+                        <td className="py-3 px-4 font-mono font-bold text-[var(--muted)]">—</td>
+                        <td className="py-3 px-4 font-display font-semibold text-[var(--ink-2)]">
+                          <div className="flex items-center gap-2.5 flex-wrap">
+                            <PlayerAvatar player={st.player} size="sm" />
+                            <span className="text-sm">{st.player.name}</span>
+                            <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[var(--card-2)] border border-[var(--line)] text-[var(--muted)]">
+                              {formatNumber(st.tableRatingPlays)}/{formatNumber(tableRatingMinPlays)} plays
+                            </span>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono font-bold text-sm text-[var(--muted)]">
                           {activeCriterion.getPrimaryMetric(st)}
-                        </span>
-                      </td>
-
-                      {/* SECONDARY / CONTEXT */}
-                      <td className="py-3.5 px-4 text-right font-mono text-xs text-[var(--muted)]">
-                        {activeCriterion.getSecondaryMetric(st)}
-                      </td>
-                    </tr>
-                  );
-                })
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono text-xs text-[var(--muted)]">
+                          {activeCriterion.getSecondaryMetric(st)}
+                        </td>
+                      </tr>
+                    ))}
+                </>
               )}
             </tbody>
           </table>

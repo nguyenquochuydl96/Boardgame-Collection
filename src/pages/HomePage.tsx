@@ -12,12 +12,14 @@ import {
   Flame,
   Users,
   RotateCcw,
+  Trophy,
 } from 'lucide-react';
 import { PageTransition } from '../components/layout/PageTransition';
 import { StatCard } from '../components/dashboard/StatCard';
 import { MiniBarChart } from '../components/dashboard/MiniBarChart';
 import { DraftSessionCard } from '../components/session/DraftSessionCard';
 import { GameCoverImage } from '../components/game/GameCoverImage';
+import { PlayerAvatar } from '../components/player/PlayerAvatar';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { useGameStore } from '../store/useGameStore';
@@ -41,6 +43,8 @@ import {
   formatWinnerBadgeText,
 } from '../lib/utils';
 import { DRAFT_STORAGE_KEY, parseSessionDraft, removeDraftIfUnchanged } from '../lib/draftSafety';
+import { calculateTableAdjustedRatings, formatTableRating } from '../lib/playerMetrics';
+import { buildStatsPlayersUrl } from '../lib/statsNavigation';
 import { AnimatedNumber } from '../components/ui/AnimatedNumber';
 import { SessionDraft } from '../types';
 
@@ -66,6 +70,10 @@ export const HomePage: React.FC = () => {
 
   const playersById = useMemo(
     () => Object.fromEntries(players.map((p) => [p.id, p])),
+    [players]
+  );
+  const playersMap = useMemo(
+    () => new Map(players.map((p) => [p.id, p])),
     [players]
   );
 
@@ -203,6 +211,33 @@ export const HomePage: React.FC = () => {
   }, [games, sessions]);
 
   const lastSession = recentSessions[0];
+
+  // Compact top-3 Table Rating leaders (prefer recent 20 competitive plays, fall back to all-time)
+  const topFormSnapshot = useMemo(() => {
+    const recent = calculateTableAdjustedRatings(sessions, {
+      window: 'recent20',
+      gamesById,
+      playersById: playersMap,
+    });
+    const recentQualified = recent.entries.filter((e) => e.isQualified);
+    if (recentQualified.length > 0) {
+      return {
+        label: 'Last 20 competitive plays',
+        entries: recentQualified.slice(0, 3),
+      };
+    }
+
+    const allTime = calculateTableAdjustedRatings(sessions, {
+      window: 'all',
+      gamesById,
+      playersById: playersMap,
+    });
+    const allQualified = allTime.entries.filter((e) => e.isQualified);
+    return {
+      label: 'All-time Table Rating',
+      entries: allQualified.slice(0, 3),
+    };
+  }, [sessions, gamesById, playersMap]);
 
   return (
     <PageTransition>
@@ -510,6 +545,103 @@ export const HomePage: React.FC = () => {
               </Link>
             </div>
           </div>
+        </section>
+
+        {/* Compact Group Form Snapshot -> Full Leaderboard in Stats */}
+        <section className="rounded-3xl p-5 sm:p-6 bg-[var(--card)] border border-[var(--line)] shadow-xs space-y-4">
+          <div className="space-y-1 pb-3 border-b border-[var(--line)]">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-7 h-7 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center shrink-0">
+                  <Trophy className="w-3.5 h-3.5" />
+                </div>
+                <h2 className="font-display font-bold text-lg text-[var(--ink)] leading-tight truncate">
+                  Top Table Form
+                </h2>
+              </div>
+
+              <Link
+                to={buildStatsPlayersUrl()}
+                className="inline-flex items-center gap-1 text-xs font-bold text-[var(--accent)] hover:underline transition-colors shrink-0 whitespace-nowrap"
+              >
+                <span>Full Leaderboard</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+            <p className="text-xs text-[var(--muted)] font-medium">
+              {topFormSnapshot.label} · Table-adjusted rating (1.00x avg)
+            </p>
+          </div>
+
+          {topFormSnapshot.entries.length > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {topFormSnapshot.entries.map((entry, idx) => {
+                const rosterPlayer = playersMap.get(entry.playerId);
+                const winRate = entry.plays > 0 ? Math.round((entry.wins / entry.plays) * 100) : 0;
+                const avatarPlayer = rosterPlayer ?? {
+                  id: entry.playerId,
+                  name: entry.playerName,
+                  avatar: '🎲',
+                  color: '#E5734F',
+                  createdAt: '',
+                };
+                const content = (
+                  <>
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className={
+                          idx === 0
+                            ? 'w-6 h-6 rounded-lg bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-mono font-black flex items-center justify-center shrink-0'
+                            : 'w-6 h-6 rounded-lg bg-[var(--card)] border border-[var(--line)] text-[var(--muted)] text-xs font-mono font-bold flex items-center justify-center shrink-0'
+                        }
+                      >
+                        #{idx + 1}
+                      </span>
+                      <PlayerAvatar player={avatarPlayer} size="sm" className="shrink-0" />
+                      <div className="min-w-0">
+                        <div className="font-display font-bold text-sm text-[var(--ink)] truncate group-hover:text-[var(--accent)] transition-colors">
+                          {entry.playerName}
+                        </div>
+                        <div className="text-[11px] text-[var(--muted)] tabular-nums">
+                          {formatCount(entry.plays, 'play')} · {winRate}% win
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="text-right shrink-0 tabular-nums">
+                      <div className="font-mono font-black text-base text-[var(--accent)] leading-tight">
+                        {formatTableRating(entry.rating)}
+                      </div>
+                      <div className="text-[10px] text-[var(--muted)] font-mono">
+                        avg {entry.avgTableSize.toFixed(1)}p
+                      </div>
+                    </div>
+                  </>
+                );
+
+                return rosterPlayer ? (
+                  <Link
+                    key={entry.playerId}
+                    to={`/players/${entry.playerId}`}
+                    className="flex items-center justify-between gap-2.5 p-3 rounded-2xl bg-[var(--card-2)] hover:bg-[var(--line)]/40 border border-[var(--line)] transition-colors group"
+                  >
+                    {content}
+                  </Link>
+                ) : (
+                  <div
+                    key={entry.playerId}
+                    className="flex items-center justify-between gap-2.5 p-3 rounded-2xl bg-[var(--card-2)] border border-[var(--line)]"
+                  >
+                    {content}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="py-4 px-3 rounded-2xl bg-[var(--card-2)] border border-[var(--line)] text-center text-xs text-[var(--muted)]">
+              Log at least 3 competitive sessions to unlock Top Table Form rankings.
+            </div>
+          )}
         </section>
 
         {/* On-demand What to Play Modal */}

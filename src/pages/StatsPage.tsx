@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   BarChart3,
   Dices,
@@ -12,6 +13,11 @@ import { useGameStore } from '../store/useGameStore';
 import { useSessionStore } from '../store/useSessionStore';
 import { usePlayerStore } from '../store/usePlayerStore';
 import { getTotalPlayHours, formatNumber, toLocalYearMonth } from '../lib/utils';
+import {
+  parseStatsTabParam,
+  serializeStatsTabParam,
+  type StatsTab,
+} from '../lib/statsNavigation';
 
 import { StatsOverviewTab } from '../components/stats/StatsOverviewTab';
 import { StatsYearsTab } from '../components/stats/StatsYearsTab';
@@ -19,14 +25,52 @@ import { StatsLocationsTab } from '../components/stats/StatsLocationsTab';
 import { StatsPlayersTab } from '../components/stats/StatsPlayersTab';
 import { StatsByGameTab } from '../components/stats/StatsByGameTab';
 
-type StatsTab = 'overview' | 'years' | 'locations' | 'by_player' | 'by_game';
-
 export const StatsPage: React.FC = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const games = useGameStore((s) => s.games);
   const sessions = useSessionStore((s) => s.sessions);
   const players = usePlayerStore((s) => s.players);
 
-  const [activeTab, setActiveTab] = useState<StatsTab>('overview');
+  const activeTab = useMemo<StatsTab>(
+    () => parseStatsTabParam(searchParams.get('tab')),
+    [searchParams]
+  );
+  const rawPlayersParam = searchParams.get('players');
+
+  const handleTabChange = useCallback(
+    (nextTab: StatsTab) => {
+      const nextParams = new URLSearchParams(searchParams);
+      if (nextTab === 'overview') {
+        nextParams.delete('tab');
+      } else {
+        nextParams.set('tab', serializeStatsTabParam(nextTab));
+      }
+      if (nextTab !== 'by_player') {
+        nextParams.delete('players');
+      }
+      setSearchParams(nextParams);
+    },
+    [searchParams, setSearchParams]
+  );
+
+  const handleComparisonPlayersChange = useCallback(
+    (ids: string[]) => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set('tab', serializeStatsTabParam('by_player'));
+          if (ids.length > 0) {
+            next.set('players', ids.join(','));
+          } else {
+            next.delete('players');
+          }
+          return next;
+        },
+        { replace: true }
+      );
+    },
+    [setSearchParams]
+  );
 
   // Available unique years from all sessions (local timezone aware)
   const availableYears = useMemo(() => {
@@ -66,7 +110,7 @@ export const StatsPage: React.FC = () => {
           <span className="sr-only">Statistics section</span>
           <select
             value={activeTab}
-            onChange={(event) => setActiveTab(event.target.value as StatsTab)}
+            onChange={(event) => handleTabChange(event.target.value as StatsTab)}
             className="w-full min-h-[44px] px-3 rounded-xl bg-[var(--card)] border border-[var(--line)] text-sm font-bold text-[var(--ink)]"
           >
             <option value="overview">Overview & H-Index</option>
@@ -93,7 +137,9 @@ export const StatsPage: React.FC = () => {
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setActiveTab(tab.id as StatsTab)}
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => handleTabChange(tab.id as StatsTab)}
                 className={cn(
                   'min-h-[40px] px-3 sm:px-4 py-1.5 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0 snap-start select-none active:scale-95',
                   isActive
@@ -136,6 +182,8 @@ export const StatsPage: React.FC = () => {
           <StatsPlayersTab
             sessions={sessions}
             players={players}
+            rawPlayersParam={rawPlayersParam}
+            onSelectedPlayerIdsChange={handleComparisonPlayersChange}
           />
         )}
 
