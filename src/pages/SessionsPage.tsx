@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { Suspense, lazy, useMemo, useState, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Plus,
@@ -15,6 +15,7 @@ import {
   RotateCcw,
   Sparkles,
   Play,
+  Newspaper,
 } from 'lucide-react';
 import { PageTransition } from '../components/layout/PageTransition';
 import { SessionCard } from '../components/session/SessionCard';
@@ -26,10 +27,19 @@ import { GameCoverImage } from '../components/game/GameCoverImage';
 import { useSessionStore } from '../store/useSessionStore';
 import { usePlayerStore } from '../store/usePlayerStore';
 import { useGameStore } from '../store/useGameStore';
-import { formatMonthYear, isDraftMatchingCompletedSession, formatNumber, toLocalYearMonth } from '../lib/utils';
+import {
+  formatMonthYear,
+  isDraftMatchingCompletedSession,
+  formatNumber,
+  toLocalCalendarDate,
+  toLocalYearMonth,
+} from '../lib/utils';
+import { formatCalendarDateLabel, groupSessionsByLocalDay } from '../lib/dayDigestCard';
 import { DRAFT_STORAGE_KEY, parseSessionDraft, removeDraftIfUnchanged } from '../lib/draftSafety';
 import { PlaySession, SessionDraft, BoardGame } from '../types';
 import { cn } from '../components/ui/cn';
+
+const DayDigestShareModal = lazy(() => import('../components/session/DayDigestShareModal'));
 
 const PAGE_SIZE = 30;
 
@@ -69,6 +79,7 @@ export const SessionsPage: React.FC = () => {
   const [gameFilterSearch, setGameFilterSearch] = useState('');
   const [visibleCount, setVisibleCount] = useState<number>(PAGE_SIZE);
   const [activeDraft, setActiveDraft] = useState<SessionDraft | null>(null);
+  const [digestDateKey, setDigestDateKey] = useState<string | null>(null);
 
   const loadDraft = () => {
     try {
@@ -256,16 +267,32 @@ export const SessionsPage: React.FC = () => {
     return filteredSessions.slice(0, visibleCount);
   }, [filteredSessions, visibleCount]);
 
-  // Group visible sessions by Month
+  const completedSessionsByDay = useMemo(
+    () => groupSessionsByLocalDay(sessions, gamesById),
+    [sessions, gamesById]
+  );
+
+  // Group visible sessions by Month, then sub-group by local calendar day for Play-Day Digest triggers
   const groupedByMonth = useMemo(() => {
-    const groups: Array<{ monthLabel: string; items: PlaySession[] }> = [];
+    const groups: Array<{
+      monthLabel: string;
+      items: PlaySession[];
+      dayBuckets: Array<{ dayKey: string; items: PlaySession[] }>;
+    }> = [];
     for (const s of visibleSessions) {
       const label = formatMonthYear(s.datePlayed);
-      const lastGroup = groups[groups.length - 1];
+      const dayKey = toLocalCalendarDate(s.datePlayed) || 'unknown';
+      let lastGroup = groups[groups.length - 1];
       if (!lastGroup || lastGroup.monthLabel !== label) {
-        groups.push({ monthLabel: label, items: [s] });
+        lastGroup = { monthLabel: label, items: [], dayBuckets: [] };
+        groups.push(lastGroup);
+      }
+      lastGroup.items.push(s);
+      const lastDay = lastGroup.dayBuckets[lastGroup.dayBuckets.length - 1];
+      if (!lastDay || lastDay.dayKey !== dayKey) {
+        lastGroup.dayBuckets.push({ dayKey, items: [s] });
       } else {
-        lastGroup.items.push(s);
+        lastDay.items.push(s);
       }
     }
     return groups;
@@ -977,15 +1004,51 @@ export const SessionsPage: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="space-y-3">
-                  {group.items.map((session) => (
-                    <SessionCard
-                      key={session.id}
-                      session={session}
-                      playersById={playersById}
-                      game={gamesById.get(session.gameId)}
-                    />
-                  ))}
+                <div className="space-y-4">
+                  {group.dayBuckets.map((dayBucket) => {
+                    const eligibleCount =
+                      dayBucket.dayKey !== 'unknown'
+                        ? (completedSessionsByDay.get(dayBucket.dayKey)?.length ?? 0)
+                        : 0;
+                    const showDigestButton = eligibleCount >= 2;
+                    return (
+                      <div key={dayBucket.dayKey} className="space-y-2.5">
+                        {showDigestButton && (
+                          <div className="flex items-center justify-between gap-2 px-1 pt-0.5">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="text-xs font-bold uppercase tracking-wider text-[var(--muted)] truncate">
+                                {formatCalendarDateLabel(dayBucket.dayKey)}
+                              </span>
+                              <span className="text-[11px] font-mono text-[var(--muted)]/80 tabular-nums shrink-0">
+                                · {formatNumber(eligibleCount)} plays
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              data-testid="day-digest-trigger"
+                              data-date={dayBucket.dayKey}
+                              onClick={() => setDigestDateKey(dayBucket.dayKey)}
+                              className="inline-flex min-h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--accent)]/35 bg-[var(--accent-soft)] px-2.5 py-1 text-xs font-bold text-[var(--accent)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--accent-ink)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
+                              title={`Create Play-Day Digest newspaper for ${formatCalendarDateLabel(dayBucket.dayKey)}`}
+                            >
+                              <Newspaper className="w-3.5 h-3.5 shrink-0" />
+                              <span>Day Digest</span>
+                            </button>
+                          </div>
+                        )}
+                        <div className="space-y-3">
+                          {dayBucket.items.map((session) => (
+                            <SessionCard
+                              key={session.id}
+                              session={session}
+                              playersById={playersById}
+                              game={gamesById.get(session.gameId)}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </section>
             ))}
@@ -1051,6 +1114,16 @@ export const SessionsPage: React.FC = () => {
           <Plus className="w-5 h-5" />
           <span>New Session</span>
         </Link>
+
+        {digestDateKey && (
+          <Suspense fallback={null}>
+            <DayDigestShareModal
+              isOpen={true}
+              dateKey={digestDateKey}
+              onClose={() => setDigestDateKey(null)}
+            />
+          </Suspense>
+        )}
       </div>
     </PageTransition>
   );

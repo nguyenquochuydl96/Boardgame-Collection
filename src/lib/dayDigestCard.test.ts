@@ -1,0 +1,627 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { BoardGame, PlaySession, Player } from '../types';
+import {
+  DAY_DIGEST_TEMPLATES,
+  MAX_DAY_DIGEST_HEADLINE,
+  MAX_DAY_DIGEST_LINEUP,
+  MAX_DAY_DIGEST_NOTE,
+  buildDayDigestData,
+  groupSessionsByLocalDay,
+  isEligibleDayDigestSession,
+} from './dayDigestCard';
+import { drawDayDigest } from './dayDigestRenderer';
+import { getAllCuratedMusic, musicTrackKey } from './shareCardMusic';
+import { H, W, type Ink } from './shareCardPrint';
+import { toLocalCalendarDate } from './utils';
+
+const makeGame = (id: string, name: string, overrides: Partial<BoardGame> = {}): BoardGame => ({
+  id,
+  name,
+  thumbnail: '',
+  image: '',
+  description: '',
+  minPlayers: 2,
+  maxPlayers: 5,
+  playingTime: 60,
+  yearPublished: 2024,
+  status: 'own',
+  addedDate: '2026-01-01T00:00:00.000Z',
+  ...overrides,
+});
+
+const makeSession = (
+  id: string,
+  gameId: string,
+  gameName: string,
+  datePlayed: string,
+  players: PlaySession['players'],
+  overrides: Partial<PlaySession> = {}
+): PlaySession => ({
+  id,
+  gameId,
+  gameName,
+  gameThumbnail: '',
+  datePlayed,
+  players,
+  firstPlayerMethod: 'manual',
+  createdAt: datePlayed,
+  ...overrides,
+});
+
+const PLAYERS: Player[] = [
+  { id: 'p1', name: 'Hằng', color: '#E5734F', createdAt: '2026-01-01T00:00:00.000Z' },
+  { id: 'p2', name: 'Huy', color: '#588157', createdAt: '2026-01-01T00:00:00.000Z' },
+  { id: 'p3', name: 'Minh Khôi', color: '#4A7C9D', createdAt: '2026-01-01T00:00:00.000Z' },
+  { id: 'p4', name: 'Phương Thảo', color: '#DDA15E', createdAt: '2026-01-01T00:00:00.000Z' },
+];
+
+test('dayDigest eligibility: requires >= 2 completed sessions and excludes drafts, in-progress, and pending results', () => {
+  const sCompleted = makeSession('s1', 'g1', 'Ark Nova', '2026-12-07', [
+    { playerId: 'p1', playerName: 'Hằng', score: 92, isWinner: true },
+    { playerId: 'p2', playerName: 'Huy', score: 80, isWinner: false },
+  ]);
+  const sDraft = makeSession(
+    's2',
+    'g2',
+    'Azul',
+    '2026-12-07',
+    [
+      { playerId: 'p1', playerName: 'Hằng', score: 55, isWinner: true },
+      { playerId: 'p2', playerName: 'Huy', score: 42, isWinner: false },
+    ],
+    { status: 'draft' as PlaySession['status'] }
+  );
+  const sInProgress = makeSession(
+    's3',
+    'g3',
+    'Splendor',
+    '2026-12-07',
+    [
+      { playerId: 'p1', playerName: 'Hằng', score: 15, isWinner: true },
+      { playerId: 'p2', playerName: 'Huy', score: 12, isWinner: false },
+    ],
+    { status: 'in_progress' }
+  );
+  const sPending = makeSession('s4', 'g4', 'Cascadia', '2026-12-07', [
+    { playerId: 'p1', playerName: 'Hằng', isWinner: false },
+    { playerId: 'p2', playerName: 'Huy', isWinner: false },
+  ]);
+
+  assert.equal(isEligibleDayDigestSession(sCompleted), true);
+  assert.equal(isEligibleDayDigestSession(sDraft), false);
+  assert.equal(isEligibleDayDigestSession(sInProgress), false);
+  assert.equal(isEligibleDayDigestSession(sPending), false);
+
+  // Only 1 completed session + 3 non-completed -> must return null
+  assert.equal(buildDayDigestData('2026-12-07', [sCompleted, sDraft, sInProgress, sPending]), null);
+  assert.equal(buildDayDigestData('2026-12-07', [sCompleted]), null);
+  assert.equal(buildDayDigestData('2026-12-07', []), null);
+});
+
+test('dayDigest local-calendar grouping respects local timezone (UTC+7 safe across midnight)', () => {
+  // 2026-12-06T17:30:00.000Z is 2026-12-07 00:30 in Asia/Ho_Chi_Minh (UTC+7), but 2026-12-06 in UTC
+  const lateUtc = makeSession('s1', 'g1', 'Cascadia', '2026-12-06T17:30:00.000Z', [
+    { playerId: 'p1', playerName: 'Hằng', score: 85, isWinner: true },
+    { playerId: 'p2', playerName: 'Huy', score: 78, isWinner: false },
+  ]);
+  const morningUtc = makeSession('s2', 'g2', 'Azul', '2026-12-07T02:15:00.000Z', [
+    { playerId: 'p1', playerName: 'Hằng', score: 62, isWinner: false },
+    { playerId: 'p2', playerName: 'Huy', score: 70, isWinner: true },
+  ]);
+
+  const grouped = groupSessionsByLocalDay([morningUtc, lateUtc]);
+  const key1 = toLocalCalendarDate(lateUtc.datePlayed);
+  const key2 = toLocalCalendarDate(morningUtc.datePlayed);
+
+  assert.ok(key1);
+  assert.ok(key2);
+
+  if (process.env.TZ === 'Asia/Ho_Chi_Minh') {
+    assert.equal(key1, '2026-12-07');
+    assert.equal(key2, '2026-12-07');
+    assert.equal(grouped.get('2026-12-07')?.length, 2);
+    const digest = buildDayDigestData('2026-12-07', [morningUtc, lateUtc]);
+    assert.ok(digest);
+    assert.equal(digest.dateKey, '2026-12-07');
+    assert.equal(digest.totalGames, 2);
+    // Chronological ascending order by createdAt
+    assert.equal(digest.lineup[0].sessionId, 's1');
+    assert.equal(digest.lineup[1].sessionId, 's2');
+  } else if (key1 === key2) {
+    assert.equal(grouped.get(key1)?.length, 2);
+  } else {
+    assert.equal(grouped.get(key1)?.length, 1);
+    assert.equal(grouped.get(key2)?.length, 1);
+    assert.equal(buildDayDigestData(key2, [morningUtc, lateUtc]), null);
+  }
+});
+
+test('dayDigest MVP calculation covers single MVP (sweep), Co-MVPs, Shared Crown (3-way tie), and Co-op record', () => {
+  // 1. Single MVP / Sweep (2 of 3 competitive games)
+  const sweepSessions = [
+    makeSession('s1', 'g1', 'Ark Nova', '2026-12-07', [
+      { playerId: 'p1', playerName: 'Hằng', score: 110, isWinner: true },
+      { playerId: 'p2', playerName: 'Huy', score: 85, isWinner: false },
+    ], { createdAt: '2026-12-07T08:00:00Z' }),
+    makeSession('s2', 'g2', 'Everdell', '2026-12-07', [
+      { playerId: 'p1', playerName: 'Hằng', score: 74, isWinner: true },
+      { playerId: 'p2', playerName: 'Huy', score: 52, isWinner: false },
+    ], { createdAt: '2026-12-07T10:00:00Z' }),
+    makeSession('s3', 'g3', 'Azul', '2026-12-07', [
+      { playerId: 'p1', playerName: 'Hằng', score: 48, isWinner: false },
+      { playerId: 'p2', playerName: 'Huy', score: 66, isWinner: true },
+    ], { createdAt: '2026-12-07T12:00:00Z' }),
+  ];
+  const sweep = buildDayDigestData('2026-12-07', sweepSessions, { players: PLAYERS });
+  assert.ok(sweep);
+  assert.equal(sweep.archetype, 'sweep');
+  assert.equal(sweep.mvpBox.label, 'MVP OF THE DAY');
+  assert.equal(sweep.mvpBox.value, 'Hằng');
+  assert.equal(sweep.mvpBox.subtext, '2 of 3 games');
+  assert.equal(sweep.durationFormatted, undefined); // omitted when no duration recorded
+
+  // 2. Co-MVPs (2-way tie)
+  const coMvpSessions = [
+    makeSession('c1', 'g1', 'Cascadia', '2026-12-08', [
+      { playerId: 'p1', playerName: 'Hằng', score: 90, isWinner: true },
+      { playerId: 'p2', playerName: 'Huy', score: 70, isWinner: false },
+    ]),
+    makeSession('c2', 'g2', 'Splendor', '2026-12-08', [
+      { playerId: 'p1', playerName: 'Hằng', score: 12, isWinner: false },
+      { playerId: 'p2', playerName: 'Huy', score: 17, isWinner: true },
+    ]),
+  ];
+  const coMvp = buildDayDigestData('2026-12-08', coMvpSessions, { players: PLAYERS });
+  assert.ok(coMvp);
+  assert.equal(coMvp.archetype, 'split');
+  assert.equal(coMvp.mvpBox.label, 'CO-MVPS');
+  assert.equal(coMvp.mvpBox.value, 'Hằng & Huy');
+  assert.equal(coMvp.mvpBox.subtext, '1 win each');
+
+  // 3. Shared Crown (3-way tie)
+  const threeWaySessions = [
+    makeSession('t1', 'g1', 'Azul', '2026-12-09', [
+      { playerId: 'p1', playerName: 'Hằng', score: 60, isWinner: true },
+      { playerId: 'p2', playerName: 'Huy', score: 45, isWinner: false },
+      { playerId: 'p3', playerName: 'Minh Khôi', score: 40, isWinner: false },
+    ]),
+    makeSession('t2', 'g1', 'Azul', '2026-12-09', [
+      { playerId: 'p1', playerName: 'Hằng', score: 40, isWinner: false },
+      { playerId: 'p2', playerName: 'Huy', score: 65, isWinner: true },
+      { playerId: 'p3', playerName: 'Minh Khôi', score: 45, isWinner: false },
+    ]),
+    makeSession('t3', 'g1', 'Azul', '2026-12-09', [
+      { playerId: 'p1', playerName: 'Hằng', score: 42, isWinner: false },
+      { playerId: 'p2', playerName: 'Huy', score: 44, isWinner: false },
+      { playerId: 'p3', playerName: 'Minh Khôi', score: 70, isWinner: true },
+    ]),
+  ];
+  const threeWay = buildDayDigestData('2026-12-09', threeWaySessions, { players: PLAYERS });
+  assert.ok(threeWay);
+  assert.equal(threeWay.mvpBox.label, 'SHARED CROWN');
+  assert.equal(threeWay.mvpBox.value, '3-Way Tie');
+
+  // 4. Co-op Only Day
+  const coopGames = [
+    makeGame('gc1', 'Spirit Island', { scoringMode: 'coop' }),
+    makeGame('gc2', 'Pandemic', { scoringMode: 'coop' }),
+  ];
+  const coopSessions = [
+    makeSession('co1', 'gc1', 'Spirit Island', '2026-12-10', [
+      { playerId: 'p1', playerName: 'Hằng', isWinner: true },
+      { playerId: 'p2', playerName: 'Huy', isWinner: true },
+    ], { isCoop: true, coopOutcome: 'won' }),
+    makeSession('co2', 'gc2', 'Pandemic', '2026-12-10', [
+      { playerId: 'p1', playerName: 'Hằng', isWinner: false },
+      { playerId: 'p2', playerName: 'Huy', isWinner: false },
+    ], { isCoop: true, coopOutcome: 'lost' }),
+  ];
+  const coopDigest = buildDayDigestData('2026-12-10', coopSessions, { games: coopGames, players: PLAYERS });
+  assert.ok(coopDigest);
+  assert.equal(coopDigest.archetype, 'coop');
+  assert.equal(coopDigest.mvpBox.label, 'CO-OP RECORD');
+  assert.equal(coopDigest.mvpBox.value, '1/2 WON');
+});
+
+test('dayDigest highlight follows strict priority: Closest Finish > Longest Table >= 60m > Cellar Regular >= 2x > Shelf Variety / Rematch', () => {
+  // Priority 1: Closest Finish wins even if there is also a 95m game and a 2x cellar regular
+  const allSignals = [
+    makeSession('h1', 'g1', 'Ark Nova', '2026-12-11', [
+      { playerId: 'p1', playerName: 'Hằng', score: 100, isWinner: true },
+      { playerId: 'p2', playerName: 'Huy', score: 98, isWinner: false },
+      { playerId: 'p3', playerName: 'Minh Khôi', score: 45, isWinner: false },
+    ], { durationMinutes: 95 }),
+    makeSession('h2', 'g2', 'Wingspan', '2026-12-11', [
+      { playerId: 'p1', playerName: 'Hằng', score: 88, isWinner: true },
+      { playerId: 'p2', playerName: 'Huy', score: 70, isWinner: false },
+      { playerId: 'p3', playerName: 'Minh Khôi', score: 40, isWinner: false },
+    ], { durationMinutes: 65 }),
+  ];
+  const p1 = buildDayDigestData('2026-12-11', allSignals);
+  assert.ok(p1);
+  assert.equal(p1.highlightBox.label, 'CLOSEST FINISH');
+  assert.equal(p1.highlightBox.value, 'Ark Nova');
+  assert.equal(p1.highlightBox.subtext, 'Decided by 2 pts');
+
+  // Priority 2: No close finish (big margins) -> Longest Table (>= 60m) beats Cellar Regular
+  const noClose = [
+    makeSession('h3', 'g1', 'Terraforming Mars', '2026-12-12', [
+      { playerId: 'p1', playerName: 'Hằng', score: 110, isWinner: true },
+      { playerId: 'p2', playerName: 'Huy', score: 70, isWinner: false },
+      { playerId: 'p3', playerName: 'Minh Khôi', score: 45, isWinner: false },
+    ], { durationMinutes: 120 }),
+    makeSession('h4', 'g2', 'Everdell', '2026-12-12', [
+      { playerId: 'p1', playerName: 'Hằng', score: 85, isWinner: true },
+      { playerId: 'p2', playerName: 'Huy', score: 60, isWinner: false },
+      { playerId: 'p3', playerName: 'Minh Khôi', score: 35, isWinner: false },
+    ], { durationMinutes: 55 }),
+  ];
+  const p2 = buildDayDigestData('2026-12-12', noClose);
+  assert.ok(p2);
+  assert.equal(p2.highlightBox.label, 'LONGEST TABLE');
+  assert.equal(p2.highlightBox.value, 'Terraforming Mars');
+
+  // Priority 3: No close finish & all < 60m -> Cellar Regular (>= 2x on >= 3P tables)
+  const cellarOnly = [
+    makeSession('h5', 'g1', 'Azul', '2026-12-13', [
+      { playerId: 'p1', playerName: 'Hằng', score: 85, isWinner: true },
+      { playerId: 'p2', playerName: 'Huy', score: 62, isWinner: false },
+      { playerId: 'p3', playerName: 'Minh Khôi', score: 30, isWinner: false },
+    ], { durationMinutes: 35 }),
+    makeSession('h6', 'g2', 'Splendor', '2026-12-13', [
+      { playerId: 'p2', playerName: 'Huy', score: 21, isWinner: true },
+      { playerId: 'p1', playerName: 'Hằng', score: 15, isWinner: false },
+      { playerId: 'p3', playerName: 'Minh Khôi', score: 7, isWinner: false },
+    ], { durationMinutes: 30 }),
+  ];
+  const p3 = buildDayDigestData('2026-12-13', cellarOnly);
+  assert.ok(p3);
+  assert.equal(p3.highlightBox.label, 'CELLAR REGULAR');
+  assert.equal(p3.highlightBox.value, 'Minh Khôi');
+
+  // Priority 4a: Shelf Variety (2P games, big margins, < 60m, 2 distinct games)
+  const varietyOnly = [
+    makeSession('h7', 'g1', 'Patchwork', '2026-12-14', [
+      { playerId: 'p1', playerName: 'Hằng', score: 35, isWinner: true },
+      { playerId: 'p2', playerName: 'Huy', score: 10, isWinner: false },
+    ], { durationMinutes: 25 }),
+    makeSession('h8', 'g2', '7 Wonders Duel', '2026-12-14', [
+      { playerId: 'p1', playerName: 'Hằng', score: 75, isWinner: true },
+      { playerId: 'p2', playerName: 'Huy', score: 45, isWinner: false },
+    ], { durationMinutes: 35 }),
+  ];
+  const p4a = buildDayDigestData('2026-12-14', varietyOnly);
+  assert.ok(p4a);
+  assert.equal(p4a.highlightBox.label, 'SHELF VARIETY');
+
+  // Priority 4b: Rematch Run (same box repeated)
+  const rematchOnly = [
+    makeSession('h9', 'g1', '7 Wonders Duel', '2026-12-15', [
+      { playerId: 'p1', playerName: 'Hằng', score: 80, isWinner: true },
+      { playerId: 'p2', playerName: 'Huy', score: 50, isWinner: false },
+    ], { durationMinutes: 30 }),
+    makeSession('h10', 'g1', '7 Wonders Duel', '2026-12-15', [
+      { playerId: 'p2', playerName: 'Huy', score: 82, isWinner: true },
+      { playerId: 'p1', playerName: 'Hằng', score: 51, isWinner: false },
+    ], { durationMinutes: 30 }),
+  ];
+  const p4b = buildDayDigestData('2026-12-15', rematchOnly);
+  assert.ok(p4b);
+  assert.equal(p4b.highlightBox.label, 'REMATCH RUN');
+});
+
+test('dayDigest caps lineup at 5 rows and reports overflowCount for 6+ game marathon days', () => {
+  const games = [
+    makeGame('g1', 'Azul'),
+    makeGame('g2', 'Cascadia'),
+    makeGame('g3', 'Everdell'),
+    makeGame('g4', 'Ark Nova'),
+    makeGame('g5', 'Heat: Pedal to the Metal'),
+    makeGame('g6', 'Scout'),
+    makeGame('g7', 'Splendor'),
+  ];
+  const marathonSessions = games.map((g, i) =>
+    makeSession(
+      `m${i + 1}`,
+      g.id,
+      g.name,
+      '2026-12-16',
+      [
+        { playerId: i % 2 === 0 ? 'p1' : 'p2', playerName: i % 2 === 0 ? 'Hằng' : 'Huy', score: 70 + i, isWinner: true },
+        { playerId: i % 2 === 0 ? 'p2' : 'p1', playerName: i % 2 === 0 ? 'Huy' : 'Hằng', score: 50, isWinner: false },
+      ],
+      { durationMinutes: 40, createdAt: `2026-12-16T0${i + 1}:00:00Z` }
+    )
+  );
+
+  const digest = buildDayDigestData('2026-12-16', marathonSessions, { games, players: PLAYERS });
+  assert.ok(digest);
+  assert.equal(digest.archetype, 'marathon');
+  assert.equal(digest.totalGames, 7);
+  assert.equal(digest.lineup.length, MAX_DAY_DIGEST_LINEUP);
+  assert.equal(digest.overflowCount, 2);
+  assert.equal(digest.durationFormatted, '4h 40m');
+});
+
+test('dayDigest editorial templates obey hygiene rules (zero gender pronouns, zero time-of-day words, clean placeholders)', () => {
+  assert.ok(DAY_DIGEST_TEMPLATES.length >= 15);
+  const pronounRegex = /\b(he|she|him|her|his|hers)\b/i;
+  const timeOfDayRegex = /\b(tonight|last night|after dark|morning|afternoon|evening|midnight|\d+\s*(am|pm))\b/i;
+
+  for (const tpl of DAY_DIGEST_TEMPLATES) {
+    assert.equal(pronounRegex.test(tpl.headline), false, `Gender pronoun in headline: ${tpl.id}`);
+    assert.equal(pronounRegex.test(tpl.commentary), false, `Gender pronoun in commentary: ${tpl.id}`);
+    assert.equal(timeOfDayRegex.test(tpl.headline), false, `Time-of-day word in headline: ${tpl.id}`);
+    assert.equal(timeOfDayRegex.test(tpl.commentary), false, `Time-of-day word in commentary: ${tpl.id}`);
+  }
+});
+
+test('dayDigest ending soundtrack ONLY selects verified tracks from shareCardMusic.ts and supports cycling + showMusic toggle', () => {
+  const verifiedKeys = new Set(getAllCuratedMusic().map((entry) => musicTrackKey(entry)));
+
+  const coopLostGames = [makeGame('gl1', 'Spirit Island', { scoringMode: 'coop' })];
+  const scenarios: Array<{ date: string; sessions: PlaySession[]; games?: BoardGame[] }> = [
+    // sweep
+    {
+      date: '2026-12-01',
+      sessions: [
+        makeSession('a1', 'g1', 'Ark Nova', '2026-12-01', [
+          { playerId: 'p1', playerName: 'Hằng', score: 110, isWinner: true },
+          { playerId: 'p2', playerName: 'Huy', score: 75, isWinner: false },
+        ]),
+        makeSession('a2', 'g2', 'Everdell', '2026-12-01', [
+          { playerId: 'p1', playerName: 'Hằng', score: 80, isWinner: true },
+          { playerId: 'p2', playerName: 'Huy', score: 50, isWinner: false },
+        ]),
+      ],
+    },
+    // split
+    {
+      date: '2026-12-02',
+      sessions: [
+        makeSession('b1', 'g1', 'Cascadia', '2026-12-02', [
+          { playerId: 'p1', playerName: 'Hằng', score: 85, isWinner: true },
+          { playerId: 'p2', playerName: 'Huy', score: 82, isWinner: false },
+        ]),
+        makeSession('b2', 'g2', 'Azul', '2026-12-02', [
+          { playerId: 'p2', playerName: 'Huy', score: 66, isWinner: true },
+          { playerId: 'p1', playerName: 'Hằng', score: 64, isWinner: false },
+        ]),
+      ],
+    },
+    // coop lost all
+    {
+      date: '2026-12-03',
+      games: coopLostGames,
+      sessions: [
+        makeSession('c1', 'gl1', 'Spirit Island', '2026-12-03', [
+          { playerId: 'p1', playerName: 'Hằng', isWinner: false },
+          { playerId: 'p2', playerName: 'Huy', isWinner: false },
+        ], { isCoop: true, coopOutcome: 'lost' }),
+        makeSession('c2', 'gl1', 'Spirit Island', '2026-12-03', [
+          { playerId: 'p1', playerName: 'Hằng', isWinner: false },
+          { playerId: 'p2', playerName: 'Huy', isWinner: false },
+        ], { isCoop: true, coopOutcome: 'lost' }),
+      ],
+    },
+  ];
+
+  for (const sc of scenarios) {
+    const seenForScenario = new Set<string>();
+    for (let seed = 0; seed < 12; seed += 1) {
+      const digest = buildDayDigestData(sc.date, sc.sessions, {
+        games: sc.games,
+        trackSeed: seed,
+        storySeed: seed,
+      });
+      assert.ok(digest);
+      assert.equal(
+        verifiedKeys.has(digest.musicKey),
+        true,
+        `Track not found in shareCardMusic.ts: ${digest.musicKey}`
+      );
+      seenForScenario.add(digest.musicKey);
+      assert.equal(/\{[^}]+\}/.test(digest.headline), false, `Uninterpolated placeholder: ${digest.headline}`);
+      assert.equal(/\{[^}]+\}/.test(digest.commentary), false, `Uninterpolated placeholder: ${digest.commentary}`);
+    }
+    assert.ok(seenForScenario.size >= 2, `trackSeed should cycle through multiple curated tracks for ${sc.date}`);
+  }
+
+  // Music toggle & custom inputs clamping + Vietnamese preservation
+  const customNote = 'Tối thứ 7 cháy hết mình, hẹn tuần sau phục thù! '.repeat(5);
+  const customHeadline = 'Đêm Đại Chiến Nhà Heo '.repeat(10);
+  const dCustom = buildDayDigestData(scenarios[0].date, scenarios[0].sessions, {
+    showMusic: false,
+    customHeadline,
+    customClosingNote: customNote,
+  });
+  assert.ok(dCustom);
+  assert.equal(dCustom.showMusic, false);
+  assert.ok(Array.from(dCustom.headline).length <= MAX_DAY_DIGEST_HEADLINE);
+  assert.ok(dCustom.headline.startsWith('Đêm Đại Chiến Nhà Heo'));
+  assert.ok(dCustom.customClosingNote && Array.from(dCustom.customClosingNote).length <= MAX_DAY_DIGEST_NOTE);
+  assert.ok(dCustom.customClosingNote?.startsWith('Tối thứ 7 cháy hết mình'));
+});
+
+function createInstrumentedCanvasContext() {
+  const violations: string[] = [];
+  const drawImageCalls: Array<{ sx: number; sy: number; sw: number; sh: number; dx: number; dy: number; dw: number; dh: number }> = [];
+  let currentFont = '400 24px Georgia';
+
+  const parseFontSize = (f: string) => {
+    const match = /(\d+(?:\.\d+)?)px/.exec(f);
+    return match ? Number(match[1]) : 24;
+  };
+
+  const ctx = {
+    canvas: { width: W, height: H },
+    fillStyle: '#000',
+    strokeStyle: '#000',
+    lineWidth: 1,
+    globalAlpha: 1,
+    textAlign: 'left' as CanvasTextAlign,
+    textBaseline: 'alphabetic' as CanvasTextBaseline,
+    lineCap: 'butt' as CanvasLineCap,
+    lineJoin: 'miter' as CanvasLineJoin,
+    get font() {
+      return currentFont;
+    },
+    set font(v: string) {
+      currentFont = v;
+    },
+    save() {},
+    restore() {},
+    beginPath() {},
+    closePath() {},
+    moveTo() {},
+    lineTo() {},
+    arc() {},
+    ellipse() {},
+    roundRect() {},
+    quadraticCurveTo() {},
+    bezierCurveTo() {},
+    clip() {},
+    translate() {},
+    rotate() {},
+    scale() {},
+    stroke() {},
+    fill() {},
+    setLineDash() {},
+    createPattern() {
+      return null;
+    },
+    measureText(text: string) {
+      const size = parseFontSize(currentFont);
+      const w = text.length * size * 0.56;
+      return {
+        width: w,
+        actualBoundingBoxAscent: size * 0.78,
+        actualBoundingBoxDescent: size * 0.22,
+        actualBoundingBoxLeft: 0,
+        actualBoundingBoxRight: w,
+      } as TextMetrics;
+    },
+    fillRect(x: number, y: number, w: number, h: number) {
+      if (w < 3 && h < 3) return; // skip 1-2px newsprint paper grain speckles
+      if (x < -1 || y < -1 || x + w > W + 1 || y + h > H + 1) {
+        violations.push(`fillRect out of bounds: (${x}, ${y}, ${w}, ${h})`);
+      }
+    },
+    strokeRect(x: number, y: number, w: number, h: number) {
+      if (x < -1 || y < -1 || x + w > W + 1 || y + h > H + 1) {
+        violations.push(`strokeRect out of bounds: (${x}, ${y}, ${w}, ${h})`);
+      }
+    },
+    fillText(text: string, x: number, y: number) {
+      const size = parseFontSize(currentFont);
+      const textW = text.length * size * 0.56;
+      let left = x;
+      let right = x + textW;
+      if (ctx.textAlign === 'center') {
+        left = x - textW / 2;
+        right = x + textW / 2;
+      } else if (ctx.textAlign === 'right') {
+        left = x - textW;
+        right = x;
+      }
+      const top = y - size * 0.85;
+      const bottom = y + size * 0.25;
+      if (left < -4 || right > W + 4 || top < -2 || bottom > H + 2) {
+        violations.push(`fillText "${text.slice(0, 32)}" out of bounds: [${left.toFixed(1)}..${right.toFixed(1)}, ${top.toFixed(1)}..${bottom.toFixed(1)}]`);
+      }
+    },
+    drawImage(...args: unknown[]) {
+      if (args.length === 9) {
+        const [, sx, sy, sw, sh, dx, dy, dw, dh] = args as [unknown, number, number, number, number, number, number, number, number];
+        drawImageCalls.push({ sx, sy, sw, sh, dx, dy, dw, dh });
+        if (dx < 0 || dy < 0 || dx + dw > W || dy + dh > H) {
+          violations.push(`drawImage(9) out of bounds: (${dx}, ${dy}, ${dw}, ${dh})`);
+        }
+      } else if (args.length === 5) {
+        const [, dx, dy, dw, dh] = args as [unknown, number, number, number, number];
+        if (dx < 0 || dy < 0 || dx + dw > W || dy + dh > H) {
+          violations.push(`drawImage(5) out of bounds: (${dx}, ${dy}, ${dw}, ${dh})`);
+        }
+      }
+    },
+  };
+
+  return { ctx: ctx as unknown as Ink, violations, drawImageCalls };
+}
+
+test('drawDayDigest keeps all text and shapes within 1080x1350 bounds on 2-game, 6-game marathon, and photo-crop days', () => {
+  // Case A: 2-game day with offline fallback plaques (no images loaded)
+  const twoGameDay = buildDayDigestData(
+    '2026-12-07',
+    [
+      makeSession('s1', 'g1', 'Ark Nova', '2026-12-07', [
+        { playerId: 'p1', playerName: 'Hằng', score: 108, isWinner: true },
+        { playerId: 'p2', playerName: 'Huy', score: 106, isWinner: false },
+      ], { durationMinutes: 115, location: 'Nhà Heo' }),
+      makeSession('s2', 'g2', 'Everdell: Silverfrost', '2026-12-07', [
+        { playerId: 'p2', playerName: 'Huy', score: 78, isWinner: true },
+        { playerId: 'p1', playerName: 'Hằng', score: 72, isWinner: false },
+      ], { durationMinutes: 75, location: 'Nhà Heo' }),
+    ],
+    { players: PLAYERS }
+  );
+  assert.ok(twoGameDay);
+
+  const mockA = createInstrumentedCanvasContext();
+  drawDayDigest(mockA.ctx, twoGameDay, { tablePhoto: null, covers: [] });
+  assert.deepEqual(mockA.violations, []);
+
+  // Case B: 6-game marathon with long Vietnamese names, custom closing note, and soundtrack
+  const marathonSessions = Array.from({ length: 6 }, (_, i) =>
+    makeSession(
+      `mar-${i + 1}`,
+      `gm-${i + 1}`,
+      `Tựa Game Siêu Dài Số ${i + 1}: Cuộc Phiêu Lưu Xuyên Đại Dương`,
+      '2026-12-18',
+      [
+        { playerId: 'p3', playerName: 'Nguyễn Minh Khôi Hoàng', score: 120 + i, isWinner: true },
+        { playerId: 'p4', playerName: 'Đặng Thị Phương Thảo', score: 118 + i, isWinner: false },
+        { playerId: 'p1', playerName: 'Hằng', score: 90, isWinner: false },
+      ],
+      { durationMinutes: 65, location: 'Quán Cà Phê Boardgame Quận 1', createdAt: `2026-12-18T0${i + 1}:00:00Z` }
+    )
+  );
+  const sixGameDay = buildDayDigestData('2026-12-18', marathonSessions, {
+    customClosingNote: 'Tối thứ 7 cháy hết mình với 6 kèo liên tiếp, hẹn tuần sau cả nhóm phục thù Ark Nova và Everdell!',
+    showMusic: true,
+  });
+  assert.ok(sixGameDay);
+  assert.equal(sixGameDay.lineup.length, 5);
+  assert.equal(sixGameDay.overflowCount, 1);
+
+  const mockB = createInstrumentedCanvasContext();
+  drawDayDigest(mockB.ctx, sixGameDay, { tablePhoto: null, covers: [] });
+  assert.deepEqual(mockB.violations, []);
+
+  // Case C: Photo mode aspect-preserving central crop check (0% stretch distortion)
+  const photoSessions = [
+    makeSession('ph1', 'g1', 'Cascadia', '2026-12-19', [
+      { playerId: 'p1', playerName: 'Hằng', score: 94, isWinner: true },
+      { playerId: 'p2', playerName: 'Huy', score: 88, isWinner: false },
+    ], { photos: ['https://example.com/p1.jpg', 'https://example.com/p2.jpg'] }),
+    makeSession('ph2', 'g2', 'Azul', '2026-12-19', [
+      { playerId: 'p2', playerName: 'Huy', score: 71, isWinner: true },
+      { playerId: 'p1', playerName: 'Hằng', score: 69, isWinner: false },
+    ]),
+  ];
+  const photoDay = buildDayDigestData('2026-12-19', photoSessions, { visualMode: 'photo', photoIndex: 1 });
+  assert.ok(photoDay);
+  assert.equal(photoDay.visualMode, 'photo');
+  assert.equal(photoDay.selectedPhotoIndex, 1);
+
+  const mockPhoto = { naturalWidth: 1600, naturalHeight: 1200 } as unknown as HTMLImageElement;
+  const mockC = createInstrumentedCanvasContext();
+  drawDayDigest(mockC.ctx, photoDay, { tablePhoto: mockPhoto, covers: [] });
+  assert.deepEqual(mockC.violations, []);
+  assert.equal(mockC.drawImageCalls.length, 1);
+  const call = mockC.drawImageCalls[0];
+  const srcRatio = call.sw / call.sh;
+  const dstRatio = call.dw / call.dh;
+  assert.ok(Math.abs(srcRatio - dstRatio) < 0.02, `Expected aspect-preserving crop, got src=${srcRatio} vs dst=${dstRatio}`);
+});
