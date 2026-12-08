@@ -36,6 +36,45 @@ jobs:
           else
             npm install
           fi
+          # Repair Linux x64 native optional bindings omitted when package-lock.json is generated on Windows (npm/cli#4828)
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const { execFileSync } = require("child_process");
+            const dirs = [];
+            for (const entry of fs.readdirSync("node_modules", { withFileTypes: true })) {
+              if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+              if (entry.name.startsWith("@")) {
+                for (const sub of fs.readdirSync(path.join("node_modules", entry.name), { withFileTypes: true })) {
+                  if (sub.isDirectory()) dirs.push(path.join("node_modules", entry.name, sub.name));
+                }
+              } else {
+                dirs.push(path.join("node_modules", entry.name));
+              }
+            }
+            const missing = new Set();
+            for (const dir of dirs) {
+              const pkgPath = path.join(dir, "package.json");
+              if (!fs.existsSync(pkgPath)) continue;
+              const opt = JSON.parse(fs.readFileSync(pkgPath, "utf8")).optionalDependencies || {};
+              for (const [name, version] of Object.entries(opt)) {
+                if (!/(^|[\/-])linux-x64(-gnu)?$/.test(name)) continue;
+                const installed =
+                  fs.existsSync(path.join("node_modules", name, "package.json")) ||
+                  fs.existsSync(path.join(dir, "node_modules", name, "package.json"));
+                if (!installed) missing.add(name + "@" + version);
+              }
+            }
+            if (missing.size > 0) {
+              const specs = [...missing].sort();
+              console.log("Installing missing Linux x64 optional bindings:", specs.join(", "));
+              execFileSync(
+                "npm",
+                ["install", "--no-save", "--no-package-lock", "--no-audit", "--no-fund", ...specs],
+                { stdio: "inherit" }
+              );
+            }
+          '
 
       - name: Lint & Test
         run: |
