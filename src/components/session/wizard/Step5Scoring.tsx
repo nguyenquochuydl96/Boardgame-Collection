@@ -5,9 +5,11 @@ import { PlayerScoreRow } from '../PlayerScoreRow';
 import { Input } from '../../ui/Input';
 import { PlayerAvatar } from '../../player/PlayerAvatar';
 import { cn } from '../../ui/cn';
-import { Crown, Check, AlertCircle } from 'lucide-react';
+import { Crown, Check, AlertCircle, Scale } from 'lucide-react';
 import { GameScoringMode, Player, PlayerScore } from '../../../types';
 import { GameScoringTemplate, ScoringCategory } from '../../../lib/scoringPresets';
+import { getTiedLeadingPlayers } from '../../../lib/sessionResults';
+import { formatNumber } from '../../../lib/utils';
 
 interface Step5ScoringProps {
   gameScoringMode: GameScoringMode;
@@ -35,6 +37,7 @@ interface Step5ScoringProps {
   onScoreChange: (playerId: string, score: number | undefined) => void;
   manualWinnerIds: string[];
   onToggleManualWinner: (playerId: string) => void;
+  onSelectTieBreakerWinner?: (playerId: string | null) => void;
 }
 
 export const Step5Scoring: React.FC<Step5ScoringProps> = React.memo(
@@ -60,7 +63,23 @@ export const Step5Scoring: React.FC<Step5ScoringProps> = React.memo(
     onScoreChange,
     manualWinnerIds,
     onToggleManualWinner,
+    onSelectTieBreakerWinner,
   }) => {
+    const scoreInputRefs = React.useRef<Array<HTMLInputElement | null>>([]);
+    const tiedLeaderInfo = React.useMemo(
+      () =>
+        gameScoringMode === 'points'
+          ? getTiedLeadingPlayers(computedPlayerScores, lowScoreWins)
+          : null,
+      [gameScoringMode, computedPlayerScores, lowScoreWins]
+    );
+    const activeTieBreakerId =
+      tiedLeaderInfo &&
+      manualWinnerIds.length === 1 &&
+      tiedLeaderInfo.tiedPlayers.some((p) => p.playerId === manualWinnerIds[0])
+        ? manualWinnerIds[0]
+        : null;
+
     return (
       <Card className="p-4 sm:p-6 md:p-8 space-y-6">
         {/* Header & Segmented Mode Toggle */}
@@ -322,8 +341,9 @@ export const Step5Scoring: React.FC<Step5ScoringProps> = React.memo(
               </div>
             ) : (
               <div className="space-y-3 pt-1">
-                {computedPlayerScores.map((ps) => {
+                {computedPlayerScores.map((ps, index) => {
                   const pl = allAvailablePlayers.find((x) => x.id === ps.playerId);
+                  const isLast = index === computedPlayerScores.length - 1;
                   return (
                     <PlayerScoreRow
                       key={ps.playerId}
@@ -331,11 +351,83 @@ export const Step5Scoring: React.FC<Step5ScoringProps> = React.memo(
                       player={pl}
                       isCoop={false}
                       winnerReadOnly={true}
+                      inputRef={(el) => {
+                        scoreInputRefs.current[index] = el;
+                      }}
+                      enterKeyHint={isLast ? 'done' : 'next'}
+                      onEnterKey={() => {
+                        if (isLast) {
+                          scoreInputRefs.current[index]?.blur();
+                        } else {
+                          const nextInput = scoreInputRefs.current[index + 1];
+                          if (nextInput) {
+                            nextInput.focus();
+                            nextInput.select();
+                          }
+                        }
+                      }}
                       onScoreChange={onScoreChange}
                       onToggleWinner={onToggleManualWinner}
                     />
                   );
                 })}
+              </div>
+            )}
+
+            {/* 1-Tap Tie-Breaker Selector when >= 2 players tie for leading score */}
+            {tiedLeaderInfo && onSelectTieBreakerWinner && (
+              <div className="p-3.5 sm:p-4 rounded-2xl bg-amber-500/10 border border-amber-500/35 space-y-2.5">
+                <div className="flex items-start gap-2.5">
+                  <Scale className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                  <div className="min-w-0">
+                    <p className="text-xs sm:text-sm font-bold text-[var(--ink)]">
+                      Leading Score Tie ({formatNumber(tiedLeaderInfo.bestScore)} pts)
+                    </p>
+                    <p className="text-[11px] sm:text-xs text-[var(--muted)]">
+                      Keep a shared win, or tap one player to award the tie-breaker while keeping equal scores.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onSelectTieBreakerWinner(null)}
+                    aria-pressed={activeTieBreakerId === null}
+                    className={cn(
+                      'min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer inline-flex items-center gap-1.5 select-none',
+                      activeTieBreakerId === null
+                        ? 'bg-amber-500 text-[#161311] border-amber-400 shadow-xs'
+                        : 'bg-[var(--card)] text-[var(--muted)] border-[var(--line)] hover:text-[var(--ink)]'
+                    )}
+                  >
+                    <span>🤝</span>
+                    <span>Shared Win</span>
+                  </button>
+
+                  {tiedLeaderInfo.tiedPlayers.map((tp) => {
+                    const isSelected = activeTieBreakerId === tp.playerId;
+                    const pl = allAvailablePlayers.find((x) => x.id === tp.playerId);
+                    return (
+                      <button
+                        key={tp.playerId}
+                        type="button"
+                        onClick={() => onSelectTieBreakerWinner(tp.playerId)}
+                        aria-pressed={isSelected}
+                        className={cn(
+                          'min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer inline-flex items-center gap-1.5 select-none',
+                          isSelected
+                            ? 'bg-amber-500 text-[#161311] border-amber-400 shadow-xs'
+                            : 'bg-[var(--card)] text-[var(--ink)] border-[var(--line)] hover:border-amber-500/50'
+                        )}
+                      >
+                        <PlayerAvatar player={pl} name={tp.playerName} size="sm" className="w-5 h-5 text-[10px]" />
+                        <span className="truncate max-w-[120px]">{tp.playerName}</span>
+                        {isSelected && <Crown className="w-3.5 h-3.5 fill-[#161311] text-[#161311] shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
           </div>

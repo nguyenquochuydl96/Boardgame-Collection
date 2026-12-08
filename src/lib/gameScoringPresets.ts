@@ -405,7 +405,7 @@ export function isWinOnlySession(
  * Guaranteed to return ALL winners (for multi-winner competitive matches, ties, and team wins),
  * NEVER truncating to just the first winner.
  */
-export function getSessionWinners<T extends { playerId: string; isWinner?: boolean; rank?: number } = any>(
+export function getSessionWinners<T extends { playerId: string; isWinner?: boolean; rank?: number; score?: number } = any>(
   session?: PlaySession | null,
   game?: BoardGame | null
 ): T[] {
@@ -420,7 +420,58 @@ export function getSessionWinners<T extends { playerId: string; isWinner?: boole
     return session.players.filter((p) => p.isWinner || session.coopOutcome === 'won') as unknown as T[];
   }
 
-  // Competitive (points or win_only). winnerIds is canonical; older records fall
+  // Competitive points mode with complete finite scores:
+  // Honor tie-breaker winnerIds when >= 2 players share the leading score and winnerIds
+  // is a valid non-empty proper subset of those tied leaders; otherwise derive from scores.
+  if (!isWinOnlySession(session, game)) {
+    const allHaveFiniteScores = session.players.every(
+      (p) => typeof p.score === 'number' && Number.isFinite(p.score)
+    );
+    if (session.players.length >= 2 && allHaveFiniteScores) {
+      const lowest =
+        typeof session.lowestScoreWins === 'boolean'
+          ? session.lowestScoreWins
+          : game
+          ? resolveLowestScoreWins(game)
+          : Boolean(
+              getGameScoringPreset({ name: session.gameName })?.lowestScoreWins ??
+                getScoringTemplateForGame(session.gameName)?.lowestScoreWins
+            );
+
+      let bestScore = session.players[0].score as number;
+      for (let i = 1; i < session.players.length; i += 1) {
+        const s = session.players[i].score as number;
+        if (lowest ? s < bestScore : s > bestScore) {
+          bestScore = s;
+        }
+      }
+
+      const tiedLeaders = session.players.filter((p) => p.score === bestScore);
+      const tiedLeaderIds = new Set(tiedLeaders.map((p) => p.playerId));
+
+      if (tiedLeaders.length >= 2) {
+        const candidateIds = Array.isArray(session.winnerIds)
+          ? [...new Set(session.winnerIds)]
+          : session.players
+              .filter((p) => Boolean(p.isWinner || (session.winnerId && p.playerId === session.winnerId)))
+              .map((p) => p.playerId);
+
+        const hasValidTieBreaker =
+          candidateIds.length > 0 &&
+          candidateIds.length < tiedLeaders.length &&
+          candidateIds.every((id) => tiedLeaderIds.has(id));
+
+        if (hasValidTieBreaker) {
+          const tieWinnerSet = new Set(candidateIds);
+          return session.players.filter((p) => tieWinnerSet.has(p.playerId)) as unknown as T[];
+        }
+      }
+
+      return tiedLeaders as unknown as T[];
+    }
+  }
+
+  // Win-only or scoreless competitive records. winnerIds is canonical; older records fall
   // back to their persisted player flags and the legacy single winnerId.
   const winnerIds = Array.isArray(session.winnerIds) ? new Set(session.winnerIds) : undefined;
   return session.players.filter(

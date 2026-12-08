@@ -1,6 +1,6 @@
 import { getMediaImage } from './mediaStorage';
 import { buildProxiedImageUrl, getShareCardHonourees, type SessionShareCardData } from './shareCard';
-import { W, H, M, INNER, INK, GREEN, RED, TEAM_RESULT, teamVerdict, plateCaption, pressMasthead, FACE, TEXT, LABEL, type Ink, type, set, line, rule, pair, width, fit, wrap, lines, safeLeading, newsprint, readyFonts } from './shareCardPrint';
+import { W, H, M, INNER, INK, GREEN, RED, TEAM_RESULT, teamVerdict, plateCaption, pressMasthead, FACE, TEXT, LABEL, type Ink, type, set, line, rule, pair, width, fit, wrap, lines, safeLeading, newsprint, readyFonts, dramaWireBlock } from './shareCardPrint';
 
 import { scoreRows } from './shareCardLedger';
 import type { Cameo } from './shareCardOrnaments';
@@ -70,7 +70,12 @@ function broadsheetHeadline(c: Ink, d: Card, top: number) {
   const st=type(31,600,TEXT,true), sl=wrap(c,d.subhead,INNER-20,st,true);
   const subLeading = safeLeading(c,sl,st,39);
   lines(c,sl,center,y,st,subLeading,'center');
-  const fold = y + sl.length * subLeading + 8;
+  let fold = y + sl.length * subLeading + 8;
+  const drama = dramaWireBlock(c, d.historicalDrama, INNER - 12);
+  if (drama.h > 0) {
+    drama.draw(M + 6, fold);
+    fold += drama.h + 8;
+  }
   rule(c, M, fold, W - M, fold);
   return fold + 16;
 }

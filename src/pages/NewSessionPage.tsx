@@ -233,6 +233,7 @@ export const NewSessionPage: React.FC = () => {
       games,
       players: savedPlayers,
       locations: useLocationStore.getState().locations,
+      quickJumpToScoring: true,
     });
 
     const { draft, targetStep } = result;
@@ -289,11 +290,25 @@ export const NewSessionPage: React.FC = () => {
     setCurrentStep(targetStep);
     setExistingDraft(null);
 
+    const suggestedFirstPlayerName = result.suggestedFirstPlayerId
+      ? savedPlayers.find((p) => p.id === result.suggestedFirstPlayerId)?.name ||
+        draft.oneOffPlayers.find((p) => p.id === result.suggestedFirstPlayerId)?.name ||
+        sourceSession.players?.find((p) => p.playerId === result.suggestedFirstPlayerId)?.playerName
+      : undefined;
+    const reasonLabel =
+      result.suggestedFirstPlayerReason === 'last_place'
+        ? 'last place'
+        : result.suggestedFirstPlayerReason === 'rotated_seat'
+        ? 'next seat'
+        : undefined;
+
     setRematchBanner({
       isCoop: result.isCoop,
       message: result.isCoop
-        ? 'Co-op rematch prefilled · Tap Back to edit players/venue'
-        : 'Rematch prefilled · Pick first player or tap Back to edit setup',
+        ? 'Co-op rematch ready · Ready to record outcome'
+        : suggestedFirstPlayerName
+        ? `Rematch ready · First player: ${suggestedFirstPlayerName}${reasonLabel ? ` (${reasonLabel})` : ''}`
+        : 'Rematch ready · Ready to enter scores',
     });
 
     navigate('/sessions/new', { replace: true });
@@ -986,7 +1001,10 @@ export const NewSessionPage: React.FC = () => {
       } catch (err) {
         console.warn('Immediate sync push after session save skipped or failed:', err);
       }
-      navigate(`/sessions/${created.id}`, { replace: true });
+      navigate(`/sessions/${created.id}`, {
+        replace: true,
+        state: { justSaved: true },
+      });
     } catch {
       isSubmittedRef.current = false;
       setIsSaving(false);
@@ -1198,14 +1216,32 @@ export const NewSessionPage: React.FC = () => {
                   {rematchBanner.message}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => setRematchBanner(null)}
-                className="text-[var(--muted)] hover:text-[var(--ink)] text-xs font-bold px-2 py-1 rounded-lg hover:bg-[var(--card-2)] transition-colors cursor-pointer shrink-0"
-                title="Dismiss banner"
-              >
-                Dismiss
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => navigateToStep(3)}
+                  className="text-[var(--accent)] hover:bg-[var(--accent-soft)] text-xs font-bold px-2 py-1 rounded-lg transition-colors cursor-pointer"
+                >
+                  Players
+                </button>
+                {!rematchBanner.isCoop && (
+                  <button
+                    type="button"
+                    onClick={() => navigateToStep(4)}
+                    className="text-[var(--accent)] hover:bg-[var(--accent-soft)] text-xs font-bold px-2 py-1 rounded-lg transition-colors cursor-pointer"
+                  >
+                    1st Player
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setRematchBanner(null)}
+                  className="text-[var(--muted)] hover:text-[var(--ink)] text-xs font-bold px-2 py-1 rounded-lg hover:bg-[var(--card-2)] transition-colors cursor-pointer shrink-0"
+                  title="Dismiss banner"
+                >
+                  Dismiss
+                </button>
+              </div>
             </motion.div>
           )}
         </AnimatePresence>
@@ -1301,7 +1337,12 @@ export const NewSessionPage: React.FC = () => {
                   }
                 }}
                 lowScoreWins={lowScoreWins}
-                setLowScoreWins={setLowScoreWins}
+                setLowScoreWins={(val) => {
+                  setLowScoreWins(val);
+                  if (activeScoringMode === 'points') {
+                    setManualWinnerIds([]);
+                  }
+                }}
                 scoringMode={scoringMode}
                 setScoringMode={setScoringMode}
                 scoringTemplate={scoringTemplate}
@@ -1326,6 +1367,9 @@ export const NewSessionPage: React.FC = () => {
                 onScoreChange={handleScoreChange}
                 manualWinnerIds={manualWinnerIds}
                 onToggleManualWinner={handleToggleManualWinner}
+                onSelectTieBreakerWinner={(playerId) => {
+                  setManualWinnerIds(playerId ? [playerId] : []);
+                }}
               />
             )}
 

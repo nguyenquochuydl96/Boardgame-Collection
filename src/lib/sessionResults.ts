@@ -1,5 +1,12 @@
 import type { BoardGame, GameScoringMode, PlaySession, PlayerScore } from '../types';
-import { resolveLowestScoreWins } from './gameScoringPresets';
+import { getSessionWinners, resolveLowestScoreWins } from './gameScoringPresets';
+
+export { getSessionWinners };
+
+export interface TiedLeaderInfo {
+  bestScore: number;
+  tiedPlayers: PlayerScore[];
+}
 
 export interface SessionResultInput {
   mode: GameScoringMode;
@@ -20,6 +27,30 @@ export interface NormalizedSessionResult {
 
 const isFiniteScore = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value);
+
+/**
+ * Detects when 2+ players are tied for the leading score in a complete finite score set.
+ * Returns null if scores are incomplete, empty, or there is a single clear leader.
+ */
+export function getTiedLeadingPlayers(
+  players: readonly PlayerScore[],
+  lowestScoreWins = false
+): TiedLeaderInfo | null {
+  if (players.length < 2) return null;
+  if (!players.every((player) => isFiniteScore(player.score))) return null;
+
+  let bestScore = players[0].score as number;
+  for (let i = 1; i < players.length; i += 1) {
+    const score = players[i].score as number;
+    if (lowestScoreWins ? score < bestScore : score > bestScore) {
+      bestScore = score;
+    }
+  }
+
+  const tiedPlayers = players.filter((player) => player.score === bestScore);
+  if (tiedPlayers.length < 2) return null;
+  return { bestScore, tiedPlayers };
+}
 
 /** A completed competitive score session with no recorded outcome is pending, not result-less. */
 export function isPendingPointsResult(session?: PlaySession | null): boolean {
@@ -103,28 +134,63 @@ export function normalizeSessionResult(input: SessionResultInput): NormalizedSes
     };
   }
 
+  const tiedInfo = getTiedLeadingPlayers(players, lowestScoreWins);
+  const tiedLeaderIds = tiedInfo
+    ? tiedInfo.tiedPlayers.map((player) => player.playerId)
+    : [];
+  const tiedLeaderSet = new Set(tiedLeaderIds);
+
+  // Tie-breaker: honor explicit winnerIds ONLY when >= 2 players share the leading score
+  // and requestedWinnerIds is a valid non-empty proper subset of those tied leaders.
+  const hasValidTieBreaker =
+    tiedLeaderIds.length >= 2 &&
+    requestedWinnerIds.length > 0 &&
+    requestedWinnerIds.length < tiedLeaderIds.length &&
+    requestedWinnerIds.every((id) => tiedLeaderSet.has(id));
+
+  const tieWinnerSet = hasValidTieBreaker ? new Set(requestedWinnerIds) : null;
+
   const sorted = [...players].sort((a, b) => {
     const scoreA = a.score as number;
     const scoreB = b.score as number;
     if (scoreA !== scoreB) return lowestScoreWins ? scoreA - scoreB : scoreB - scoreA;
+    if (tieWinnerSet && tiedInfo && scoreA === tiedInfo.bestScore) {
+      const winA = tieWinnerSet.has(a.playerId);
+      const winB = tieWinnerSet.has(b.playerId);
+      if (winA !== winB) return winA ? -1 : 1;
+    }
     return a.playerId.localeCompare(b.playerId);
   });
+
+  const bestScore = sorted[0].score as number;
+  const winnerIds = hasValidTieBreaker
+    ? sorted.filter((player) => tieWinnerSet!.has(player.playerId)).map((player) => player.playerId)
+    : sorted.filter((player) => player.score === bestScore).map((player) => player.playerId);
+  const winnerSet = new Set(winnerIds);
+
   const ranksByPlayerId = new Map<string, number>();
   let rank = 1;
   sorted.forEach((player, index) => {
-    if (index > 0 && player.score !== sorted[index - 1].score) rank = index + 1;
+    if (index > 0) {
+      const prev = sorted[index - 1];
+      const scoreChanged = player.score !== prev.score;
+      const tieBreakSplit =
+        hasValidTieBreaker &&
+        player.score === bestScore &&
+        prev.score === bestScore &&
+        winnerSet.has(prev.playerId) !== winnerSet.has(player.playerId);
+      if (scoreChanged || tieBreakSplit) {
+        rank = index + 1;
+      }
+    }
     ranksByPlayerId.set(player.playerId, rank);
   });
-  const bestScore = sorted[0].score as number;
-  const winnerIds = sorted
-    .filter((player) => player.score === bestScore)
-    .map((player) => player.playerId);
 
   return {
     players: players.map((player) => ({
       ...player,
       rank: ranksByPlayerId.get(player.playerId),
-      isWinner: winnerIds.includes(player.playerId),
+      isWinner: winnerSet.has(player.playerId),
     })),
     winnerIds,
     winnerId: winnerIds[0],

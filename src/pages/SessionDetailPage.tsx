@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import {
   ArrowLeft,
   Calendar,
@@ -18,6 +18,7 @@ import {
   RotateCcw,
   ImageOff,
   Share2,
+  Scale,
 } from 'lucide-react';
 import { PageTransition } from '../components/layout/PageTransition';
 import { Card } from '../components/ui/Card';
@@ -107,7 +108,13 @@ import { ScoringSheetMatrix } from '../components/session/ScoringSheetMatrix';
 import { LocationSelector } from '../components/session/LocationSelector';
 import { getScoringTemplateForGame, ScoringCategory } from '../lib/scoringPresets';
 import { isSessionShareable } from '../lib/sessionShareEligibility';
-import { isPendingPointsResult, normalizeSessionResult, resolveSessionLowestScoreWins, resolveSessionTeamScore } from '../lib/sessionResults';
+import {
+  getTiedLeadingPlayers,
+  isPendingPointsResult,
+  normalizeSessionResult,
+  resolveSessionLowestScoreWins,
+  resolveSessionTeamScore,
+} from '../lib/sessionResults';
 import { cn } from '../components/ui/cn';
 
 interface EditablePlayerRow {
@@ -129,6 +136,10 @@ function toDatetimeLocal(isoString?: string): string {
 export const SessionDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const routerLocation = useLocation();
+  const justSavedFromNav = Boolean(
+    (routerLocation.state as { justSaved?: boolean } | null)?.justSaved
+  );
 
   const session = useSessionStore((s) => s.sessions.find((x) => x.id === id));
   const updateSession = useSessionStore((s) => s.updateSession);
@@ -142,9 +153,18 @@ export const SessionDetailPage: React.FC = () => {
   );
   const gameExists = Boolean(session?.gameId && games.some((g) => g.id === session.gameId));
 
+  const [showPostSaveBar, setShowPostSaveBar] = useState<boolean>(justSavedFromNav);
   const [fullscreenPhoto, setFullscreenPhoto] = useState<string | null>(null);
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
+
+  // Show Post-Save Action Bar once when arriving directly from a fresh session save
+  useEffect(() => {
+    if (justSavedFromNav) {
+      setShowPostSaveBar(true);
+      navigate(routerLocation.pathname, { replace: true, state: {} });
+    }
+  }, [justSavedFromNav, navigate, routerLocation.pathname]);
 
   // Edit Modal State
   const [isEditOpen, setIsEditOpen] = useState(false);
@@ -160,7 +180,9 @@ export const SessionDetailPage: React.FC = () => {
   const [editScoreMode, setEditScoreMode] = useState<'quick' | 'detailed'>('quick');
   const [editLowScoreWins, setEditLowScoreWins] = useState(false);
   const [editScoringMode, setEditScoringMode] = useState<GameScoringMode>('points');
+  const [editTieBreakerWinnerId, setEditTieBreakerWinnerId] = useState<string | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
+  const editScoreInputRefs = useRef<Array<HTMLInputElement | null>>([]);
 
   const displayGameName = game?.name || session?.gameName || '';
   const displayGameCover = game
@@ -252,19 +274,46 @@ export const SessionDetailPage: React.FC = () => {
     [editPlayersIdsKey, playersById]
   );
 
+  const editParsedScorePlayers = React.useMemo(
+    () =>
+      editPlayers.map((p) => {
+        const trimmed = p.score.trim();
+        const num = trimmed === '' || trimmed === '-' ? undefined : Number(trimmed);
+        const finiteNum = num !== undefined && Number.isFinite(num) ? num : undefined;
+        return { playerId: p.playerId, playerName: p.playerName, score: finiteNum, isWinner: false };
+      }),
+    [editPlayers]
+  );
+
+  const editTiedLeaders = React.useMemo(
+    () =>
+      editScoringMode === 'points'
+        ? getTiedLeadingPlayers(editParsedScorePlayers, editLowScoreWins)
+        : null,
+    [editScoringMode, editParsedScorePlayers, editLowScoreWins]
+  );
+
+  // Automatically clear tie-breaker selection if edited scores break the leading tie
+  useEffect(() => {
+    if (
+      editTieBreakerWinnerId &&
+      (!editTiedLeaders ||
+        !editTiedLeaders.tiedPlayers.some((tp) => tp.playerId === editTieBreakerWinnerId))
+    ) {
+      setEditTieBreakerWinnerId(null);
+    }
+  }, [editTieBreakerWinnerId, editTiedLeaders]);
+
   const editPointsWinnerIds = React.useMemo(() => {
     if (editScoringMode !== 'points') return null;
     const normalized = normalizeSessionResult({
       mode: 'points',
-      players: editPlayers.map((p) => {
-        const trimmed = p.score.trim();
-        const num = trimmed === '' || trimmed === '-' ? undefined : Number(trimmed);
-        return { playerId: p.playerId, playerName: p.playerName, score: num, isWinner: false };
-      }),
+      players: editParsedScorePlayers,
+      winnerIds: editTieBreakerWinnerId ? [editTieBreakerWinnerId] : [],
       lowestScoreWins: editLowScoreWins,
     });
     return new Set(normalized.winnerIds);
-  }, [editScoringMode, editPlayers, editLowScoreWins]);
+  }, [editScoringMode, editParsedScorePlayers, editTieBreakerWinnerId, editLowScoreWins]);
 
   const handleScoresUpdate = React.useCallback(
     (
@@ -387,6 +436,32 @@ export const SessionDetailPage: React.FC = () => {
       (resolveIsCoopSession(session, game) ? 'coop' : isWinOnlySession(session, game) ? 'win_only' : 'points');
     setEditScoringMode(initialMode);
 
+    // Pre-populate tie-breaker winner if the saved session broke a leading score tie
+    if (initialMode === 'points') {
+      const scoredRows: PlayerScore[] = rows.map((r) => {
+        const num = r.score.trim() === '' ? undefined : Number(r.score.trim());
+        return {
+          playerId: r.playerId,
+          playerName: r.playerName,
+          score: num !== undefined && Number.isFinite(num) ? num : undefined,
+          isWinner: r.isWinner,
+        };
+      });
+      const initialTie = getTiedLeadingPlayers(scoredRows, sessionLowScoreWins);
+      const currentWinners = rows.filter((r) => r.isWinner).map((r) => r.playerId);
+      if (
+        initialTie &&
+        currentWinners.length === 1 &&
+        initialTie.tiedPlayers.some((tp) => tp.playerId === currentWinners[0])
+      ) {
+        setEditTieBreakerWinnerId(currentWinners[0]);
+      } else {
+        setEditTieBreakerWinnerId(null);
+      }
+    } else {
+      setEditTieBreakerWinnerId(null);
+    }
+
     setIsEditOpen(true);
   };
 
@@ -487,7 +562,12 @@ export const SessionDetailPage: React.FC = () => {
     const normalized = normalizeSessionResult({
       mode: editScoringMode,
       players: rawPlayers,
-      winnerIds: editPlayers.filter((p) => p.isWinner).map((p) => p.playerId),
+      winnerIds:
+        editScoringMode === 'points'
+          ? editTieBreakerWinnerId
+            ? [editTieBreakerWinnerId]
+            : []
+          : editPlayers.filter((p) => p.isWinner).map((p) => p.playerId),
       lowestScoreWins: editLowScoreWins,
       coopOutcome: editPlayers.some((p) => p.isWinner) ? 'won' : 'lost',
     });
@@ -583,10 +663,10 @@ export const SessionDetailPage: React.FC = () => {
               onClick={handleRematch}
               disabled={!gameExists}
               className="bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] shadow-md shadow-[var(--accent-glow)] font-bold text-xs sm:text-sm min-h-[40px] px-3 disabled:opacity-50 disabled:cursor-not-allowed"
-              title={gameExists ? "Launch rematch with same game, players, and location" : "Game is no longer in your collection"}
+              title={gameExists ? "Jump straight to scoring a rematch with same game, players, and venue" : "Game is no longer in your collection"}
             >
               <RotateCcw className="w-3.5 h-3.5 sm:w-4 sm:h-4 mr-1 sm:mr-1.5" />
-              Play Again
+              Rematch
             </Button>
             {canShare && (
               <Button
@@ -610,6 +690,60 @@ export const SessionDetailPage: React.FC = () => {
             </Button>
           </div>
         </div>
+
+        {/* Post-Save Quick Action Bar (shown immediately after logging a fresh session) */}
+        {showPostSaveBar && (canShare || gameExists) && (
+          <div className="rounded-2xl p-4 sm:p-5 bg-[var(--card)] border-2 border-[var(--accent)]/40 shadow-lg space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-8 h-8 rounded-xl bg-[var(--good-soft)] text-[var(--good)] flex items-center justify-center shrink-0">
+                  <Check className="w-4 h-4 stroke-[3]" />
+                </span>
+                <div className="min-w-0">
+                  <p className="font-display font-extrabold text-sm sm:text-base text-[var(--ink)]">
+                    Session Saved!
+                  </p>
+                  <p className="text-xs text-[var(--muted)] truncate">
+                    {displayGameName} logged — print the chronicle or jump straight into a rematch.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPostSaveBar(false)}
+                aria-label="Dismiss saved session actions"
+                className="p-1.5 rounded-lg text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--card-2)] transition-colors cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {canShare && (
+                <Button
+                  variant="primary"
+                  size="md"
+                  onClick={() => setIsShareModalOpen(true)}
+                  className="w-full min-h-[44px] font-bold text-xs sm:text-sm"
+                >
+                  <Share2 className="w-4 h-4 mr-1.5" />
+                  The Table Chronicle
+                </Button>
+              )}
+              {gameExists && (
+                <Button
+                  variant={canShare ? 'secondary' : 'primary'}
+                  size="md"
+                  onClick={handleRematch}
+                  className="w-full min-h-[44px] font-bold text-xs sm:text-sm"
+                >
+                  <RotateCcw className="w-4 h-4 mr-1.5 text-[var(--accent)]" />
+                  Rematch
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Hero Banner */}
         <div className="rounded-3xl overflow-hidden bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-6 sm:p-8 flex flex-col sm:flex-row items-start sm:items-center gap-6 shadow-2xl">
@@ -937,30 +1071,32 @@ export const SessionDetailPage: React.FC = () => {
         )}
 
         {/* Quick Rematch Callout */}
-        <Card className="p-6 bg-gradient-to-r from-[var(--bg-surface)] via-[var(--bg-elevated)] to-[var(--bg-surface)] border-[var(--border-glow)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <span className="text-xl">🎲</span>
-              <h3 className="font-display font-bold text-base text-[var(--text-primary)]">
-                Ready for another round with the crew?
-              </h3>
+        {!showPostSaveBar && (
+          <Card className="p-6 bg-gradient-to-r from-[var(--bg-surface)] via-[var(--bg-elevated)] to-[var(--bg-surface)] border-[var(--border-glow)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <span className="text-xl">🎲</span>
+                <h3 className="font-display font-bold text-base text-[var(--text-primary)]">
+                  Ready for another round with the crew?
+                </h3>
+              </div>
+              <p className="text-xs text-[var(--text-secondary)]">
+                Instantly launch a rematch with <strong>{displayGameName}</strong>, <strong>{formatCount(session.players.length, 'player')}</strong> at <strong>{session.location || 'current venue'}</strong>!
+              </p>
             </div>
-            <p className="text-xs text-[var(--text-secondary)]">
-              Instantly launch a rematch with <strong>{displayGameName}</strong>, <strong>{formatCount(session.players.length, 'player')}</strong> at <strong>{session.location || 'current venue'}</strong>!
-            </p>
-          </div>
-          <Button
-            variant="primary"
-            size="md"
-            onClick={handleRematch}
-            disabled={!gameExists}
-            className="shrink-0 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] shadow-lg shadow-[var(--accent-glow)] font-bold min-h-[40px] px-4 disabled:opacity-50 disabled:cursor-not-allowed"
-            title={gameExists ? "Launch rematch with same game, players, and location" : "Game is no longer in your collection"}
-          >
-            <RotateCcw className="w-4 h-4 mr-2" />
-            Play Again
-          </Button>
-        </Card>
+            <Button
+              variant="primary"
+              size="md"
+              onClick={handleRematch}
+              disabled={!gameExists}
+              className="shrink-0 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] shadow-lg shadow-[var(--accent-glow)] font-bold min-h-[40px] px-4 disabled:opacity-50 disabled:cursor-not-allowed"
+              title={gameExists ? "Launch rematch with same game, players, and location" : "Game is no longer in your collection"}
+            >
+              <RotateCcw className="w-4 h-4 mr-2" />
+              Rematch
+            </Button>
+          </Card>
+        )}
 
         {/* Fullscreen Photo Modal */}
         <Modal
@@ -1182,9 +1318,10 @@ export const SessionDetailPage: React.FC = () => {
 
               {/* Player Rows */}
               <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                {editPlayers.map((p) => {
+                {editPlayers.map((p, index) => {
                   const saved = playersById[p.playerId];
                   const rowIsWinner = editPointsWinnerIds ? editPointsWinnerIds.has(p.playerId) : p.isWinner;
+                  const isLastPlayer = index === editPlayers.length - 1;
                   return (
                     <div
                       key={p.playerId}
@@ -1272,11 +1409,29 @@ export const SessionDetailPage: React.FC = () => {
                               ±
                             </button>
                             <input
+                              ref={(el) => {
+                                editScoreInputRefs.current[index] = el;
+                              }}
                               type="text"
                               inputMode="numeric"
+                              enterKeyHint={isLastPlayer ? 'done' : 'next'}
                               placeholder="Score"
                               value={p.score}
                               onFocus={(e) => e.target.select()}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  if (isLastPlayer) {
+                                    editScoreInputRefs.current[index]?.blur();
+                                  } else {
+                                    const nextInput = editScoreInputRefs.current[index + 1];
+                                    if (nextInput) {
+                                      nextInput.focus();
+                                      nextInput.select();
+                                    }
+                                  }
+                                }
+                              }}
                               onChange={(e) => handleScoreChange(p.playerId, e.target.value)}
                               className={cn(
                                 'w-16 sm:w-20 min-h-[34px] sm:min-h-[36px] bg-transparent px-2 py-1 text-right font-mono font-bold text-xs focus:outline-none',
@@ -1300,6 +1455,59 @@ export const SessionDetailPage: React.FC = () => {
                   );
                 })}
               </div>
+
+              {/* 1-Tap Tie-Breaker Selector inside Edit Modal when >= 2 players tie for leading score */}
+              {editScoringMode === 'points' && editTiedLeaders && (
+                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/35 space-y-2">
+                  <div className="flex items-start gap-2">
+                    <Scale className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-[var(--ink)]">
+                        Leading Score Tie ({formatNumber(editTiedLeaders.bestScore)} pts)
+                      </p>
+                      <p className="text-[11px] text-[var(--muted)]">
+                        Keep shared win or select 1 tie-breaker winner while preserving equal scores.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setEditTieBreakerWinnerId(null)}
+                      aria-pressed={editTieBreakerWinnerId === null}
+                      className={cn(
+                        'min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer inline-flex items-center gap-1',
+                        editTieBreakerWinnerId === null
+                          ? 'bg-amber-500 text-[#161311] border-amber-400'
+                          : 'bg-[var(--card)] text-[var(--muted)] border-[var(--line)] hover:text-[var(--ink)]'
+                      )}
+                    >
+                      <span>🤝</span>
+                      <span>Shared Win</span>
+                    </button>
+                    {editTiedLeaders.tiedPlayers.map((tp) => {
+                      const isSelected = editTieBreakerWinnerId === tp.playerId;
+                      return (
+                        <button
+                          key={tp.playerId}
+                          type="button"
+                          onClick={() => setEditTieBreakerWinnerId(tp.playerId)}
+                          aria-pressed={isSelected}
+                          className={cn(
+                            'min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer inline-flex items-center gap-1',
+                            isSelected
+                              ? 'bg-amber-500 text-[#161311] border-amber-400'
+                              : 'bg-[var(--card)] text-[var(--ink)] border-[var(--line)] hover:border-amber-500/50'
+                          )}
+                        >
+                          <span className="truncate max-w-[110px]">{tp.playerName}</span>
+                          {isSelected && <Crown className="w-3 h-3 fill-[#161311] text-[#161311] shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* Add player row */}
               {availablePlayersToAdd.length > 0 && (

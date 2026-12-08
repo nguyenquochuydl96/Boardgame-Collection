@@ -38,7 +38,19 @@ const formatsWithoutPlate = formats.filter((f) => f !== 'cover_extra');
 export interface ShareCardPresentationOptions {
   /** Fixed format for proofing; by default the edition rotates with Shuffle. */
   format?: ShareCardFormat;
+  /** Optional override for whether Photo Edition (cover_extra) may be auto-selected on shuffle. */
+  allowPhotoFormat?: boolean;
   shuffleSeed?: number;
+  /** Independent story shuffle step (defaults to shuffleSeed when omitted). */
+  storySeed?: number;
+  /** Independent track advance offset within the current story's 2-axis pool (0 = default). */
+  musicSeed?: number;
+  /** Keep this track when cycling stories unless crossing the loss mood-lock boundary. */
+  lockedMusicKey?: string;
+  /** Whether lockedMusicKey came from a loss-locked story (bottom-table or co-op loss). */
+  lockedFromLossArticle?: boolean;
+  /** Track currently shown before starting a New Track cycle so the first click always advances. */
+  baseMusicKey?: string;
   customHeadline?: string;
   /** Replaces the DISPATCH text (trimmed, one line, at most 260 characters). */
   customDispatch?: string;
@@ -123,6 +135,10 @@ export interface SessionShareCardData {
   editionId?: string;
   /** musicTrackKey of the printed track, for anti-repeat history. */
   musicKey?: string;
+  /** True when the printed story belongs to the strict loss-mood-locked group. */
+  isLossLockedMusic?: boolean;
+  /** Optional 1-line historical archive flash detected from prior completed sessions. */
+  historicalDrama?: string;
   customDispatch?: string;
   customHeadline?: string;
   /** @deprecated Alias retained for legacy callers. */
@@ -426,10 +442,224 @@ function interleaveGameLore(lore: readonly Edition[], base: readonly Edition[]):
 }
 
 interface EditionChoice {
+  storySeed?: number;
+  musicSeed?: number;
+  lockedMusicKey?: string;
+  lockedFromLossArticle?: boolean;
+  baseMusicKey?: string;
   customHeadline?: string;
   customDispatch?: string;
   seenEditionIds?: readonly string[];
   seenMusicKeys?: readonly string[];
+}
+
+let musicEntryByKeyCache: Map<string, MusicEntry> | null = null;
+function findMusicEntryByKey(key?: string): MusicEntry | undefined {
+  if (!key) return undefined;
+  if (!musicEntryByKeyCache) {
+    const map = new Map<string, MusicEntry>();
+    const add = (list: readonly MusicEntry[]) => {
+      for (const entry of list) {
+        const k = musicTrackKey(entry);
+        if (!map.has(k)) map.set(k, entry);
+      }
+    };
+    Object.values(musicBank).forEach(add);
+    Object.values(contextMusic).forEach(add);
+    Object.values(GAME_MUSIC_OVERRIDES).forEach(add);
+    Object.values(THEME_MUSIC_POOLS).forEach(add);
+    add(bottomTableMusic);
+    musicEntryByKeyCache = map;
+  }
+  return musicEntryByKeyCache.get(key);
+}
+
+const MAX_DRAMA_CHARS = 52;
+
+function trimNameForDramaLine(rawName: string, maxChars: number): string {
+  const chars = Array.from(rawName.normalize('NFC').trim());
+  if (chars.length <= maxChars) return chars.join('');
+  if (maxChars <= 1) return chars[0] || '';
+  return `${chars.slice(0, maxChars - 1).join('').trimEnd()}…`;
+}
+
+function compareSessionsChronologically(a: PlaySession, b: PlaySession): number {
+  const dateA = toLocalCalendarDate(a.datePlayed);
+  const dateB = toLocalCalendarDate(b.datePlayed);
+  if (dateA !== dateB) return dateA.localeCompare(dateB);
+  const createdA = a.createdAt || '';
+  const createdB = b.createdAt || '';
+  if (createdA !== createdB) return createdA.localeCompare(createdB);
+  return (a.id || '').localeCompare(b.id || '');
+}
+
+function isSameGameSession(a: PlaySession, b: PlaySession): boolean {
+  if (a.gameId && b.gameId) return a.gameId === b.gameId;
+  const nameA = a.gameName?.trim().toLowerCase();
+  const nameB = b.gameName?.trim().toLowerCase();
+  return Boolean(nameA && nameB && nameA === nameB);
+}
+
+function isSettledSession(s: PlaySession): boolean {
+  const status = s.status as string | undefined;
+  return status !== 'draft' && status !== 'in_progress' && status !== 'pending';
+}
+
+/**
+ * Detects at most ONE concise, factual archive flash ("Tin Vắn Hồ Sơ") from completed
+ * sessions strictly prior to `session` (zero future leakage). Priority order:
+ * 1. Streak Slayer (defeated an opponent on a >= 4 competitive win streak, game or overall)
+ * 2. Curse Breaker (winner ends a >= 5 consecutive loss streak in this specific game)
+ * 3. Table Debut Win (winner wins on their first play of a game with >= 3 prior plays)
+ * 4. Tight Rivalry Update (clear 1st & 2nd, >= 10 shared competitive plays incl. this, |W-L| <= 3)
+ */
+export function detectHistoricalDrama(
+  session: PlaySession,
+  allSessions: readonly PlaySession[],
+  game?: BoardGame | null,
+  players?: readonly Player[]
+): string | null {
+  if (!session || !isSettledSession(session)) return null;
+  const currentRes = resolveShareResult(session, game);
+  if (!currentRes.resolved || currentRes.mode === 'coop') return null;
+
+  const rawPlayers = Array.isArray(session.players) ? session.players : [];
+  if (rawPlayers.length < 2 || currentRes.winnerIds.size !== 1) return null;
+
+  const [winnerId] = currentRes.winnerIds;
+  const nonWinners = rawPlayers.filter((p) => p.playerId !== winnerId);
+  if (nonWinners.length === 0) return null;
+
+  const playerMap = new Map<string, Player>();
+  if (players) {
+    for (const p of players) {
+      if (p.id) playerMap.set(p.id, p);
+    }
+  }
+  const getUpperName = (playerId: string, fallback?: string): string => {
+    const raw = (playerMap.get(playerId)?.name || fallback || 'Player').normalize('NFC').trim();
+    return (raw || 'Player').toLocaleUpperCase('vi-VN');
+  };
+
+  // Strictly prior completed & resolved sessions (sorted oldest -> newest).
+  const priorSettled = allSessions
+    .filter((s) => s.id !== session.id && isSettledSession(s) && compareSessionsChronologically(s, session) < 0)
+    .sort(compareSessionsChronologically);
+
+  const priorCompletedWithResult = priorSettled
+    .map((s) => {
+      const sameGame = isSameGameSession(s, session);
+      const res = resolveShareResult(s, sameGame ? game : undefined);
+      return { session: s, sameGame, res };
+    })
+    .filter((entry) => entry.res.resolved);
+
+  const priorCompetitive = priorCompletedWithResult.filter(
+    (entry) => entry.res.mode !== 'coop' && (entry.session.players?.length ?? 0) >= 2
+  );
+  const priorGameCompleted = priorCompletedWithResult.filter((entry) => entry.sameGame);
+  const priorGameCompetitive = priorCompetitive.filter((entry) => entry.sameGame);
+
+  // 1. Streak Slayer: opponent at table held >= 4 consecutive competitive wins (this game OR overall)
+  const calcPriorWinStreak = (
+    list: ReadonlyArray<{ session: PlaySession; res: ReturnType<typeof resolveShareResult> }>,
+    targetId: string
+  ): number => {
+    let streak = 0;
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      const { session: prev, res } = list[i];
+      if (!prev.players.some((p) => p.playerId === targetId)) continue;
+      if (res.winnerIds.has(targetId)) streak += 1;
+      else break;
+    }
+    return streak;
+  };
+
+  let bestSlain: { name: string; streak: number } | null = null;
+  for (const opp of nonWinners) {
+    const overallStreak = calcPriorWinStreak(priorCompetitive, opp.playerId);
+    const gameStreak = calcPriorWinStreak(priorGameCompetitive, opp.playerId);
+    const streak = Math.max(overallStreak, gameStreak);
+    if (streak >= 4 && (!bestSlain || streak > bestSlain.streak)) {
+      bestSlain = { name: getUpperName(opp.playerId, opp.playerName), streak };
+    }
+  }
+  if (bestSlain) {
+    const prefix = 'SNAPPED ';
+    const suffix = `'S ${bestSlain.streak}-WIN STREAK`;
+    const maxName = Math.max(4, MAX_DRAMA_CHARS - prefix.length - suffix.length);
+    return `${prefix}${trimNameForDramaLine(bestSlain.name, maxName)}${suffix}`;
+  }
+
+  // 2. Curse Breaker: winner ends >= 5 consecutive losses at this specific game
+  let priorLossStreak = 0;
+  for (let i = priorGameCompetitive.length - 1; i >= 0; i -= 1) {
+    const { session: prev, res } = priorGameCompetitive[i];
+    if (!prev.players.some((p) => p.playerId === winnerId)) continue;
+    if (!res.winnerIds.has(winnerId)) priorLossStreak += 1;
+    else break;
+  }
+  if (priorLossStreak >= 5) {
+    return `FIRST WIN HERE AFTER ${priorLossStreak} LOSSES`;
+  }
+
+  // 3. Table Debut Win: winner's very first recorded play of this game, which already has >= 3 prior plays
+  if (priorGameCompleted.length >= 3) {
+    const winnerPlayedBefore = priorGameCompleted.some((entry) =>
+      entry.session.players.some((p) => p.playerId === winnerId)
+    );
+    if (!winnerPlayedBefore) {
+      return 'WON ON TABLE DEBUT';
+    }
+  }
+
+  // 4. Tight Rivalry Update: clear 1st and clear 2nd, >= 10 shared competitive plays (incl. current), |W-L| <= 3
+  let runnerUp: (typeof rawPlayers)[number] | undefined;
+  if (currentRes.mode === 'points') {
+    const lowest = resolveSessionLowestScoreWins(session, game);
+    const scoredNonWinners = nonWinners.filter((p) => typeof p.score === 'number' && Number.isFinite(p.score));
+    if (scoredNonWinners.length === nonWinners.length && scoredNonWinners.length >= 1) {
+      let bestOther = scoredNonWinners[0].score as number;
+      for (let i = 1; i < scoredNonWinners.length; i += 1) {
+        const sc = scoredNonWinners[i].score as number;
+        if (lowest ? sc < bestOther : sc > bestOther) bestOther = sc;
+      }
+      const runners = scoredNonWinners.filter((p) => p.score === bestOther);
+      if (runners.length === 1) runnerUp = runners[0];
+    }
+  } else if (currentRes.mode === 'win_only') {
+    if (nonWinners.length === 1) {
+      runnerUp = nonWinners[0];
+    } else {
+      const rankTwo = nonWinners.filter((p) => p.rank === 2);
+      if (rankTwo.length === 1) runnerUp = rankTwo[0];
+    }
+  }
+
+  if (runnerUp) {
+    let sharedCount = 1; // include current competitive match
+    let winnerWins = 1; // winner won current match
+    let runnerUpWins = 0;
+
+    for (const { session: prev, res } of priorCompetitive) {
+      const hasWinner = prev.players.some((p) => p.playerId === winnerId);
+      const hasRunner = prev.players.some((p) => p.playerId === runnerUp!.playerId);
+      if (!hasWinner || !hasRunner) continue;
+      sharedCount += 1;
+      if (res.winnerIds.has(winnerId)) winnerWins += 1;
+      if (res.winnerIds.has(runnerUp.playerId)) runnerUpWins += 1;
+    }
+
+    if (sharedCount >= 10 && Math.abs(winnerWins - runnerUpWins) <= 3) {
+      const prefix = 'H2H VS ';
+      const suffix = `: ${winnerWins}–${runnerUpWins}`;
+      const maxName = Math.max(4, MAX_DRAMA_CHARS - prefix.length - suffix.length);
+      const oppName = trimNameForDramaLine(getUpperName(runnerUp.playerId, runnerUp.playerName), maxName);
+      return `${prefix}${oppName}${suffix}`;
+    }
+  }
+
+  return null;
 }
 
 function resolveContextPoolEditions(pool: ContextPool, lowest: boolean): Edition[] {
@@ -550,7 +780,9 @@ function selectEdition(facts: Newsroom, sessionKey: number, shuffle: number, cho
     return lap * (gcd === 2 ? 3 : 1);
   };
   const articleAt = (step: number) => articles[modulo(startIndex + modulo(step, a) + phaseAt(step), a)];
-  const article = articleAt(shuffle);
+  const storyStep = Number.isFinite(choice.storySeed) ? Math.trunc(choice.storySeed!) : shuffle;
+  const musicOffset = Number.isFinite(choice.musicSeed) ? Math.max(0, Math.trunc(choice.musicSeed!)) : 0;
+  const article = articleAt(storyStep);
 
   const profile = resolveGameLoreProfile(facts.gameBggId, facts.gameTitle);
   const sessionOutcome: MusicOutcomeFilter = facts.mode === 'coop'
@@ -579,6 +811,19 @@ function selectEdition(facts: Newsroom, sessionKey: number, shuffle: number, cho
     return out;
   };
 
+  const isBottomArticleFor = (ed: Edition): boolean => {
+    const matchedContext = activeContexts.find(pool => contextEditions[pool].some(item => item.id === ed.id));
+    const bd = isBreakdownEditionId(ed.id) ? breakdownItems.find(item => item.id === ed.id) : undefined;
+    const lore = isGameLoreEditionId(ed.id) ? gameLore.find(item => item.id === ed.id) : undefined;
+    return matchedContext === 'recordLow'
+      || matchedContext === 'cellarGap'
+      || matchedContext === 'negativeLast'
+      || bd?.signal === 'breakdownDrag'
+      || Boolean(lore?.outcomes?.includes('negativeLast'));
+  };
+
+  const currentArticleIsLossLocked = facts.desk === 'coopLost' || isBottomArticleFor(article);
+
   const buildOrderedMusicPool = (ed: Edition): { primary: MusicEntry[]; fallback: MusicEntry[]; totalUnique: number } => {
     const matchedContext = activeContexts.find(pool => contextEditions[pool].some(item => item.id === ed.id));
     const bd = isBreakdownEditionId(ed.id) ? breakdownItems.find(item => item.id === ed.id) : undefined;
@@ -591,11 +836,7 @@ function selectEdition(facts: Newsroom, sessionKey: number, shuffle: number, cho
     let tier2: MusicEntry[] = [];
     let tier3: MusicEntry[] = [];
 
-    const isBottomArticle = matchedContext === 'recordLow'
-      || matchedContext === 'cellarGap'
-      || matchedContext === 'negativeLast'
-      || bd?.signal === 'breakdownDrag'
-      || Boolean(lore?.outcomes?.includes('negativeLast'));
+    const isBottomArticle = isBottomArticleFor(ed);
 
     if (isBottomArticle) {
       const bottomCtx = (matchedContext === 'recordLow' || matchedContext === 'cellarGap' || matchedContext === 'negativeLast')
@@ -692,13 +933,13 @@ function selectEdition(facts: Newsroom, sessionKey: number, shuffle: number, cho
   const currentPool = buildOrderedMusicPool(article);
   const m = pureDeskTracks ? Math.max(1, pureDeskTracks.length) : Math.max(1, currentPool.totalUnique);
 
-  let chosen: MusicEntry | undefined;
-  if (pureDeskTracks) {
-    chosen = pureDeskTracks[modulo(shuffle, Math.max(1, pureDeskTracks.length))];
-  } else {
+  const pickTrackAtStep = (step: number): MusicEntry | undefined => {
+    if (pureDeskTracks) {
+      return pureDeskTracks[modulo(step, Math.max(1, pureDeskTracks.length))];
+    }
     const passSize = 10;
-    const stepInPass = modulo(shuffle, passSize);
-    const passBase = shuffle - stepInPass;
+    const stepInPass = modulo(step, passSize);
+    const passBase = step - stepInPass;
     const usedKeys = new Set<string>();
     const usedQuotes = new Set<string>();
 
@@ -713,6 +954,7 @@ function selectEdition(facts: Newsroom, sessionKey: number, shuffle: number, cho
       return undefined;
     };
 
+    let selected: MusicEntry | undefined;
     for (let i = 0; i <= stepInPass; i += 1) {
       const s = passBase + i;
       const stepPool = buildOrderedMusicPool(articleAt(s));
@@ -725,8 +967,79 @@ function selectEdition(facts: Newsroom, sessionKey: number, shuffle: number, cho
         usedKeys.add(musicTrackKey(picked));
         if (picked.musicQuote?.trim()) usedQuotes.add(picked.musicQuote.trim());
       }
-      if (i === stepInPass) chosen = picked;
+      if (i === stepInPass) selected = picked;
     }
+    return selected;
+  };
+
+  let chosen: MusicEntry | undefined;
+
+  // 1. Honor lockedMusicKey when switching stories unless crossing the strict loss mood-lock boundary.
+  if (choice.lockedMusicKey) {
+    const lockedEntry = findMusicEntryByKey(choice.lockedMusicKey);
+    if (lockedEntry) {
+      const lossLockFlipped = typeof choice.lockedFromLossArticle === 'boolean'
+        && choice.lockedFromLossArticle !== currentArticleIsLossLocked;
+      const moodViolation = currentArticleIsLossLocked
+        ? lockedEntry.mood !== 'loss'
+        : (lockedEntry.mood === 'loss' && facts.desk !== 'close');
+      if (!lossLockFlipped && !moodViolation) {
+        chosen = lockedEntry;
+      }
+    }
+  }
+
+  // 2. Independent "New Track" cycling strictly inside the displayed article's 2-axis pool with passSize = 10.
+  if (!chosen && musicOffset > 0) {
+    if (pureDeskTracks) {
+      const baseIndex = choice.baseMusicKey
+        ? pureDeskTracks.findIndex(item => musicTrackKey(item) === choice.baseMusicKey)
+        : modulo(storyStep, Math.max(1, pureDeskTracks.length));
+      const startIdx = baseIndex >= 0 ? baseIndex : modulo(storyStep, Math.max(1, pureDeskTracks.length));
+      chosen = pureDeskTracks[modulo(startIdx + musicOffset, Math.max(1, pureDeskTracks.length))];
+    } else {
+      const passSize = 10;
+      const stepInPass = modulo(musicOffset, passSize);
+      const usedKeys = new Set<string>();
+      const usedQuotes = new Set<string>();
+
+      const seedTrack = (choice.baseMusicKey ? findMusicEntryByKey(choice.baseMusicKey) : undefined)
+        ?? pickTrackAtStep(storyStep);
+      if (seedTrack && stepInPass > 0) {
+        usedKeys.add(musicTrackKey(seedTrack));
+        if (seedTrack.musicQuote?.trim()) usedQuotes.add(seedTrack.musicQuote.trim());
+      }
+
+      const pickUnused = (list: readonly MusicEntry[], requireUnusedQuote: boolean) => {
+        for (const candidate of list) {
+          const key = musicTrackKey(candidate);
+          if (usedKeys.has(key)) continue;
+          const quote = candidate.musicQuote?.trim();
+          if (requireUnusedQuote && quote && usedQuotes.has(quote)) continue;
+          return candidate;
+        }
+        return undefined;
+      };
+
+      const iterations = stepInPass === 0 ? 1 : stepInPass;
+      for (let i = 0; i < iterations; i += 1) {
+        const picked = pickUnused(currentPool.primary, true)
+          ?? pickUnused(currentPool.fallback, true)
+          ?? pickUnused(currentPool.primary, false)
+          ?? pickUnused(currentPool.fallback, false)
+          ?? currentPool.primary[0];
+        if (picked) {
+          usedKeys.add(musicTrackKey(picked));
+          if (picked.musicQuote?.trim()) usedQuotes.add(picked.musicQuote.trim());
+        }
+        chosen = picked;
+      }
+    }
+  }
+
+  // 3. Default Shuffle All / initial pairing (or mood-lock re-selection on New Story).
+  if (!chosen) {
+    chosen = pickTrackAtStep(storyStep);
   }
 
   const track = chosen
@@ -739,6 +1052,7 @@ function selectEdition(facts: Newsroom, sessionKey: number, shuffle: number, cho
   const words = resolveShareEditorialWords(facts);
   const fill = (copy: string) => interpolateShareEditorial(copy, words);
   return { ...track, musicKey: chosen ? musicTrackKey(chosen) : undefined,
+    isLossLockedMusic: currentArticleIsLossLocked,
     editionId: article.id, headline: choice.customHeadline ?? fill(article.headline), subhead: fill(article.subhead),
     dispatch: choice.customDispatch ?? fill(article.dispatch), footer: fill(article.footer), pairCount: a * m };
 }
@@ -761,7 +1075,13 @@ export function buildSessionShareCardData(
     allSessions = [],
     players = [],
     locations = [],
+    allowPhotoFormat,
     shuffleSeed,
+    storySeed,
+    musicSeed,
+    lockedMusicKey,
+    lockedFromLossArticle,
+    baseMusicKey,
     customHeadline,
     customCaption,
     customDispatch,
@@ -779,7 +1099,7 @@ export function buildSessionShareCardData(
   const coverUrl = game?.image?.trim() || game?.thumbnail?.trim() || session.gameThumbnail?.trim() || '';
   const tablePhotoUrl = Array.isArray(session.photos)
     ? session.photos.find((photo) => typeof photo === 'string' && photo.trim())?.trim() : undefined;
-  const hasPlate = Boolean(coverUrl || tablePhotoUrl);
+  const hasPlate = typeof allowPhotoFormat === 'boolean' ? allowPhotoFormat : Boolean(coverUrl || tablePhotoUrl);
   const calendarDate = extractCalendarDate(session.datePlayed);
   const [dateYear, dateMonth, dateDay] = calendarDate.split('-').map(Number);
   const dateFormatted = calendarDate && MONTHS[dateMonth - 1] ? `${MONTHS[dateMonth - 1]} ${dateDay}, ${dateYear}` : 'Date unknown';
@@ -854,12 +1174,17 @@ export function buildSessionShareCardData(
   const colophonText = `${playIndexFormatted.toUpperCase()} · ${dateFormatted.toUpperCase()}`;
 
   const resultStatus: ShareCardResultStatus = resolved ? 'resolved' : 'pending';
+  const historicalDrama = resolved
+    ? detectHistoricalDrama(session, allSessions, game, players) ?? undefined
+    : undefined;
+
   const base = {
     mode, gameTitle, coverUrl, tablePhotoUrl, dateFormatted, filenameDate, colophonText,
     issueLabel: `No. ${playNumber}${resolvedShuffleSeed ? `.${Math.abs(resolvedShuffleSeed) + 1}` : ''}`,
     locationName, venueDateFormatted, durationFormatted, playerCountFormatted, playIndexFormatted,
     playNumber, ticketSerial, ticketBarcode,
     resultStatus,
+    historicalDrama,
     isNewRecord: false, isNewRecordLow: false, hasCellarGap: false, lowestScoreWins: false,
     shuffleSeed: resolvedShuffleSeed, customHeadline: resolvedCustomHeadline, customCaption: resolvedCustomHeadline, customDispatch: resolvedCustomDispatch,
   };
@@ -878,7 +1203,17 @@ export function buildSessionShareCardData(
       scoringSheetSnapshot: session.scoringSheetSnapshot,
       winnerGameStreak: extras.winnerGameStreak, isNewRecord: extras.isNewRecord,
       isNewRecordLow: extras.isNewRecordLow, previousWorstScore: extras.previousWorstScore,
-    }, sessionKey, resolvedShuffleSeed, { customHeadline: resolvedCustomHeadline, customDispatch: resolvedCustomDispatch, seenEditionIds, seenMusicKeys });
+    }, sessionKey, resolvedShuffleSeed, {
+      storySeed,
+      musicSeed,
+      lockedMusicKey,
+      lockedFromLossArticle,
+      baseMusicKey,
+      customHeadline: resolvedCustomHeadline,
+      customDispatch: resolvedCustomDispatch,
+      seenEditionIds,
+      seenMusicKeys,
+    });
     return { ...copy, format: context.format ?? selectFormat(sessionKey, resolvedShuffleSeed, hasPlate, pairCount),
       kicker: 'THE TABLE CHRONICLE', stamp: calloutBadge, calloutBadge };
   };

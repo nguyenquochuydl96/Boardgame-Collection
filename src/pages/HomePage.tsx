@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, Suspense } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Dices,
   Gamepad2,
@@ -11,6 +11,7 @@ import {
   Sparkles,
   Flame,
   Users,
+  RotateCcw,
 } from 'lucide-react';
 import { PageTransition } from '../components/layout/PageTransition';
 import { StatCard } from '../components/dashboard/StatCard';
@@ -48,6 +49,7 @@ const WhatToPlayModal = React.lazy(() =>
 );
 
 export const HomePage: React.FC = () => {
+  const navigate = useNavigate();
   const games = useGameStore((s) => s.games);
   const sessions = useSessionStore((s) => s.sessions);
   const players = usePlayerStore((s) => s.players);
@@ -357,7 +359,7 @@ export const HomePage: React.FC = () => {
 
             <div className="space-y-2.5">
               {recentSessions.length > 0 ? (
-                recentSessions.map((session) => {
+                recentSessions.map((session, index) => {
                   const game = gamesById.get(session.gameId);
                   const displayGameName = game?.name || session.gameName;
                   const displayGameCover = game
@@ -378,58 +380,80 @@ export const HomePage: React.FC = () => {
                     winners.every((w) => w.score === winners[0].score)
                       ? ` · ${formatNumber(winners[0].score)}p`
                       : '';
+                  const canQuickRematch = index === 0 && Boolean(game);
 
                   return (
-                    <Link
+                    <div
                       key={session.id}
-                      to={`/sessions/${session.id}`}
-                      className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-[var(--card-2)] hover:bg-[var(--line)]/40 transition-colors group"
+                      className="flex items-center gap-2 rounded-2xl bg-[var(--card-2)] hover:bg-[var(--line)]/40 transition-colors group pr-2"
                     >
-                      <div className="flex items-center gap-3.5 min-w-0">
-                        <GameCoverImage
-                          game={displayGameCover}
-                          className="w-12 h-12 rounded-xl shrink-0 border border-[var(--line)] shadow-xs"
-                          imgClassName="group-hover:scale-105 transition-transform duration-200"
-                          fallbackIconSize="text-lg"
-                        />
+                      <Link
+                        to={`/sessions/${session.id}`}
+                        className="flex-1 min-w-0 flex items-center justify-between gap-3 p-3"
+                      >
+                        <div className="flex items-center gap-3.5 min-w-0">
+                          <GameCoverImage
+                            game={displayGameCover}
+                            className="w-12 h-12 rounded-xl shrink-0 border border-[var(--line)] shadow-xs"
+                            imgClassName="group-hover:scale-105 transition-transform duration-200"
+                            fallbackIconSize="text-lg"
+                          />
 
-                        <div className="min-w-0">
-                          <h3 className="font-display font-bold text-sm text-[var(--ink)] truncate group-hover:text-[var(--accent)] transition-colors">
-                            {displayGameName}
-                          </h3>
-                          <p className="text-xs text-[var(--muted)] inline-flex items-center gap-1 tabular-nums font-medium mt-0.5">
-                            <Calendar className="w-3 h-3 text-[var(--accent)]" />
-                            {formatDate(session.datePlayed)}
-                            {session.durationMinutes ? ` · ${formatDuration(session.durationMinutes)}` : ''}
-                          </p>
+                          <div className="min-w-0">
+                            <h3 className="font-display font-bold text-sm text-[var(--ink)] truncate group-hover:text-[var(--accent)] transition-colors">
+                              {displayGameName}
+                            </h3>
+                            <p className="text-xs text-[var(--muted)] inline-flex items-center gap-1 tabular-nums font-medium mt-0.5">
+                              <Calendar className="w-3 h-3 text-[var(--accent)]" />
+                              {formatDate(session.datePlayed)}
+                              {session.durationMinutes ? ` · ${formatDuration(session.durationMinutes)}` : ''}
+                            </p>
+                          </div>
                         </div>
-                      </div>
 
-                      {isCoop && (session.coopOutcome === 'won' || winners.length > 0) ? (
-                        <div className="shrink-0 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--good-soft)] text-[var(--good)] text-xs font-bold">
-                          <span>🤝</span>
-                          <span>Team Win</span>
-                        </div>
-                      ) : isCoop ? (
-                        <div className="shrink-0 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--bad-soft)] text-[var(--bad)] text-xs font-bold">
-                          <span>💀</span>
-                          <span>Team Defeat</span>
-                        </div>
-                      ) : winners.length > 0 ? (
-                        <div
-                          className="shrink-0 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#E5734F]/15 text-[#E5734F] text-xs font-bold max-w-[150px] sm:max-w-[200px]"
-                          title={winnerBadge.fullTitle}
+                        {isCoop && (session.coopOutcome === 'won' || winners.length > 0) ? (
+                          <div className="shrink-0 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--good-soft)] text-[var(--good)] text-xs font-bold">
+                            <span>🤝</span>
+                            <span>Team Win</span>
+                          </div>
+                        ) : isCoop ? (
+                          <div className="shrink-0 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--bad-soft)] text-[var(--bad)] text-xs font-bold">
+                            <span>💀</span>
+                            <span>Team Defeat</span>
+                          </div>
+                        ) : winners.length > 0 ? (
+                          <div
+                            className="shrink-0 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#E5734F]/15 text-[#E5734F] text-xs font-bold max-w-[130px] sm:max-w-[180px]"
+                            title={winnerBadge.fullTitle}
+                          >
+                            <Crown className="w-3.5 h-3.5 fill-[#E5734F] text-[#E5734F] shrink-0" />
+                            <span className="truncate">{winnerBadge.label}</span>
+                            {scoreSuffix && (
+                              <span className="font-mono tabular-nums shrink-0 ml-0.5">
+                                {scoreSuffix}
+                              </span>
+                            )}
+                          </div>
+                        ) : null}
+                      </Link>
+
+                      {canQuickRematch && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            navigate('/sessions/new', {
+                              state: { rematchSession: session },
+                            })
+                          }
+                          title={`Rematch ${displayGameName} directly at Step 5`}
+                          aria-label={`Rematch ${displayGameName}`}
+                          className="shrink-0 inline-flex items-center gap-1 min-h-[36px] px-2.5 py-1.5 rounded-xl bg-[var(--card)] border border-[var(--accent)]/35 hover:bg-[var(--accent)] hover:text-[var(--accent-ink)] text-[var(--accent)] text-xs font-bold transition-colors cursor-pointer active:scale-95"
                         >
-                          <Crown className="w-3.5 h-3.5 fill-[#E5734F] text-[#E5734F] shrink-0" />
-                          <span className="truncate">{winnerBadge.label}</span>
-                          {scoreSuffix && (
-                            <span className="font-mono tabular-nums shrink-0 ml-0.5">
-                              {scoreSuffix}
-                            </span>
-                          )}
-                        </div>
-                      ) : null}
-                    </Link>
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">Rematch</span>
+                        </button>
+                      )}
+                    </div>
                   );
                 })
               ) : (

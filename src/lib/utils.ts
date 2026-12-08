@@ -1897,24 +1897,108 @@ export function deduplicateLocationsList(
   return result;
 }
 
+export interface RematchFirstPlayerSuggestion {
+  playerId?: string;
+  reason?: 'last_place' | 'rotated_seat';
+}
+
+/**
+ * Suggests the first player for a competitive rematch:
+ * 1. Unique last-place player from the previous session (respecting lowestScoreWins),
+ *    or the single loser in a 2-player / win-only session.
+ * 2. Otherwise (tied last place, multi-loser win-only, or unclear scores), rotates to
+ *    the next player in seat order after the previous firstPlayerId (or seat 0).
+ * Always returns empty for Co-op sessions.
+ */
+export function resolveRematchFirstPlayer(
+  session: PlaySession,
+  game?: BoardGame | null
+): RematchFirstPlayerSuggestion {
+  if (isCoopSession(session, game)) {
+    return {};
+  }
+
+  const validPlayers = (session.players || []).filter((p) => Boolean(p.playerId));
+  if (validPlayers.length === 0) return {};
+  if (validPlayers.length === 1) {
+    return { playerId: validPlayers[0].playerId, reason: 'rotated_seat' };
+  }
+
+  // Strategy 1: Unique last-place scorer in points sessions
+  if (!isWinOnlySession(session, game)) {
+    const allHaveScores = validPlayers.every(
+      (p) => typeof p.score === 'number' && Number.isFinite(p.score)
+    );
+    if (allHaveScores) {
+      const lowestWins = resolveSessionLowestScoreWins(session, game);
+      const scores = validPlayers.map((p) => p.score as number);
+      const worstScore = lowestWins ? Math.max(...scores) : Math.min(...scores);
+      const bestScore = lowestWins ? Math.min(...scores) : Math.max(...scores);
+      if (worstScore !== bestScore) {
+        const lastScorers = validPlayers.filter((p) => p.score === worstScore);
+        if (lastScorers.length === 1) {
+          return { playerId: lastScorers[0].playerId, reason: 'last_place' };
+        }
+      }
+    }
+  }
+
+  // Strategy 2: Unique highest rank number (when ranks are recorded without complete scores)
+  const allHaveRanks = validPlayers.every(
+    (p) => typeof p.rank === 'number' && Number.isFinite(p.rank) && p.rank > 0
+  );
+  if (allHaveRanks) {
+    const ranks = validPlayers.map((p) => p.rank as number);
+    const maxRank = Math.max(...ranks);
+    const minRank = Math.min(...ranks);
+    if (maxRank !== minRank) {
+      const lastRanked = validPlayers.filter((p) => p.rank === maxRank);
+      if (lastRanked.length === 1) {
+        return { playerId: lastRanked[0].playerId, reason: 'last_place' };
+      }
+    }
+  }
+
+  // Strategy 3: Single non-winner (e.g. 2-player win-only game)
+  const winners = getSessionWinners(session, game);
+  if (winners.length > 0) {
+    const winnerSet = new Set(winners.map((w) => w.playerId));
+    const losers = validPlayers.filter((p) => !winnerSet.has(p.playerId));
+    if (losers.length === 1) {
+      return { playerId: losers[0].playerId, reason: 'last_place' };
+    }
+  }
+
+  // Fallback: rotate to the next player in seat order after the previous first player
+  const prevIdx = session.firstPlayerId
+    ? validPlayers.findIndex((p) => p.playerId === session.firstPlayerId)
+    : -1;
+  const nextIdx = prevIdx >= 0 ? (prevIdx + 1) % validPlayers.length : 0;
+  return {
+    playerId: validPlayers[nextIdx].playerId,
+    reason: 'rotated_seat',
+  };
+}
+
 export interface RematchDraftResult {
   draft: SessionDraft;
   targetStep: 4 | 5;
   isCoop: boolean;
   scoringMode: GameScoringMode;
   gameExists: boolean;
+  suggestedFirstPlayerId?: string;
+  suggestedFirstPlayerReason?: 'last_place' | 'rotated_seat';
 }
 
 /**
  * Builds a clean, pre-filled rematch draft from an existing completed session.
  * - Preserves: gameId, location (matched to canonical venue if available), players in exact seat order.
  * - Updates player names/avatars to latest store profile if available, falls back to session name for guests.
- * - Identifies Co-op vs Competitive:
- *     Co-op: targetStep = 5 (jumps directly to Scores/Play, bypassing First Player picker).
- *     Competitive: targetStep = 4 (jumps directly to First Player picker).
- * - Resets cleanly: firstPlayerId (undefined), datePlayed (today), scores/breakdowns/ranks (empty),
- *     durationMinutes ('0'), timer state (fresh), coopOutcome (default 'won', never copies old defeat),
- *     notes (''), photos ([]).
+ * - When `quickJumpToScoring` is true (1-Tap Rematch), jumps straight to Step 5 (Scoring) and
+ *   auto-suggests `firstPlayerId` (last-place player or rotated next seat).
+ * - Resets cleanly: datePlayed (today), scores/breakdowns/ranks (empty),
+ *   durationMinutes ('0'), timer state (fresh), coopOutcome (default 'won', never copies old defeat),
+ *   notes (''), photos ([]).
  * - Safely handles missing location or deleted game.
  */
 export function buildRematchDraftFromSession(
@@ -1924,14 +2008,19 @@ export function buildRematchDraftFromSession(
     players?: Player[];
     locations?: GameLocation[];
     now?: number;
+    quickJumpToScoring?: boolean;
   }
 ): RematchDraftResult {
   const matchedGame = options?.games?.find((g) => g.id === session.gameId);
   const isCoop = isCoopSession(session, matchedGame);
   const scoringMode: GameScoringMode = session.scoringMode || (isCoop ? 'coop' : resolveGameScoringMode(matchedGame));
-  const targetStep: 4 | 5 = isCoop ? 5 : 4;
+  const quickJump = Boolean(options?.quickJumpToScoring);
+  const targetStep: 4 | 5 = isCoop || quickJump ? 5 : 4;
   const template = getScoringTemplateForGame(session.gameName);
   const lowScoreWins = resolveSessionLowestScoreWins(session, matchedGame);
+  const firstPlayerSuggestion = quickJump && !isCoop
+    ? resolveRematchFirstPlayer(session, matchedGame)
+    : {};
 
   const gameExists = options?.games
     ? options.games.some((g) => g.id === session.gameId)
@@ -1988,8 +2077,8 @@ export function buildRematchDraftFromSession(
     pauseStartTime: undefined,
     selectedPlayerIds,
     oneOffPlayers,
-    firstPlayerId: undefined, // Reset clean for Step 4 picker
-    firstPlayerMethod: 'random_wheel',
+    firstPlayerId: firstPlayerSuggestion.playerId,
+    firstPlayerMethod: firstPlayerSuggestion.playerId ? 'manual' : 'random_wheel',
     firstPlayerAnimStyle: 'card_shuffle',
     scoresByPlayerId: {}, // Reset clean
     breakdownsByPlayerId: {}, // Reset clean (Ark Nova, etc.)
@@ -2012,5 +2101,7 @@ export function buildRematchDraftFromSession(
     isCoop,
     scoringMode,
     gameExists,
+    suggestedFirstPlayerId: firstPlayerSuggestion.playerId,
+    suggestedFirstPlayerReason: firstPlayerSuggestion.reason,
   };
 }

@@ -148,8 +148,53 @@ export function newsprint(c: Ink) {
   }
   paintNewsprint(c);
 }
-export function diamond(c: Ink,x: number,y: number,r: number) {
-  c.fillStyle=INK;c.beginPath();c.moveTo(x,y-r);c.lineTo(x+r,y);c.lineTo(x,y+r);c.lineTo(x-r,y);c.closePath();c.fill();
+export function diamond(c: Ink, x: number, y: number, r: number, color = INK) {
+  c.fillStyle = color; c.beginPath(); c.moveTo(x, y - r); c.lineTo(x + r, y); c.lineTo(x, y + r); c.lineTo(x - r, y); c.closePath(); c.fill();
+}
+
+/** Truncate a single line to fit maxW in print pixels using Unicode-safe characters. */
+export function truncateCanvasText(c: Ink, text: string, maxW: number, t: Type): string {
+  set(c, t);
+  const clean = text.normalize('NFC').trim().replace(/\s+/g, ' ');
+  if (!clean || c.measureText(clean).width <= maxW) return clean;
+  const chars = Array.from(clean);
+  while (chars.length > 1 && c.measureText(`${chars.join('').trimEnd()}…`).width > maxW) {
+    chars.pop();
+  }
+  return `${chars.join('').trimEnd()}…`;
+}
+
+/** Single-line archive wire flash ("Tin Vắn Hồ Sơ"), auto-fitted with safe truncation and zero wrap. */
+export function dramaWireBlock(c: Ink, text: string | undefined, w: number): { h: number; draw: (x: number, y: number) => void } {
+  const clean = text?.normalize('NFC').trim().replace(/\s+/g, ' ');
+  if (!clean || w <= 40) return { h: 0, draw() {} };
+  const diamondR = 3.2;
+  const flankGap = 12;
+  const maxTextW = Math.max(60, w - (diamondR * 2 + flankGap) * 2 - 4);
+  const font = fit(c, clean, maxTextW, type(22, 700, LABEL), 15);
+  const display = truncateCanvasText(c, clean, maxTextW, font);
+  set(c, font);
+  const metrics = c.measureText(display);
+  const textW = metrics.width;
+  const ascent = Math.max(metrics.actualBoundingBoxAscent, font.size * 0.76);
+  const descent = Math.max(metrics.actualBoundingBoxDescent, font.size * 0.22);
+  const padY = 4;
+  const h = Math.ceil(ascent + descent + padY * 2);
+
+  return {
+    h,
+    draw(x: number, y: number) {
+      const cx = x + w / 2;
+      const baseline = y + padY + ascent;
+      line(c, display, cx, baseline - font.size * 0.94, font, 'center', RED);
+      const midY = baseline - font.size * 0.30;
+      const offset = textW / 2 + flankGap;
+      if (offset + diamondR <= w / 2) {
+        diamond(c, cx - offset, midY, diamondR, RED);
+        diamond(c, cx + offset, midY, diamondR, RED);
+      }
+    },
+  };
 }
 function verticallyCentreRows(c: Ink, rows: string[], t: Type, top: number, bottom: number) {
   set(c, t);

@@ -9,6 +9,9 @@ export interface PlayerScoreRowProps {
   player?: Player;
   isCoop?: boolean;
   winnerReadOnly?: boolean;
+  inputRef?: React.Ref<HTMLInputElement>;
+  enterKeyHint?: 'next' | 'done';
+  onEnterKey?: () => void;
   onScoreChange: (playerId: string, score: number | undefined) => void;
   onToggleWinner: (playerId: string) => void;
 }
@@ -18,6 +21,9 @@ export const PlayerScoreRow: React.FC<PlayerScoreRowProps> = ({
   player,
   isCoop = false,
   winnerReadOnly = false,
+  inputRef,
+  enterKeyHint,
+  onEnterKey,
   onScoreChange,
   onToggleWinner,
 }) => {
@@ -135,8 +141,10 @@ export const PlayerScoreRow: React.FC<PlayerScoreRowProps> = ({
             ±
           </button>
           <input
+            ref={inputRef}
             type="text"
             inputMode="numeric"
+            enterKeyHint={enterKeyHint}
             aria-label={`Score for ${playerScore.playerName}`}
             placeholder="Score"
             value={displayVal}
@@ -146,6 +154,12 @@ export const PlayerScoreRow: React.FC<PlayerScoreRowProps> = ({
             onClick={(e) => {
               if (e.currentTarget.value === '0') {
                 e.currentTarget.select();
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && onEnterKey) {
+                e.preventDefault();
+                onEnterKey();
               }
             }}
             onChange={handleInputChange}

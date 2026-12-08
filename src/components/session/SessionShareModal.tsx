@@ -4,8 +4,11 @@ import {
   Check,
   Copy,
   Download,
+  FileText,
   Image as ImageIcon,
   Loader2,
+  Lock,
+  Music,
   PenLine,
   RefreshCw,
   Share2,
@@ -14,7 +17,12 @@ import {
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
 import { BoardGame, PlaySession } from '../../types';
-import { MAX_CUSTOM_DISPATCH, buildSessionShareCardData, extractCalendarDate } from '../../lib/shareCard';
+import {
+  MAX_CUSTOM_DISPATCH,
+  type ShareCardFormat,
+  buildSessionShareCardData,
+  extractCalendarDate,
+} from '../../lib/shareCard';
 import { readSeenShareHistory, recordSeenShareHistory } from '../../lib/shareCardHistory';
 import { renderSessionShareCard } from '../../lib/shareCardRenderer';
 import { useLocationStore } from '../../store/useLocationStore';
@@ -28,6 +36,13 @@ export interface SessionShareModalProps {
   game?: BoardGame | null;
 }
 
+const FORMAT_OPTIONS: ReadonlyArray<{ id: ShareCardFormat; label: string; requiresPhoto?: boolean }> = [
+  { id: 'broadsheet', label: 'Front Page' },
+  { id: 'cover_extra', label: 'Photo', requiresPhoto: true },
+  { id: 'gazette', label: 'Special' },
+  { id: 'almanac', label: 'Almanac' },
+];
+
 export const SessionShareModal: React.FC<SessionShareModalProps> = ({
   isOpen,
   onClose,
@@ -40,6 +55,19 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
   const [customNote, setCustomNote] = useState('');
   const [debouncedNote, setDebouncedNote] = useState('');
   const [shuffleSeed, setShuffleSeed] = useState(0);
+  const [storySeed, setStorySeed] = useState(0);
+  const [musicSeed, setMusicSeed] = useState(0);
+  const [lockedFormat, setLockedFormat] = useState<ShareCardFormat | undefined>(undefined);
+  const [lockedMusicKey, setLockedMusicKey] = useState<string | undefined>(undefined);
+  const [lockedFromLossArticle, setLockedFromLossArticle] = useState<boolean | undefined>(undefined);
+  const [baseMusicKey, setBaseMusicKey] = useState<string | undefined>(undefined);
+  const [activeCardMeta, setActiveCardMeta] = useState<{
+    format: ShareCardFormat;
+    editionId?: string;
+    musicKey?: string;
+    isLossLockedMusic?: boolean;
+    historicalDrama?: string;
+  } | null>(null);
   const [photoSource, setPhotoSource] = useState<'box' | 'table'>('box');
   const [isRendering, setIsRendering] = useState(false);
   const [cardBlob, setCardBlob] = useState<Blob | null>(null);
@@ -71,6 +99,13 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
     setCustomNote('');
     setDebouncedNote('');
     setShuffleSeed(0);
+    setStorySeed(0);
+    setMusicSeed(0);
+    setLockedFormat(undefined);
+    setLockedMusicKey(undefined);
+    setLockedFromLossArticle(undefined);
+    setBaseMusicKey(undefined);
+    setActiveCardMeta(null);
     setPhotoSource('box');
     setCopied(false);
     setError(null);
@@ -103,18 +138,35 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
       setError(null);
       try {
         const useTablePhoto = photoSource === 'table' && hasPhotos;
+        const effectiveFormat = lockedFormat === 'cover_extra' && !hasPhotos ? undefined : lockedFormat;
         const data = buildSessionShareCardData(session, {
           game,
           allSessions,
           players,
           locations,
           useTablePhoto,
+          format: effectiveFormat,
+          allowPhotoFormat: hasPhotos,
           shuffleSeed,
+          storySeed,
+          musicSeed,
+          lockedMusicKey,
+          lockedFromLossArticle,
+          baseMusicKey,
           customHeadline: debouncedHeadline,
           customDispatch: debouncedNote,
           seenEditionIds: history.seenEditionIds,
           seenMusicKeys: history.seenMusicKeys,
         });
+        if (!cancelled) {
+          setActiveCardMeta({
+            format: data.format || 'broadsheet',
+            editionId: data.editionId,
+            musicKey: data.musicKey,
+            isLossLockedMusic: data.isLossLockedMusic,
+            historicalDrama: data.historicalDrama,
+          });
+        }
         if (data.resultStatus === 'resolved') recordSeenShareHistory(data.editionId, data.musicKey);
         const blob = await renderSessionShareCard(data, { useTablePhoto });
         if (cancelled) return;
@@ -139,6 +191,7 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
     };
   }, [
     allSessions,
+    baseMusicKey,
     debouncedHeadline,
     debouncedNote,
     game,
@@ -146,12 +199,59 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
     history,
     isOpen,
     locations,
+    lockedFormat,
+    lockedFromLossArticle,
+    lockedMusicKey,
+    musicSeed,
     photoSource,
     players,
     renderNonce,
     session,
     shuffleSeed,
+    storySeed,
   ]);
+
+  const handleSelectFormat = (nextFormat: ShareCardFormat) => {
+    if (nextFormat === 'cover_extra' && !hasPhotos) return;
+    setLockedFormat(nextFormat);
+    if (nextFormat === 'cover_extra' && hasPhotos) {
+      setPhotoSource('table');
+    }
+  };
+
+  const handleShuffleAll = () => {
+    const next = shuffleSeed + 1;
+    setShuffleSeed(next);
+    setStorySeed(next);
+    setMusicSeed(0);
+    setLockedFormat(undefined);
+    setLockedMusicKey(undefined);
+    setLockedFromLossArticle(undefined);
+    setBaseMusicKey(undefined);
+  };
+
+  const handleNewStory = () => {
+    const currentFmt = lockedFormat ?? activeCardMeta?.format;
+    if (currentFmt) setLockedFormat(currentFmt);
+    setLockedMusicKey(activeCardMeta?.musicKey);
+    setLockedFromLossArticle(activeCardMeta?.isLossLockedMusic);
+    setMusicSeed(0);
+    setBaseMusicKey(undefined);
+    setStorySeed((seed) => seed + 1);
+  };
+
+  const handleNewTrack = () => {
+    const currentFmt = lockedFormat ?? activeCardMeta?.format;
+    if (currentFmt) setLockedFormat(currentFmt);
+    if (musicSeed === 0 && activeCardMeta?.musicKey) {
+      setBaseMusicKey(activeCardMeta.musicKey);
+    }
+    setLockedMusicKey(undefined);
+    setLockedFromLossArticle(undefined);
+    setMusicSeed((seed) => seed + 1);
+  };
+
+  const currentDisplayFormat: ShareCardFormat = lockedFormat ?? activeCardMeta?.format ?? 'broadsheet';
 
   const fileNameSlug = (game?.name || session.gameName || 'session')
     .normalize('NFD')
@@ -214,36 +314,25 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Share The Table Chronicle" maxWidthClass="max-w-xl">
       <div className="min-w-0 space-y-3.5 pt-1">
-        <div className="space-y-3 border-b border-[var(--border-subtle)] pb-3.5">
+        <div className="space-y-2.5 border-b border-[var(--border-subtle)] pb-3">
           <div className="space-y-1.5">
             <label htmlFor="share-card-headline" className="text-xs font-semibold text-[var(--muted)]">
               Headline <span className="font-normal">(optional)</span>
             </label>
-            <div className="flex min-w-0 gap-2">
-              <input
-                id="share-card-headline"
-                value={headline}
-                maxLength={120}
-                onChange={(event) => setHeadline(event.target.value)}
-                placeholder="Write your own front-page headline..."
-                className="min-w-0 flex-1 rounded-xl border border-[var(--line)] bg-[var(--card-2)] px-3 py-2.5 text-sm text-[var(--ink)] placeholder:text-[var(--muted)] focus:outline-none focus:ring-1 focus:ring-[var(--accent)]"
-              />
-              <button
-                type="button"
-                onClick={() => setShuffleSeed((seed) => seed + 1)}
-                aria-label="Shuffle edition"
-                title="Shuffle edition"
-                className="inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold border border-[var(--accent)]/30 bg-[var(--accent-soft)] text-[var(--accent)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--accent-ink)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
-              >
-                <Shuffle className="h-4 w-4" /> Shuffle
-              </button>
-            </div>
+            <input
+              id="share-card-headline"
+              value={headline}
+              maxLength={120}
+              onChange={(event) => setHeadline(event.target.value)}
+              placeholder="Write your own front-page headline..."
+              className="min-w-0 w-full rounded-xl border border-[var(--line)] bg-[var(--card-2)] px-3 py-2 text-sm text-[var(--ink)] placeholder:text-[var(--muted)] focus:outline-none focus:ring-1 focus:ring-[var(--accent)]"
+            />
             <button
               type="button"
               aria-expanded={showCustomNote}
               aria-controls="share-card-dispatch"
               onClick={() => setShowCustomNote((open) => !open)}
-              className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg px-1 text-xs font-semibold text-[var(--accent)] hover:underline focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
+              className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg px-1 text-xs font-semibold text-[var(--accent)] hover:underline focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
             >
               <PenLine className="h-3.5 w-3.5" /> {showCustomNote ? 'Hide custom note' : 'Add custom note'}
             </button>
@@ -256,20 +345,20 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
                 onChange={(event) => setCustomNote(event.target.value)}
                 placeholder="Write your own line for the DISPATCH section..."
                 aria-label="Custom dispatch note"
-                className="min-w-0 w-full resize-none rounded-xl border border-[var(--line)] bg-[var(--card-2)] px-3 py-2.5 text-sm text-[var(--ink)] placeholder:text-[var(--muted)] focus:outline-none focus:ring-1 focus:ring-[var(--accent)]"
+                className="min-w-0 w-full resize-none rounded-xl border border-[var(--line)] bg-[var(--card-2)] px-3 py-2 text-sm text-[var(--ink)] placeholder:text-[var(--muted)] focus:outline-none focus:ring-1 focus:ring-[var(--accent)]"
               />
             )}
           </div>
 
           {hasPhotos && (
-            <fieldset className="min-w-0 space-y-1.5">
+            <fieldset className="min-w-0 space-y-1">
               <legend className="text-xs font-semibold text-[var(--muted)]">Front-page image</legend>
               <div className="grid grid-cols-2 rounded-xl border border-[var(--line)] bg-[var(--card-2)] p-1">
                 <button
                   type="button"
                   aria-pressed={photoSource === 'box'}
                   onClick={() => setPhotoSource('box')}
-                  className={`inline-flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--accent)] ${
+                  className={`inline-flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--accent)] ${
                     photoSource === 'box'
                       ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-sm'
                       : 'text-[var(--muted)] hover:text-[var(--ink)]'
@@ -281,7 +370,7 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
                   type="button"
                   aria-pressed={photoSource === 'table'}
                   onClick={() => setPhotoSource('table')}
-                  className={`inline-flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--accent)] ${
+                  className={`inline-flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--accent)] ${
                     photoSource === 'table'
                       ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-sm'
                       : 'text-[var(--muted)] hover:text-[var(--ink)]'
@@ -294,14 +383,21 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
           )}
         </div>
 
-        <div className="relative flex min-h-[280px] max-h-[48vh] sm:max-h-[52vh] items-center justify-center overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--bg)] p-2 sm:p-4">
+        <div
+          data-testid="share-card-preview-stage"
+          data-format={activeCardMeta?.format || ''}
+          data-edition-id={activeCardMeta?.editionId || ''}
+          data-music-key={activeCardMeta?.musicKey || ''}
+          data-drama={activeCardMeta?.historicalDrama || ''}
+          className="relative flex min-h-[250px] max-h-[42vh] sm:max-h-[48vh] items-center justify-center overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--bg)] p-2 sm:p-3.5"
+        >
           {isRendering && !previewUrl ? (
-            <div className="flex flex-col items-center gap-3 py-12 text-[var(--muted)]">
+            <div className="flex flex-col items-center gap-3 py-10 text-[var(--muted)]">
               <Loader2 className="h-8 w-8 animate-spin text-[var(--accent)]" />
               <p className="text-sm font-medium">Preparing the front-page preview…</p>
             </div>
           ) : error ? (
-            <div className="px-4 py-12 text-center text-sm text-[var(--bad)]">
+            <div className="px-4 py-10 text-center text-sm text-[var(--bad)]">
               <p>{error}</p>
               <Button
                 variant="secondary"
@@ -313,11 +409,11 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
               </Button>
             </div>
           ) : previewUrl ? (
-            <div className="relative flex max-h-[44vh] sm:max-h-[48vh] w-auto items-center justify-center">
+            <div className="relative flex max-h-[38vh] sm:max-h-[44vh] w-auto items-center justify-center">
               <img
                 src={previewUrl}
                 alt={`The Table Chronicle front-page preview for ${game?.name || session.gameName}`}
-                className={`max-h-[44vh] sm:max-h-[48vh] max-w-full rounded-xl object-contain shadow-2xl transition-opacity duration-200 ${
+                className={`max-h-[38vh] sm:max-h-[44vh] max-w-full rounded-xl object-contain shadow-2xl transition-opacity duration-200 ${
                   isRendering ? 'opacity-40 blur-[1px]' : 'opacity-100'
                 }`}
               />
@@ -329,6 +425,79 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
               )}
             </div>
           ) : null}
+        </div>
+
+        {/* Direct Edition Format Picker + Independent Story/Track Controls */}
+        <div className="space-y-2.5">
+          <div className="space-y-1">
+            <div
+              role="group"
+              aria-label="Chronicle layout format"
+              className="grid grid-cols-4 gap-1.5"
+            >
+              {FORMAT_OPTIONS.map((option) => {
+                const isLocked = Boolean(option.requiresPhoto && !hasPhotos);
+                const isActive = !isLocked && currentDisplayFormat === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    disabled={isLocked}
+                    aria-pressed={isActive}
+                    title={
+                      isLocked
+                        ? 'Add a table photo to unlock Photo Edition'
+                        : `Switch layout to ${option.label}`
+                    }
+                    onClick={() => handleSelectFormat(option.id)}
+                    className={`inline-flex min-h-10 items-center justify-center gap-1 rounded-xl border px-1.5 text-[11px] sm:text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--accent)] ${
+                      isLocked
+                        ? 'cursor-not-allowed border-dashed border-[var(--line)] bg-[var(--card-2)]/60 text-[var(--muted)]/70'
+                        : isActive
+                        ? 'cursor-pointer border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] shadow-sm'
+                        : 'cursor-pointer border-[var(--line)] bg-[var(--card-2)] text-[var(--muted)] hover:border-[var(--accent)]/40 hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {isLocked && <Lock className="h-3 w-3 shrink-0" />}
+                    <span className="truncate">{option.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {!hasPhotos && (
+              <p className="text-[11px] text-[var(--muted)] flex items-center gap-1 px-0.5">
+                <Lock className="h-3 w-3 shrink-0 opacity-75" />
+                Add a table photo to unlock Photo Edition.
+              </p>
+            )}
+          </div>
+
+          <div className="grid grid-cols-[1.2fr_1fr_1fr] gap-1.5">
+            <button
+              type="button"
+              onClick={handleShuffleAll}
+              className="inline-flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[var(--accent)]/35 bg-[var(--accent-soft)] px-2.5 text-[11px] sm:text-xs font-bold text-[var(--accent)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--accent-ink)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
+            >
+              <Shuffle className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">Shuffle All</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleNewStory}
+              className="inline-flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[var(--line)] bg-[var(--card-2)] px-2 text-[11px] sm:text-xs font-semibold text-[var(--ink)] transition-colors hover:border-[var(--accent)]/40 hover:bg-[var(--card-3)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
+            >
+              <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+              <span className="truncate">New Story</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleNewTrack}
+              className="inline-flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[var(--line)] bg-[var(--card-2)] px-2 text-[11px] sm:text-xs font-semibold text-[var(--ink)] transition-colors hover:border-[var(--accent)]/40 hover:bg-[var(--card-3)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
+            >
+              <Music className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+              <span className="truncate">New Track</span>
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[var(--border-subtle)] pt-2">

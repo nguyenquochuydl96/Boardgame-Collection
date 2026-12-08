@@ -1,5 +1,5 @@
 import type { SessionShareCardData as Card } from './shareCard';
-import { W, M, INNER, FACE, TEXT, LABEL, INK, RED, GREEN, TEAM_RESULT, teamVerdict, pressMasthead, type Ink, type Type, type, set, line, lines, width, fit, wrap, safeLeading, rule, pair, diamond } from './shareCardPrint';
+import { W, M, INNER, FACE, TEXT, LABEL, INK, RED, GREEN, TEAM_RESULT, teamVerdict, pressMasthead, type Ink, type Type, type, set, line, lines, width, fit, wrap, safeLeading, rule, pair, diamond, dramaWireBlock } from './shareCardPrint';
 import { drawCameo, engravedMusic, type Cameo } from './shareCardOrnaments';
 import { scoreRows, type Row, honoursSeal, ledgerFigures, leaders, wrapLedgerName } from './shareCardLedger';
 
@@ -240,9 +240,11 @@ export function ledger(c: Ink, d: Card, w: number, size: number, broad = false, 
 }
 
 function headline(c: Ink, d: Card, w: number, h: number, size: number, align: 'left'|'center'): Block {
-  return fitBlock(c, size, h, s => stack(12,
+  const head = fitBlock(c, size, h, s => stack(12,
     paragraph(c, d.customHeadline || d.headline, w, type(s, 700, FACE), align, 1.14, INK, true),
     paragraph(c, d.subhead, w, type(Math.min(35, s * .55), 600, TEXT, true), align)));
+  const drama = dramaWireBlock(c, d.historicalDrama, w);
+  return drama.h > 0 ? stack(8, head, drama) : head;
 }
 // All plates use the original aspect ratio. Their block height follows the actual
 // mounted print: the next story isn't laid out against an invisible slot or caption.
