@@ -48,6 +48,14 @@ import {
 } from '../lib/draftSafety';
 import { getScoringTemplateForGame, ScoringCategory } from '../lib/scoringPresets';
 import { normalizeSessionResult } from '../lib/sessionResults';
+import {
+  computeAchievementsSnapshot,
+  detectAchievementChanges,
+  filterUnseenAchievementEvents,
+  markAchievementEventsSeen,
+  seedSeenAchievementsIfNeeded,
+} from '../lib/achievements';
+import { enqueueAchievementToast } from '../lib/achievementNotifications';
 import { pushVaultToCloud } from '../lib/supabaseSync';
 import { saveMediaImage } from '../lib/mediaStorage';
 import { PickerItem } from '../components/picker/MysteryCardShuffle';
@@ -952,6 +960,7 @@ export const NewSessionPage: React.FC = () => {
     const computedIsoDate = buildLocalDateTimeISO(cleanDate, new Date());
 
     try {
+      const prevSessions = useSessionStore.getState().sessions;
       const validFirstPlayerId =
         firstPlayerId && activeSessionPlayers.some((p) => p.id === firstPlayerId)
           ? firstPlayerId
@@ -986,6 +995,40 @@ export const NewSessionPage: React.FC = () => {
         return;
       }
       if (draftRemoved) window.dispatchEvent(new CustomEvent('boardgame_draft_updated'));
+
+      // Detect newly unlocked personal badges & crown takeovers for this saved session (non-spam)
+      try {
+        const latestPlayers = usePlayerStore.getState().players;
+        const allGames = useGameStore.getState().games;
+        const nextSessions = useSessionStore.getState().sessions;
+        const beforeSnapshot = computeAchievementsSnapshot(
+          prevSessions,
+          allGames,
+          latestPlayers
+        );
+        seedSeenAchievementsIfNeeded(beforeSnapshot);
+        const afterSnapshot = computeAchievementsSnapshot(
+          nextSessions,
+          allGames,
+          latestPlayers
+        );
+        const focusPlayerIds = created.players.map((p) => p.playerId);
+        const changes = detectAchievementChanges(
+          beforeSnapshot,
+          afterSnapshot,
+          focusPlayerIds
+        );
+        const unseen = filterUnseenAchievementEvents(changes);
+        if (
+          unseen.newlyUnlockedBadges.length > 0 ||
+          unseen.crownTakeovers.length > 0
+        ) {
+          markAchievementEventsSeen(unseen);
+          enqueueAchievementToast(unseen, latestPlayers, created.players);
+        }
+      } catch (err) {
+        console.warn('Achievement notification check skipped:', err);
+      }
 
       try {
         const syncState = useSyncStore.getState();

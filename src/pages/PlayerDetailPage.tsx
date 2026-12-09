@@ -27,6 +27,7 @@ import { PlayerAvatar } from '../components/player/PlayerAvatar';
 import { PlayerFormModal } from '../components/player/PlayerFormModal';
 import { StreakDetailModal } from '../components/player/StreakDetailModal';
 import { RivalrySpotlightSection } from '../components/player/RivalrySpotlightSection';
+import { PlayerAchievementsSection } from '../components/achievements/PlayerAchievementsSection';
 import { SessionCard } from '../components/session/SessionCard';
 import { GameCoverImage } from '../components/game/GameCoverImage';
 import { usePlayerStore } from '../store/usePlayerStore';
@@ -47,6 +48,7 @@ import {
   getPlayerRivalrySpotlight,
 } from '../lib/playerMetrics';
 import { buildStatsPlayersUrl } from '../lib/statsNavigation';
+import { computeAchievementsSnapshot } from '../lib/achievements';
 import { getPlayStyleInfo } from '../lib/boardgameAvatars';
 import { cn } from '../components/ui/cn';
 
@@ -249,6 +251,22 @@ export const PlayerDetailPage: React.FC = () => {
       }).byPlayerId.get(player.id) ?? null
     );
   }, [player?.id, allSessions, gamesById, playersMap]);
+
+  // Personal Achievements & Active Group Crowns (memoized across store updates)
+  const achievementsSnapshot = useMemo(
+    () => computeAchievementsSnapshot(allSessions, games, allPlayers),
+    [allSessions, games, allPlayers]
+  );
+
+  const playerBadges = useMemo(
+    () => (player ? (achievementsSnapshot.byPlayer.get(player.id) ?? []) : []),
+    [achievementsSnapshot, player?.id]
+  );
+
+  const playerCrowns = useMemo(
+    () => (player ? (achievementsSnapshot.crownsByPlayer.get(player.id) ?? []) : []),
+    [achievementsSnapshot, player?.id]
+  );
 
   // Filtered & Sorted breakdown list
   const filteredBreakdown = useMemo(() => {
@@ -512,6 +530,14 @@ export const PlayerDetailPage: React.FC = () => {
           spotlight={rivalrySpotlight}
           playerId={player.id}
           playerName={player.name}
+        />
+
+        {/* ACTIVE GROUP CROWNS & PERSONAL TROPHY SHELF (10 BADGES) */}
+        <PlayerAchievementsSection
+          playerId={player.id}
+          playerName={player.name}
+          badges={playerBadges}
+          crowns={playerCrowns}
         />
 
         {/* 3 GAME IDENTITIES: FAVORITE, SIGNATURE, NEMESIS */}

@@ -4,9 +4,11 @@ import { Card } from '../ui/Card';
 import { PlayerChip } from '../player/PlayerChip';
 import { PlayerAvatar } from '../player/PlayerAvatar';
 import { PlayerLeaderboardSection } from '../dashboard/PlayerLeaderboardSection';
+import { GroupCrownsSection } from '../achievements/GroupCrownsSection';
 import { HeadToHeadFormStrip } from '../player/RivalrySpotlightSection';
 import { calculateHeadToHead, DEFAULT_RECORD_SCOPE, formatCount, formatNumber, pluralize } from '../../lib/utils';
 import { getHeadToHeadPairRecord } from '../../lib/playerMetrics';
+import { computeAchievementsSnapshot } from '../../lib/achievements';
 import {
   parseStatsPlayerIdsParam,
   resolveComparisonPlayerIds,
@@ -119,10 +121,18 @@ export const StatsPlayersTab: React.FC<StatsPlayersTabProps> = React.memo(
       );
     }, [activeComparisonPlayers, sessions, players, gamesById]);
 
+    const achievementsSnapshot = useMemo(
+      () => computeAchievementsSnapshot(sessions, games, players),
+      [sessions, games, players]
+    );
+
     return (
       <div className="space-y-6">
         {/* MULTI-DIMENSIONAL PLAYER LEADERBOARDS (POSITIVE & NEGATIVE) */}
         <PlayerLeaderboardSection players={players} sessions={sessions} />
+
+        {/* REIGNING GROUP CROWNS (5 ACTIVE TITLES) */}
+        <GroupCrownsSection crowns={achievementsSnapshot.crowns} players={players} />
 
         {/* HEAD-TO-HEAD COMPARISON SECTION */}
         <div id="h2h-comparison" ref={h2hSectionRef} className="scroll-mt-20">

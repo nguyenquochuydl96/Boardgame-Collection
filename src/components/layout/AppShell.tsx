@@ -30,6 +30,11 @@ import { useLocationStore } from '../../store/useLocationStore';
 import { isSyncApplyingRemote } from '../../lib/syncGuard';
 import { ResumeSessionBanner } from '../session/ResumeSessionBanner';
 import { PwaUpdateToast } from '../pwa/PwaUpdateToast';
+import { AchievementUnlockToast } from '../achievements/AchievementUnlockToast';
+import {
+  computeAchievementsSnapshot,
+  seedSeenAchievementsIfNeeded,
+} from '../../lib/achievements';
 import { getSyncStatusView, nextConflictPresentation } from '../sync/syncStatus';
 import type { SyncConflict } from '../sync/SyncConflictModal';
 
@@ -157,6 +162,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
   const syncHistoricalLocations = useLocationStore((s) => s.syncHistoricalLocations);
   const locationsCount = useLocationStore((s) => s.locations.length);
+  const sessionsCount = useSessionStore((s) => s.sessions.length);
+  const achievementsSeededRef = useRef(false);
 
   // Automatically hydrate venue presets from sessions on boot if empty
   useEffect(() => {
@@ -167,6 +174,25 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       }
     }
   }, [locationsCount, syncHistoricalLocations]);
+
+  // Silently seed historical achievements once sessions exist so initial load / cloud pull never spams toasts
+  useEffect(() => {
+    if (achievementsSeededRef.current || sessionsCount === 0) return;
+    achievementsSeededRef.current = true;
+    try {
+      const currentSessions = useSessionStore.getState().sessions;
+      const currentGames = useGameStore.getState().games;
+      const currentPlayers = usePlayerStore.getState().players;
+      const snapshot = computeAchievementsSnapshot(
+        currentSessions,
+        currentGames,
+        currentPlayers
+      );
+      seedSeenAchievementsIfNeeded(snapshot);
+    } catch {
+      // Non-critical: storage may be unavailable in private browsing modes
+    }
+  }, [sessionsCount]);
 
   // Run background migration of large base64 images to IndexedDB during idle time
   useEffect(() => {
@@ -815,8 +841,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         </div>
       </main>
 
-      {/* Floating Resume Session Banner & PWA Update Prompt */}
+      {/* Floating Resume Session Banner, Achievement Celebration Toast & PWA Update Prompt */}
       <ResumeSessionBanner />
+      <AchievementUnlockToast />
       <PwaUpdateToast />
 
       {!isNewSession && <BottomNavBar />}
