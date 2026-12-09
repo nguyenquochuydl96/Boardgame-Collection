@@ -73,16 +73,20 @@ interface TierVisual {
   iconBoxClass: string;
   tierPillClass: string;
   progressBarClass: string;
+  titleClass: string;
+  statusTextClass: string;
 }
 
 function getTierVisual(badge: PlayerBadgeProgress): TierVisual {
   if (!badge.unlocked || badge.tier === 0) {
     return {
       label: 'Locked',
-      cardClass: 'bg-[var(--card-2)]/65 border-dashed border-[var(--line)] opacity-85',
-      iconBoxClass: 'bg-[var(--card-3)] text-[var(--muted)] border-[var(--line)]',
-      tierPillClass: 'bg-[var(--card-3)] text-[var(--muted)] border-[var(--line)]',
-      progressBarClass: 'bg-[var(--muted)]/55',
+      cardClass: 'bg-[var(--card-2)]/55 border-dashed border-[var(--line)]/75 opacity-65',
+      iconBoxClass: 'bg-[var(--card-3)]/70 text-[var(--muted)]/75 border-[var(--line)]/65',
+      tierPillClass: 'bg-[var(--card-3)]/75 text-[var(--muted)]/85 border-[var(--line)]/65',
+      progressBarClass: 'bg-[var(--muted)]/45',
+      titleClass: 'text-[var(--muted)]',
+      statusTextClass: 'text-[var(--muted)]',
     };
   }
 
@@ -90,10 +94,14 @@ function getTierVisual(badge: PlayerBadgeProgress): TierVisual {
     return {
       label: 'Rare',
       cardClass:
-        'border-[var(--accent)]/45 bg-gradient-to-br from-orange-500/12 via-[var(--card)] to-[var(--card)]',
-      iconBoxClass: 'bg-[var(--accent-soft)] text-[var(--accent-text)] border-[var(--accent)]/30',
-      tierPillClass: 'bg-[var(--accent-soft)] text-[var(--accent-text)] border-[var(--accent)]/35',
-      progressBarClass: 'bg-[var(--accent)]',
+        'border-purple-400/65 dark:border-purple-400/60 bg-gradient-to-br from-purple-500/18 via-fuchsia-500/10 to-[var(--card)]',
+      iconBoxClass:
+        'bg-purple-500/18 text-purple-800 dark:bg-purple-500/22 dark:text-purple-300 border-purple-400/50 dark:border-purple-400/55',
+      tierPillClass:
+        'bg-purple-600/18 text-purple-900 border-purple-500/55 dark:bg-purple-500/28 dark:text-purple-200 dark:border-purple-400/60',
+      progressBarClass: 'bg-gradient-to-r from-violet-500 to-fuchsia-400',
+      titleClass: 'text-[var(--ink)]',
+      statusTextClass: 'text-purple-700 dark:text-purple-300',
     };
   }
 
@@ -101,26 +109,39 @@ function getTierVisual(badge: PlayerBadgeProgress): TierVisual {
     1: {
       label: 'Bronze',
       cardClass:
-        'border-amber-700/35 bg-gradient-to-br from-amber-700/10 via-[var(--card)] to-[var(--card)]',
-      iconBoxClass: 'bg-amber-700/12 text-amber-800 dark:text-amber-300 border-amber-700/30',
-      tierPillClass: 'bg-amber-700/12 text-amber-800 dark:text-amber-300 border-amber-700/30',
-      progressBarClass: 'bg-amber-700 dark:bg-amber-500',
+        'border-orange-500/60 dark:border-orange-400/55 bg-gradient-to-br from-orange-500/16 via-orange-600/8 to-[var(--card)]',
+      iconBoxClass:
+        'bg-orange-500/18 text-orange-800 dark:bg-orange-500/20 dark:text-orange-300 border-orange-500/45 dark:border-orange-400/50',
+      tierPillClass:
+        'bg-orange-600/18 text-orange-900 border-orange-500/55 dark:bg-orange-500/25 dark:text-orange-200 dark:border-orange-400/60',
+      progressBarClass: 'bg-gradient-to-r from-orange-600 to-orange-400',
+      titleClass: 'text-[var(--ink)]',
+      statusTextClass: 'text-orange-700 dark:text-orange-300',
     },
     2: {
       label: 'Silver',
       cardClass:
-        'border-slate-400/45 bg-gradient-to-br from-slate-400/12 via-[var(--card)] to-[var(--card)]',
-      iconBoxClass: 'bg-slate-400/15 text-slate-700 dark:text-slate-200 border-slate-400/35',
-      tierPillClass: 'bg-slate-400/15 text-slate-700 dark:text-slate-200 border-slate-400/35',
-      progressBarClass: 'bg-slate-500 dark:bg-slate-300',
+        'border-sky-400/55 dark:border-sky-300/45 bg-gradient-to-br from-sky-300/18 via-slate-300/12 to-[var(--card)]',
+      iconBoxClass:
+        'bg-sky-300/20 text-slate-800 dark:bg-sky-300/15 dark:text-sky-200 border-sky-400/50 dark:border-sky-300/45',
+      tierPillClass:
+        'bg-slate-200/95 text-slate-900 border-sky-400/65 dark:bg-slate-200/15 dark:text-sky-200 dark:border-sky-300/50',
+      progressBarClass:
+        'bg-gradient-to-r from-slate-400 to-sky-400 dark:from-slate-200 dark:to-sky-300',
+      titleClass: 'text-[var(--ink)]',
+      statusTextClass: 'text-sky-700 dark:text-sky-300',
     },
     3: {
       label: 'Gold',
       cardClass:
-        'border-amber-500/50 bg-gradient-to-br from-amber-400/15 via-[var(--card)] to-[var(--card)]',
-      iconBoxClass: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/35',
-      tierPillClass: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/40',
-      progressBarClass: 'bg-amber-500',
+        'border-yellow-400/75 dark:border-yellow-400/65 bg-gradient-to-br from-yellow-400/22 via-amber-400/10 to-[var(--card)] shadow-[0_0_0_1px_rgba(250,204,21,0.12)]',
+      iconBoxClass:
+        'bg-yellow-400/20 text-amber-800 dark:bg-yellow-400/20 dark:text-yellow-300 border-yellow-500/50 dark:border-yellow-400/55',
+      tierPillClass:
+        'bg-yellow-400 text-stone-950 border-yellow-500/80 dark:bg-amber-300 dark:text-stone-950 dark:border-yellow-200/90 shadow-xs',
+      progressBarClass: 'bg-gradient-to-r from-amber-400 to-yellow-300',
+      titleClass: 'text-[var(--ink)]',
+      statusTextClass: 'text-amber-700 dark:text-yellow-300',
     },
   };
 
@@ -372,7 +393,12 @@ export const PlayerAchievementsSection: React.FC<PlayerAchievementsSectionProps>
 
                               <div className="min-w-0 flex-1">
                                 <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                                  <h4 className="font-display font-bold text-sm text-[var(--ink)] truncate">
+                                  <h4
+                                    className={cn(
+                                      'font-display font-bold text-sm truncate',
+                                      visual.titleClass
+                                    )}
+                                  >
                                     {badge.title}
                                   </h4>
                                   <span
@@ -429,7 +455,7 @@ export const PlayerAchievementsSection: React.FC<PlayerAchievementsSectionProps>
                             </div>
                           ) : (
                             <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums">
-                              <span className="font-semibold text-[var(--good)]">
+                              <span className={cn('font-semibold', visual.statusTextClass)}>
                                 {badge.tiered ? 'Max Gold tier reached' : 'Rare achievement unlocked'}
                               </span>
                               <span className="font-mono font-bold text-[var(--ink)]">
