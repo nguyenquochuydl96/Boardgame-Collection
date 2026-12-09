@@ -8,6 +8,7 @@ import {
   formatTableRating,
   getAllHeadToHeadRecords,
   getPlayerRivalrySpotlight,
+  getRivalryMinSharedPlays,
   getTableRatingMinPlays,
 } from './playerMetrics';
 
@@ -459,6 +460,7 @@ test('Rivalry Spotlight: Nemesis, Favorite Rival, Closest Rivalry (>=10 preferre
   pushH2H('close10', 'win', '2026-05-13', '2026-05-13T18:00:00.000Z'); // #8
 
   const spotlight = getPlayerRivalrySpotlight('me', sessions, players);
+  assert.equal(spotlight.minSharedPlays, 5);
 
   // Nemesis
   assert.ok(spotlight.nemesis);
@@ -499,4 +501,98 @@ test('Rivalry Spotlight: Nemesis, Favorite Rival, Closest Rivalry (>=10 preferre
   assert.equal(sparseSpotlight.favoriteRival, null);
   assert.equal(sparseSpotlight.closestRivalry, null);
   assert.equal(getAllHeadToHeadRecords('short4', sessions, players)[0].sharedPlays, 4);
+});
+
+test('Rivalry Spotlight dynamic threshold: scales 10% capped at 80 for veterans and keeps >=5 floor for small samples', () => {
+  assert.equal(getRivalryMinSharedPlays(0), 5);
+  assert.equal(getRivalryMinSharedPlays(40), 5);
+  assert.equal(getRivalryMinSharedPlays(100), 10);
+  assert.equal(getRivalryMinSharedPlays(500), 50);
+  assert.equal(getRivalryMinSharedPlays(800), 80);
+  assert.equal(getRivalryMinSharedPlays(1250), 80);
+
+  const players = [
+    makePlayer('vet', 'Hang'),
+    makePlayer('vy', 'Vy'),
+    makePlayer('coreA', 'Heo'),
+    makePlayer('coreB', 'Anh Huy'),
+    makePlayer('filler', 'Loc'),
+  ];
+
+  const sessions: PlaySession[] = [];
+  let seq = 1;
+  const pushMatch = (oppId: string, vetWon: boolean) => {
+    sessions.push(
+      makeSession(
+        `dyn-${seq++}`,
+        [
+          { id: 'vet', name: 'Hang', score: vetWon ? 50 : 30, isWinner: vetWon },
+          { id: oppId, name: oppId, score: vetWon ? 30 : 50, isWinner: !vetWon },
+        ],
+        {
+          datePlayed: '2026-06-01',
+          winnerIds: [vetWon ? 'vet' : oppId],
+        }
+      )
+    );
+  };
+
+  // 16 tight plays vs Vy (8W - 8L, diff 0) -> must be ignored once vet has >800 plays
+  for (let i = 0; i < 8; i += 1) pushMatch('vy', true);
+  for (let i = 0; i < 8; i += 1) pushMatch('vy', false);
+
+  // 120 plays vs coreA (65W - 55L, diff +10) -> Favorite Rival & Closest Rivalry
+  for (let i = 0; i < 65; i += 1) pushMatch('coreA', true);
+  for (let i = 0; i < 55; i += 1) pushMatch('coreA', false);
+
+  // 100 plays vs coreB (40W - 60L, diff -20) -> Nemesis
+  for (let i = 0; i < 40; i += 1) pushMatch('coreB', true);
+  for (let i = 0; i < 60; i += 1) pushMatch('coreB', false);
+
+  // 984 additional filler competitive plays (total vet plays = 1,220 -> threshold = 80)
+  for (let i = 0; i < 984; i += 1) pushMatch('filler', true);
+  // Wait: avoid filler becoming favorite over coreA if filler is 984-0 -> alternate filler wins/losses 480W-504L
+  // Adjust last 504 filler entries to vet losses so coreA has highest win rate (54%) and coreB lowest (40%)
+  for (let i = sessions.length - 504; i < sessions.length; i += 1) {
+    sessions[i].players[0].score = 20;
+    sessions[i].players[0].isWinner = false;
+    sessions[i].players[1].score = 60;
+    sessions[i].players[1].isWinner = true;
+    sessions[i].winnerIds = ['filler'];
+    sessions[i].winnerId = 'filler';
+  }
+
+  const vetSpotlight = getPlayerRivalrySpotlight('vet', sessions, players);
+  assert.equal(vetSpotlight.minSharedPlays, 80);
+  assert.ok(vetSpotlight.closestRivalry);
+  assert.equal(vetSpotlight.closestRivalry.opponentId, 'coreA');
+  assert.equal(vetSpotlight.closestRivalry.usedFallbackThreshold, false);
+  assert.notEqual(vetSpotlight.closestRivalry.opponentId, 'vy');
+  assert.ok(vetSpotlight.favoriteRival);
+  assert.equal(vetSpotlight.favoriteRival.opponentId, 'coreA');
+  assert.ok(vetSpotlight.nemesis);
+  assert.equal(vetSpotlight.nemesis.opponentId, 'coreB');
+
+  // Small-sample player (25 plays total): minSharedPlays stays at floor 5
+  const smallSessions: PlaySession[] = [];
+  for (let i = 0; i < 6; i += 1) {
+    smallSessions.push(
+      makeSession(`sm-a-${i}`, [
+        { id: 'small', score: i < 4 ? 50 : 20, isWinner: i < 4 },
+        { id: 'opp1', score: i < 4 ? 20 : 50, isWinner: i >= 4 },
+      ])
+    );
+  }
+  for (let i = 0; i < 19; i += 1) {
+    smallSessions.push(
+      makeSession(`sm-b-${i}`, [
+        { id: 'small', score: i < 8 ? 50 : 20, isWinner: i < 8 },
+        { id: 'opp2', score: i < 8 ? 20 : 50, isWinner: i >= 8 },
+      ])
+    );
+  }
+  const smallSpotlight = getPlayerRivalrySpotlight('small', smallSessions);
+  assert.equal(smallSpotlight.minSharedPlays, 5);
+  assert.equal(smallSpotlight.favoriteRival?.opponentId, 'opp1');
+  assert.equal(smallSpotlight.nemesis?.opponentId, 'opp2');
 });

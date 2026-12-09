@@ -57,6 +57,7 @@ export interface PlayerRivalrySpotlight {
   nemesis: HeadToHeadPairRecord | null;
   favoriteRival: HeadToHeadPairRecord | null;
   closestRivalry: (HeadToHeadPairRecord & { usedFallbackThreshold: boolean }) | null;
+  minSharedPlays: number;
 }
 
 export const TABLE_RATING_MIN_PLAYS: Record<LeaderboardWindow, number> = {
@@ -66,8 +67,23 @@ export const TABLE_RATING_MIN_PLAYS: Record<LeaderboardWindow, number> = {
 };
 
 export const RIVALRY_MIN_SHARED_PLAYS = 5;
+export const RIVALRY_MAX_SHARED_PLAYS = 80;
 export const CLOSEST_RIVALRY_PREFERRED_PLAYS = 10;
 export const RECENT_WINDOW_LIMIT = 20;
+
+/**
+ * Dynamic shared-play floor for Rivalry Spotlight: scales with 10% of the player's
+ * competitive plays, clamped to [5, 80] so veterans ignore brief guest series.
+ */
+export function getRivalryMinSharedPlays(playerCompetitivePlays: number): number {
+  if (!Number.isFinite(playerCompetitivePlays) || playerCompetitivePlays <= 0) {
+    return RIVALRY_MIN_SHARED_PLAYS;
+  }
+  return Math.max(
+    RIVALRY_MIN_SHARED_PLAYS,
+    Math.min(RIVALRY_MAX_SHARED_PLAYS, Math.round(playerCompetitivePlays * 0.1))
+  );
+}
 
 /**
  * Returns the minimum competitive plays required for official Table-Adjusted Rating ranking.
@@ -523,10 +539,12 @@ export function getHeadToHeadPairRecord(
 }
 
 /**
- * Computes the 3 Rivalry Spotlight cards for a player across all completed competitive sessions:
- * 1. Nemesis: lowest H2H win rate among opponents with >= 5 shared plays where opponent leads (losses > wins).
- * 2. Favorite Rival: highest H2H win rate among opponents with >= 5 shared plays where player leads (wins > losses).
- * 3. Closest Rivalry: smallest |wins - losses| among opponents with >= 10 shared plays (falling back to >= 5 if none reach 10),
+ * Computes the 3 Rivalry Spotlight cards for a player across all completed competitive sessions
+ * using dynamic threshold `minSharedPlays = getRivalryMinSharedPlays(playerCompetitivePlays)`:
+ * 1. Nemesis: lowest H2H win rate among opponents with >= minSharedPlays where opponent leads (losses > wins).
+ * 2. Favorite Rival: highest H2H win rate among opponents with >= minSharedPlays where player leads (wins > losses).
+ * 3. Closest Rivalry: smallest |wins - losses| among opponents with >= max(minSharedPlays, 10) shared plays
+ *    (falling back to >= minSharedPlays when none reach max(minSharedPlays, 10)),
  *    including the last 5 head-to-head results ordered oldest -> newest.
  */
 export function getPlayerRivalrySpotlight(
@@ -535,15 +553,25 @@ export function getPlayerRivalrySpotlight(
   players?: readonly Player[],
   gamesById?: ReadonlyMap<string, BoardGame>
 ): PlayerRivalrySpotlight {
+  const playerCompetitivePlays =
+    !playerId || !Array.isArray(sessions) || sessions.length === 0
+      ? 0
+      : sessions.filter(
+          (s) =>
+            isEligibleCompetitiveSession(s, gamesById) &&
+            getUniqueSessionPlayers(s).some((p) => p.playerId === playerId)
+        ).length;
+  const minSharedPlays = getRivalryMinSharedPlays(playerCompetitivePlays);
+
   const records = getAllHeadToHeadRecords(playerId, sessions, players, gamesById);
   if (records.length === 0) {
-    return { nemesis: null, favoriteRival: null, closestRivalry: null };
+    return { nemesis: null, favoriteRival: null, closestRivalry: null, minSharedPlays };
   }
 
-  const minFivePool = records.filter((r) => r.sharedPlays >= RIVALRY_MIN_SHARED_PLAYS);
+  const eligiblePool = records.filter((r) => r.sharedPlays >= minSharedPlays);
 
-  // 1. Nemesis: lowest win rate, opponent leads (losses > wins), >= 5 shared plays
-  const nemesisCandidates = minFivePool
+  // 1. Nemesis: lowest win rate, opponent leads (losses > wins), >= minSharedPlays
+  const nemesisCandidates = eligiblePool
     .filter((r) => r.losses > r.wins)
     .sort((a, b) => {
       if (Math.abs(a.scoreRate - b.scoreRate) > 1e-9) return a.scoreRate - b.scoreRate;
@@ -553,8 +581,8 @@ export function getPlayerRivalrySpotlight(
       return a.opponentName.localeCompare(b.opponentName, 'vi', { sensitivity: 'base' });
     });
 
-  // 2. Favorite Rival: highest win rate, player leads (wins > losses), >= 5 shared plays
-  const favoriteCandidates = minFivePool
+  // 2. Favorite Rival: highest win rate, player leads (wins > losses), >= minSharedPlays
+  const favoriteCandidates = eligiblePool
     .filter((r) => r.wins > r.losses)
     .sort((a, b) => {
       if (Math.abs(b.scoreRate - a.scoreRate) > 1e-9) return b.scoreRate - a.scoreRate;
@@ -564,10 +592,12 @@ export function getPlayerRivalrySpotlight(
       return a.opponentName.localeCompare(b.opponentName, 'vi', { sensitivity: 'base' });
     });
 
-  // 3. Closest Rivalry: >= 10 shared plays preferred, fallback to >= 5 if none reach 10
-  const tenPlusPool = records.filter((r) => r.sharedPlays >= CLOSEST_RIVALRY_PREFERRED_PLAYS);
-  const usedFallbackThreshold = tenPlusPool.length === 0;
-  const closestPool = usedFallbackThreshold ? minFivePool : tenPlusPool;
+  // 3. Closest Rivalry: >= max(minSharedPlays, 10) preferred, fallback to >= minSharedPlays
+  const closestPreferredPlays = Math.max(minSharedPlays, CLOSEST_RIVALRY_PREFERRED_PLAYS);
+  const preferredPool = records.filter((r) => r.sharedPlays >= closestPreferredPlays);
+  const usedFallbackThreshold =
+    closestPreferredPlays > minSharedPlays && preferredPool.length === 0;
+  const closestPool = usedFallbackThreshold ? eligiblePool : preferredPool;
 
   const closestCandidates = [...closestPool].sort((a, b) => {
     if (a.absDifferential !== b.absDifferential) return a.absDifferential - b.absDifferential;
@@ -584,5 +614,8 @@ export function getPlayerRivalrySpotlight(
     nemesis: nemesisCandidates[0] ?? null,
     favoriteRival: favoriteCandidates[0] ?? null,
     closestRivalry: closestMatch,
+    minSharedPlays,
   };
 }
+
+export const computeRivalrySpotlight = getPlayerRivalrySpotlight;

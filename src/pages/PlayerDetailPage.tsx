@@ -43,6 +43,7 @@ import {
   getSessionWinners,
 } from '../lib/utils';
 import {
+  RIVALRY_MIN_SHARED_PLAYS,
   calculateTableAdjustedRatings,
   formatTableRating,
   getPlayerRivalrySpotlight,
@@ -230,7 +231,12 @@ export const PlayerDetailPage: React.FC = () => {
   // Rivalry Spotlight (Nemesis, Favorite Rival, Closest Rivalry with last 5 H2H form)
   const rivalrySpotlight = useMemo(() => {
     if (!player) {
-      return { nemesis: null, favoriteRival: null, closestRivalry: null };
+      return {
+        nemesis: null,
+        favoriteRival: null,
+        closestRivalry: null,
+        minSharedPlays: RIVALRY_MIN_SHARED_PLAYS,
+      };
     }
     return getPlayerRivalrySpotlight(player.id, allSessions, allPlayers, gamesById);
   }, [player?.id, allSessions, allPlayers, gamesById]);

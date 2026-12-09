@@ -6,10 +6,11 @@ import { PlayerAvatar } from './PlayerAvatar';
 import { cn } from '../ui/cn';
 import { formatCount, formatNumber } from '../../lib/utils';
 import { buildStatsPlayersUrl } from '../../lib/statsNavigation';
-import type {
-  HeadToHeadFormItem,
-  HeadToHeadPairRecord,
-  PlayerRivalrySpotlight,
+import {
+  CLOSEST_RIVALRY_PREFERRED_PLAYS,
+  type HeadToHeadFormItem,
+  type HeadToHeadPairRecord,
+  type PlayerRivalrySpotlight,
 } from '../../lib/playerMetrics';
 import type { Player } from '../../types';
 
@@ -173,7 +174,12 @@ export const RivalrySpotlightSection: React.FC<RivalrySpotlightSectionProps> = (
   playerId,
   playerName,
 }) => {
-  const { nemesis, favoriteRival, closestRivalry } = spotlight;
+  const { nemesis, favoriteRival, closestRivalry, minSharedPlays } = spotlight;
+  const closestPreferredPlays = Math.max(minSharedPlays, CLOSEST_RIVALRY_PREFERRED_PLAYS);
+  const minPlaysLabel = formatNumber(minSharedPlays);
+  const closestBadgePlaysLabel = formatNumber(
+    closestRivalry?.usedFallbackThreshold ? minSharedPlays : closestPreferredPlays
+  );
 
   return (
     <section aria-label="Rivalry Spotlight" className="space-y-3">
@@ -213,14 +219,14 @@ export const RivalrySpotlightSection: React.FC<RivalrySpotlightSectionProps> = (
                   No nemesis detected
                 </p>
                 <p className="text-[11px] text-[var(--muted)]">
-                  Requires ≥ 5 shared competitive plays against an opponent with more H2H wins.
+                  Requires ≥ {minPlaysLabel} shared competitive plays against an opponent with more H2H wins.
                 </p>
               </div>
             )}
           </div>
 
           <div className="text-[11px] text-[var(--muted)] border-t border-[var(--line)] pt-2 flex items-center justify-between">
-            <span>Lowest H2H win rate (≥ 5 plays)</span>
+            <span>Lowest H2H win rate (≥ {minPlaysLabel} plays)</span>
             {nemesis && (
               <span className="font-mono font-bold text-[var(--bad)] tabular-nums">
                 {formatNumber(nemesis.wins - nemesis.losses)}
@@ -254,14 +260,14 @@ export const RivalrySpotlightSection: React.FC<RivalrySpotlightSectionProps> = (
                   No favorite rival yet
                 </p>
                 <p className="text-[11px] text-[var(--muted)]">
-                  Requires ≥ 5 shared competitive plays against an opponent you lead H2H.
+                  Requires ≥ {minPlaysLabel} shared competitive plays against an opponent you lead H2H.
                 </p>
               </div>
             )}
           </div>
 
           <div className="text-[11px] text-[var(--muted)] border-t border-[var(--line)] pt-2 flex items-center justify-between">
-            <span>Highest H2H win rate (≥ 5 plays)</span>
+            <span>Highest H2H win rate (≥ {minPlaysLabel} plays)</span>
             {favoriteRival && (
               <span className="font-mono font-bold text-[var(--good)] tabular-nums">
                 +{formatNumber(favoriteRival.wins - favoriteRival.losses)}
@@ -282,7 +288,7 @@ export const RivalrySpotlightSection: React.FC<RivalrySpotlightSectionProps> = (
                 <ComparePairLink playerId={playerId} record={closestRivalry} />
               ) : (
                 <span className="text-[11px] font-medium text-[var(--muted)]">
-                  {closestRivalry?.usedFallbackThreshold ? '≥ 5 plays' : '≥ 10 plays'}
+                  ≥ {closestBadgePlaysLabel} plays
                 </span>
               )}
             </div>
@@ -295,7 +301,9 @@ export const RivalrySpotlightSection: React.FC<RivalrySpotlightSectionProps> = (
                   No close rivalry yet
                 </p>
                 <p className="text-[11px] text-[var(--muted)]">
-                  Requires ≥ 10 shared competitive plays (or ≥ 5 fallback) with an opponent.
+                  {closestPreferredPlays > minSharedPlays
+                    ? `Requires ≥ ${formatNumber(closestPreferredPlays)} shared competitive plays (or ≥ ${minPlaysLabel} fallback) with an opponent.`
+                    : `Requires ≥ ${minPlaysLabel} shared competitive plays with an opponent.`}
                 </p>
               </div>
             )}
@@ -308,7 +316,7 @@ export const RivalrySpotlightSection: React.FC<RivalrySpotlightSectionProps> = (
             />
           ) : (
             <div className="text-[11px] text-[var(--muted)] border-t border-[var(--line)] pt-2">
-              Tightest win–loss differential
+              Tightest win–loss differential (≥ {formatNumber(closestPreferredPlays)} plays)
             </div>
           )}
         </Card>
