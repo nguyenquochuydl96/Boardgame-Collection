@@ -481,3 +481,42 @@ test('realtime treats close timestamps as invalidation and never applies its pay
   assert.equal(conflict().remoteUpdatedAt, changed);
   stop();
 });
+
+test('pending local changes on matching baseline block default pull, while allowConflictOnPending opens conflict for Use Cloud', async () => {
+  installBackupDb();
+  await initialPull();
+  addLocal('unwanted-local');
+  assert.equal(pending(), true);
+
+  // Default / background pull stays non-intrusive and keeps pending state
+  const blocked = await sync.pullVaultFromCloud('replace');
+  assert.equal(blocked.success, false);
+  assert.equal(blocked.error, 'Local changes are pending; cloud was not applied.');
+  assert.equal(useSyncStore.getState().syncStatus, 'pending');
+  assert.equal(conflict(), null);
+  assert.equal(useGameStore.getState().games[0].id, 'unwanted-local');
+
+  // Explicit false behaves identically
+  const blockedFalse = await sync.pullVaultFromCloud('replace', { allowConflictOnPending: false });
+  assert.equal(blockedFalse.success, false);
+  assert.equal(blockedFalse.error, 'Local changes are pending; cloud was not applied.');
+  assert.equal(useSyncStore.getState().syncStatus, 'pending');
+  assert.equal(conflict(), null);
+
+  // Manual pull with allowConflictOnPending opens SyncConflictModal so user can pick Use Cloud
+  const manual = await sync.pullVaultFromCloud('replace', { allowConflictOnPending: true });
+  assert.equal(manual.success, false);
+  assert.equal(useSyncStore.getState().syncStatus, 'conflict');
+  assert.ok(conflict());
+  assert.equal(conflict().remoteUpdatedAt, base);
+  assert.equal(mutations().length, 0);
+
+  // Resolving via Use Cloud backs up local and cleanly restores cloud with strictReplace
+  const resolved = await sync.resolveSyncConflict('cloud');
+  assert.equal(resolved.success, true, resolved.error);
+  assert.equal(useGameStore.getState().games[0].id, 'cloud');
+  assert.equal(conflict(), null);
+  assert.equal(pending(), false);
+  assert.equal(useSyncStore.getState().syncStatus, 'synced');
+  assert.match(JSON.stringify(backupRows), /unwanted-local/);
+});

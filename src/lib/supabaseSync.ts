@@ -552,7 +552,15 @@ async function applyRemote(
   return { success: true, count: { games: remote.games.length, sessions: sessions.length, players: players.length } };
 }
 
-async function pullImpl(scope: Scope, mode: 'replace' | 'merge'): Promise<PullResult> {
+export interface PullVaultOptions {
+  allowConflictOnPending?: boolean;
+}
+
+async function pullImpl(
+  scope: Scope,
+  mode: 'replace' | 'merge',
+  options?: PullVaultOptions
+): Promise<PullResult> {
   try {
     requireScope(scope);
     const client = getSupabaseClient();
@@ -575,6 +583,12 @@ async function pullImpl(scope: Scope, mode: 'replace' | 'merge'): Promise<PullRe
       return conflict('Cloud changed or the last common version is unknown. Review both collections.', remote);
     }
     if (baseMatches(scope, remote) && current.pendingChanges) {
+      if (options?.allowConflictOnPending) {
+        return conflict(
+          'This device has pending local changes. Choose Use Cloud to replace them with the cloud collection, or Keep Local to upload.',
+          remote
+        );
+      }
       current.setSyncStatus('pending');
       return { success: false, error: 'Local changes are pending; cloud was not applied.' };
     }
@@ -584,9 +598,12 @@ async function pullImpl(scope: Scope, mode: 'replace' | 'merge'): Promise<PullRe
   }
 }
 
-export function pullVaultFromCloud(mode: 'replace' | 'merge' = 'replace'): Promise<PullResult> {
+export function pullVaultFromCloud(
+  mode: 'replace' | 'merge' = 'replace',
+  options?: PullVaultOptions
+): Promise<PullResult> {
   const scope = currentScope();
-  return serialize(() => pullImpl(scope, mode));
+  return serialize(() => pullImpl(scope, mode, options));
 }
 
 export function getSyncConflictSummary() {

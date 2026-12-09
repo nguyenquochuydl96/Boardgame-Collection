@@ -179,11 +179,13 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({ isOpen, onClose,
     setActionSuccess(null);
     setActionError(null);
 
-    const res = await pullVaultFromCloud('replace');
+    const res = await pullVaultFromCloud('replace', { allowConflictOnPending: true });
     setIsSyncing(false);
 
     if (res.success) {
       setActionSuccess('Cloud review completed. Check the sync status for any remaining changes.');
+    } else if (useSyncStore.getState().syncConflict && onReviewConflict) {
+      onReviewConflict();
     } else {
       setActionError(res.error || 'Download failed.');
     }
