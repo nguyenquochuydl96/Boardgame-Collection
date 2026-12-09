@@ -551,9 +551,9 @@ test('Rivalry Spotlight dynamic threshold: scales 10% capped at 80 for veterans 
 
   // 984 additional filler competitive plays (total vet plays = 1,220 -> threshold = 80)
   for (let i = 0; i < 984; i += 1) pushMatch('filler', true);
-  // Wait: avoid filler becoming favorite over coreA if filler is 984-0 -> alternate filler wins/losses 480W-504L
-  // Adjust last 504 filler entries to vet losses so coreA has highest win rate (54%) and coreB lowest (40%)
-  for (let i = sessions.length - 504; i < sessions.length; i += 1) {
+  // Adjust last 554 filler entries to vet losses (430W-554L = 43.7%) so coreA stays closest to 50% (54.2%)
+  // and coreB stays lowest for Nemesis (40%)
+  for (let i = sessions.length - 554; i < sessions.length; i += 1) {
     sessions[i].players[0].score = 20;
     sessions[i].players[0].isWinner = false;
     sessions[i].players[1].score = 60;
@@ -595,4 +595,70 @@ test('Rivalry Spotlight dynamic threshold: scales 10% capped at 80 for veterans 
   assert.equal(smallSpotlight.minSharedPlays, 5);
   assert.equal(smallSpotlight.favoriteRival?.opponentId, 'opp1');
   assert.equal(smallSpotlight.nemesis?.opponentId, 'opp2');
+});
+
+test('closestRivalry ranks by proximity to 50% H2H win rate (58% over 81% even with larger margin) and breaks equal-proximity ties by higher sharedPlays', () => {
+  const players = [
+    makePlayer('hang', 'Hang'),
+    makePlayer('heo', 'Heo'),
+    makePlayer('quyen', 'Chi Quyen'),
+    makePlayer('p', 'Player'),
+    makePlayer('oppMore', 'Opponent More'),
+    makePlayer('oppLess', 'Opponent Less'),
+  ];
+
+  // Case A: Reproduces Hang's vault numbers: 743W-538L (58%, margin 205) vs 188W-45L (81%, margin 143)
+  const hangSessions: PlaySession[] = [];
+  let seq = 1;
+  const pushHang = (oppId: string, hangWon: boolean) => {
+    hangSessions.push(
+      makeSession(
+        `hang-${seq++}`,
+        [
+          { id: 'hang', name: 'Hang', score: hangWon ? 50 : 30, isWinner: hangWon },
+          { id: oppId, name: oppId, score: hangWon ? 30 : 50, isWinner: !hangWon },
+        ],
+        {
+          datePlayed: '2026-06-01',
+          winnerIds: [hangWon ? 'hang' : oppId],
+        }
+      )
+    );
+  };
+
+  for (let i = 0; i < 743; i += 1) pushHang('heo', true);
+  for (let i = 0; i < 538; i += 1) pushHang('heo', false);
+  for (let i = 0; i < 188; i += 1) pushHang('quyen', true);
+  for (let i = 0; i < 45; i += 1) pushHang('quyen', false);
+
+  const hangSpotlight = getPlayerRivalrySpotlight('hang', hangSessions, players);
+  assert.equal(hangSpotlight.minSharedPlays, 80);
+  assert.equal(hangSpotlight.favoriteRival?.opponentId, 'quyen');
+  assert.equal(hangSpotlight.closestRivalry?.opponentId, 'heo');
+  assert.equal(hangSpotlight.closestRivalry?.winRate, 58);
+
+  // Case B: Equal proximity to 50% (both 50.0%) -> higher sharedPlays wins tie-break
+  const tieSessions: PlaySession[] = [];
+  for (let i = 0; i < 20; i += 1) {
+    const pWon = i < 10;
+    tieSessions.push(
+      makeSession(`more-${i}`, [
+        { id: 'p', score: pWon ? 20 : 10, isWinner: pWon },
+        { id: 'oppMore', score: pWon ? 10 : 20, isWinner: !pWon },
+      ])
+    );
+  }
+  for (let i = 0; i < 10; i += 1) {
+    const pWon = i < 5;
+    tieSessions.push(
+      makeSession(`less-${i}`, [
+        { id: 'p', score: pWon ? 20 : 10, isWinner: pWon },
+        { id: 'oppLess', score: pWon ? 10 : 20, isWinner: !pWon },
+      ])
+    );
+  }
+
+  const tieSpotlight = getPlayerRivalrySpotlight('p', tieSessions, players);
+  assert.equal(tieSpotlight.closestRivalry?.opponentId, 'oppMore');
+  assert.equal(tieSpotlight.closestRivalry?.sharedPlays, 20);
 });

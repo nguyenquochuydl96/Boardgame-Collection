@@ -543,7 +543,7 @@ export function getHeadToHeadPairRecord(
  * using dynamic threshold `minSharedPlays = getRivalryMinSharedPlays(playerCompetitivePlays)`:
  * 1. Nemesis: lowest H2H win rate among opponents with >= minSharedPlays where opponent leads (losses > wins).
  * 2. Favorite Rival: highest H2H win rate among opponents with >= minSharedPlays where player leads (wins > losses).
- * 3. Closest Rivalry: smallest |wins - losses| among opponents with >= max(minSharedPlays, 10) shared plays
+ * 3. Closest Rivalry: closest H2H win rate to 50% (|scoreRate - 0.5|, then higher sharedPlays) among opponents with >= max(minSharedPlays, 10) shared plays
  *    (falling back to >= minSharedPlays when none reach max(minSharedPlays, 10)),
  *    including the last 5 head-to-head results ordered oldest -> newest.
  */
@@ -600,10 +600,14 @@ export function getPlayerRivalrySpotlight(
   const closestPool = usedFallbackThreshold ? eligiblePool : preferredPool;
 
   const closestCandidates = [...closestPool].sort((a, b) => {
-    if (a.absDifferential !== b.absDifferential) return a.absDifferential - b.absDifferential;
+    const distA = Math.abs(a.scoreRate - 0.5);
+    const distB = Math.abs(b.scoreRate - 0.5);
+    if (Math.abs(distA - distB) > 1e-9) return distA - distB;
     if (b.sharedPlays !== a.sharedPlays) return b.sharedPlays - a.sharedPlays;
-    if (a.ties !== b.ties) return a.ties - b.ties;
-    return a.opponentName.localeCompare(b.opponentName, 'vi', { sensitivity: 'base' });
+    if (a.absDifferential !== b.absDifferential) return a.absDifferential - b.absDifferential;
+    const nameCmp = a.opponentName.localeCompare(b.opponentName, 'vi', { sensitivity: 'base' });
+    if (nameCmp !== 0) return nameCmp;
+    return a.opponentId.localeCompare(b.opponentId);
   });
 
   const closestMatch = closestCandidates[0]
