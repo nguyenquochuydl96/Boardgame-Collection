@@ -6,7 +6,14 @@ import { PlayerAvatar } from '../player/PlayerAvatar';
 import { PlayerLeaderboardSection } from '../dashboard/PlayerLeaderboardSection';
 import { GroupCrownsSection } from '../achievements/GroupCrownsSection';
 import { HeadToHeadFormStrip } from '../player/RivalrySpotlightSection';
-import { calculateHeadToHead, DEFAULT_RECORD_SCOPE, formatCount, formatNumber, pluralize } from '../../lib/utils';
+import {
+  calculateHeadToHead,
+  DEFAULT_RECORD_SCOPE,
+  filterSessionsByRecordScope,
+  formatCount,
+  formatNumber,
+  pluralize,
+} from '../../lib/utils';
 import { getHeadToHeadPairRecord } from '../../lib/playerMetrics';
 import { computeAchievementsSnapshot } from '../../lib/achievements';
 import {
@@ -35,23 +42,55 @@ export const StatsPlayersTab: React.FC<StatsPlayersTabProps> = React.memo(
       [players]
     );
 
+    // Sort roster by competitive play count descending (tie-break by name A-Z)
+    // so core members always appear first in H2H chips and default selection
+    const sortedPlayers = useMemo(() => {
+      const compCounts = new Map<string, number>();
+      const competitiveSessions = filterSessionsByRecordScope(
+        sessions,
+        DEFAULT_RECORD_SCOPE,
+        gamesById
+      );
+      for (const s of competitiveSessions) {
+        if (!Array.isArray(s.players)) continue;
+        const seen = new Set<string>();
+        for (const p of s.players) {
+          if (!p?.playerId || seen.has(p.playerId)) continue;
+          seen.add(p.playerId);
+          compCounts.set(p.playerId, (compCounts.get(p.playerId) ?? 0) + 1);
+        }
+      }
+      return [...players].sort((a, b) => {
+        const diff = (compCounts.get(b.id) ?? 0) - (compCounts.get(a.id) ?? 0);
+        if (diff !== 0) return diff;
+        const nameCmp = a.name.localeCompare(b.name, 'vi', { sensitivity: 'base' });
+        if (nameCmp !== 0) return nameCmp;
+        return a.id.localeCompare(b.id);
+      });
+    }, [players, sessions, gamesById]);
+
     const [selectedPlayerIds, setSelectedPlayerIds] = useState<string[]>(() =>
-      resolveComparisonPlayerIds(rawPlayersParam, players).selectedIds
+      resolveComparisonPlayerIds(rawPlayersParam, sortedPlayers).selectedIds
     );
-    const hasAutoInitializedRef = useRef(players.length > 0);
+    const hasAutoInitializedRef = useRef(sortedPlayers.length > 0);
+    const hasAppliedSessionOrderDefaultRef = useRef(
+      sortedPlayers.length > 0 && sessions.length > 0
+    );
+    const hasUserInteractedRef = useRef(false);
     const lastLocalSyncedParamRef = useRef<string | null>(null);
     const lastScrolledParamRef = useRef<string | null>(null);
     const h2hSectionRef = useRef<HTMLDivElement | null>(null);
 
     useEffect(() => {
-      if (players.length === 0) return;
+      if (sortedPlayers.length === 0) return;
 
-      const validIds = new Set(players.map((p) => p.id));
+      const validIds = new Set(sortedPlayers.map((p) => p.id));
       const parsedFromUrl = parseStatsPlayerIdsParam(rawPlayersParam, validIds);
       const normalizedRaw = rawPlayersParam ?? '';
 
       if (parsedFromUrl.length > 0) {
         hasAutoInitializedRef.current = true;
+        hasAppliedSessionOrderDefaultRef.current = true;
         setSelectedPlayerIds((prev) =>
           prev.length === parsedFromUrl.length &&
           prev.every((id, idx) => id === parsedFromUrl[idx])
@@ -78,17 +117,29 @@ export const StatsPlayersTab: React.FC<StatsPlayersTabProps> = React.memo(
         const filtered = prev.filter((id) => validIds.has(id));
         if (!hasAutoInitializedRef.current) {
           hasAutoInitializedRef.current = true;
-          return players.slice(0, 2).map((p) => p.id);
+          if (sessions.length > 0) {
+            hasAppliedSessionOrderDefaultRef.current = true;
+          }
+          return sortedPlayers.slice(0, 2).map((p) => p.id);
+        }
+        if (
+          !hasUserInteractedRef.current &&
+          !hasAppliedSessionOrderDefaultRef.current &&
+          sessions.length > 0
+        ) {
+          hasAppliedSessionOrderDefaultRef.current = true;
+          return sortedPlayers.slice(0, 2).map((p) => p.id);
         }
         if (filtered.length !== prev.length) {
           return filtered;
         }
         return prev;
       });
-    }, [players, rawPlayersParam]);
+    }, [sortedPlayers, rawPlayersParam, sessions.length]);
 
     const togglePlayerSelection = (id: string) => {
       hasAutoInitializedRef.current = true;
+      hasUserInteractedRef.current = true;
       const next = selectedPlayerIds.includes(id)
         ? selectedPlayerIds.filter((x) => x !== id)
         : [...selectedPlayerIds, id];
@@ -148,7 +199,7 @@ export const StatsPlayersTab: React.FC<StatsPlayersTabProps> = React.memo(
               Competitive sessions by default — select 2 or more players to compare shared-table records
             </p>
             <div className="flex flex-wrap gap-2 pt-2">
-              {players.map((p) => (
+              {sortedPlayers.map((p) => (
                 <PlayerChip
                   key={p.id}
                   player={p}

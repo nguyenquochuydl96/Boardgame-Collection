@@ -29,39 +29,55 @@ interface CrownVisualConfig {
   icon: React.FC<{ className?: string }>;
   iconBoxClass: string;
   accentTextClass: string;
-  cardTintClass: string;
+  topBarClass: string;
+  sheenClass: string;
+  avatarRingClass: string;
 }
 
 const CROWN_VISUALS: Record<GroupCrownId, CrownVisualConfig> = {
   hot_form: {
     icon: Flame,
-    iconBoxClass: 'bg-[var(--accent-soft)] text-[var(--accent-text)] border-[var(--accent)]/25',
-    accentTextClass: 'text-[var(--accent-text)]',
-    cardTintClass: 'border-[var(--accent)]/30 bg-[var(--card-2)]',
+    iconBoxClass:
+      'bg-orange-500/14 text-orange-700 dark:text-orange-300 border-orange-500/35 dark:border-orange-400/35',
+    accentTextClass: 'text-orange-700 dark:text-orange-300',
+    topBarClass: 'bg-gradient-to-r from-[var(--accent)] via-orange-400 to-transparent',
+    sheenClass: 'from-orange-500/[0.08] via-transparent to-transparent',
+    avatarRingClass: 'ring-2 ring-[var(--card)] outline outline-1 outline-orange-400/45',
   },
   iron_survivor: {
     icon: ShieldCheck,
-    iconBoxClass: 'bg-[var(--good-soft)] text-[var(--good)] border-[var(--good)]/25',
+    iconBoxClass: 'bg-[var(--good-soft)] text-[var(--good)] border-[var(--good)]/35',
     accentTextClass: 'text-[var(--good)]',
-    cardTintClass: 'border-[var(--good)]/30 bg-[var(--card-2)]',
+    topBarClass: 'bg-gradient-to-r from-[var(--good)] via-emerald-400/70 to-transparent',
+    sheenClass: 'from-[var(--good)]/[0.08] via-transparent to-transparent',
+    avatarRingClass: 'ring-2 ring-[var(--card)] outline outline-1 outline-[var(--good)]/45',
   },
   boss_hunter: {
     icon: Crosshair,
-    iconBoxClass: 'bg-rose-500/12 text-rose-700 dark:text-rose-400 border-rose-500/25',
-    accentTextClass: 'text-rose-700 dark:text-rose-400',
-    cardTintClass: 'border-rose-500/30 bg-[var(--card-2)]',
+    iconBoxClass:
+      'bg-amber-600/14 text-amber-800 dark:text-amber-300 border-amber-500/35 dark:border-amber-400/35',
+    accentTextClass: 'text-amber-800 dark:text-amber-300',
+    topBarClass: 'bg-gradient-to-r from-amber-600 via-orange-500/75 to-transparent',
+    sheenClass: 'from-amber-600/[0.08] via-transparent to-transparent',
+    avatarRingClass: 'ring-2 ring-[var(--card)] outline outline-1 outline-amber-500/40',
   },
   tie_breaker_king: {
     icon: Scale,
-    iconBoxClass: 'bg-sky-500/12 text-sky-700 dark:text-sky-400 border-sky-500/25',
-    accentTextClass: 'text-sky-700 dark:text-sky-400',
-    cardTintClass: 'border-sky-500/30 bg-[var(--card-2)]',
+    iconBoxClass:
+      'bg-stone-400/15 dark:bg-stone-200/10 text-stone-700 dark:text-stone-200 border-stone-400/35 dark:border-stone-300/30',
+    accentTextClass: 'text-stone-800 dark:text-stone-200',
+    topBarClass: 'bg-gradient-to-r from-stone-400 via-amber-300/60 to-transparent',
+    sheenClass: 'from-stone-300/[0.08] via-transparent to-transparent',
+    avatarRingClass: 'ring-2 ring-[var(--card)] outline outline-1 outline-stone-300/40',
   },
   record_sovereign: {
     icon: Crown,
-    iconBoxClass: 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30',
-    accentTextClass: 'text-amber-700 dark:text-amber-400',
-    cardTintClass: 'border-amber-500/35 bg-[var(--card-2)]',
+    iconBoxClass:
+      'bg-amber-400/15 text-amber-800 dark:text-amber-300 border-amber-400/40',
+    accentTextClass: 'text-amber-700 dark:text-amber-300',
+    topBarClass: 'bg-gradient-to-r from-amber-400 via-amber-300/75 to-transparent',
+    sheenClass: 'from-amber-400/[0.09] via-transparent to-transparent',
+    avatarRingClass: 'ring-2 ring-[var(--card)] outline outline-1 outline-amber-400/50',
   },
 };
 
@@ -96,6 +112,16 @@ function formatRunnerUpGap(crown: GroupCrownStatus): string | null {
   return `${formatNumber(diff)} behind`;
 }
 
+function isCloseCrownRace(crown: GroupCrownStatus): boolean {
+  if (!crown.runnerUp) return false;
+  const diff = Math.max(0, crown.value - crown.runnerUp.value);
+  if (diff <= 0) return false;
+  if (crown.id === 'hot_form') {
+    return diff <= 5;
+  }
+  return diff <= 1;
+}
+
 export const GroupCrownsSection: React.FC<GroupCrownsSectionProps> = React.memo(
   ({ crowns, players }) => {
     const playersById = useMemo(
@@ -121,9 +147,11 @@ export const GroupCrownsSection: React.FC<GroupCrownsSectionProps> = React.memo(
               <h2 className="font-display font-bold text-xl text-[var(--ink)]">
                 Group Crowns
               </h2>
-              <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-full bg-amber-500/12 text-amber-700 dark:text-amber-300 border border-amber-500/25 tabular-nums">
-                {formatNumber(claimedCount)}/{formatNumber(crowns.length)} claimed
-              </span>
+              {claimedCount < crowns.length && (
+                <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-full bg-amber-500/12 text-amber-700 dark:text-amber-300 border border-amber-500/25 tabular-nums">
+                  {formatNumber(claimedCount)}/{formatNumber(crowns.length)} claimed
+                </span>
+              )}
             </div>
             <p className="text-xs text-[var(--muted)]">
               Reigning group titles that change hands whenever a challenger overtakes the leader.
@@ -131,9 +159,9 @@ export const GroupCrownsSection: React.FC<GroupCrownsSectionProps> = React.memo(
           </div>
         </div>
 
-        {/* 5 Crown Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
-          {crowns.map((crown) => {
+        {/* 5 Crown Cards (2 wide top + 3 bottom on desktop for balanced grid) */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-3.5">
+          {crowns.map((crown, index) => {
             const visual = CROWN_VISUALS[crown.id];
             const Icon = visual.icon;
             const holders = crown.holderIds.map((id) => ({
@@ -148,20 +176,42 @@ export const GroupCrownsSection: React.FC<GroupCrownsSectionProps> = React.memo(
               known: playersById.has(id),
             }));
             const gapLabel = formatRunnerUpGap(crown);
+            const isCloseRace = isCloseCrownRace(crown);
             const splitValue = splitCrownValueLabel(crown.valueLabel);
+            const gridSpanClass =
+              crowns.length === 5
+                ? index < 2
+                  ? 'lg:col-span-3'
+                  : index === 4
+                    ? 'md:col-span-2 lg:col-span-2'
+                    : 'lg:col-span-2'
+                : 'lg:col-span-2';
 
             return (
               <div
                 key={crown.id}
                 className={cn(
-                  'rounded-2xl p-4 border flex flex-col justify-between gap-3 transition-colors min-w-0',
+                  'relative overflow-hidden rounded-2xl p-4 border flex flex-col justify-between gap-3 transition-colors min-w-0',
+                  gridSpanClass,
                   holders.length > 0
-                    ? visual.cardTintClass
-                    : 'bg-[var(--card-2)]/70 border-[var(--line)]'
+                    ? 'bg-[var(--card-2)] dark:bg-white/[0.045] border-[var(--line)] dark:border-white/[0.12] shadow-xs'
+                    : 'bg-[var(--card-2)]/60 dark:bg-white/[0.02] border-dashed border-[var(--line)]'
                 )}
               >
+                {holders.length > 0 && (
+                  <>
+                    <div className={cn('absolute inset-x-0 top-0 h-[2px]', visual.topBarClass)} />
+                    <div
+                      className={cn(
+                        'pointer-events-none absolute inset-0 bg-gradient-to-br',
+                        visual.sheenClass
+                      )}
+                    />
+                  </>
+                )}
+
                 {/* Top: Crown Identity */}
-                <div className="space-y-3 min-w-0">
+                <div className="relative space-y-3 min-w-0">
                   <div className="flex items-start justify-between gap-2.5">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <div
@@ -201,7 +251,7 @@ export const GroupCrownsSection: React.FC<GroupCrownsSectionProps> = React.memo(
                                 key={h.id}
                                 player={h.player}
                                 size={isTied ? 'sm' : 'md'}
-                                className="ring-2 ring-[var(--card)]"
+                                className={visual.avatarRingClass}
                               />
                             ))}
                           </div>
@@ -277,7 +327,7 @@ export const GroupCrownsSection: React.FC<GroupCrownsSectionProps> = React.memo(
                 </div>
 
                 {/* Bottom: Chasing / Runner-Up */}
-                <div className="pt-2.5 border-t border-[var(--line)] flex items-center justify-between gap-2 text-[11px] min-w-0">
+                <div className="relative px-3 py-2 rounded-xl bg-[var(--card)]/90 dark:bg-black/20 border border-[var(--line)]/80 dark:border-white/[0.08] flex items-center justify-between gap-2 text-[11px] min-w-0">
                   {runnerUps.length > 0 && crown.runnerUp ? (
                     <>
                       <div className="flex items-center gap-1.5 min-w-0 text-[var(--muted)]">
@@ -313,7 +363,14 @@ export const GroupCrownsSection: React.FC<GroupCrownsSectionProps> = React.memo(
                           {crown.runnerUp.valueLabel}
                         </span>
                         {gapLabel && (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-[var(--card)] border border-[var(--line)] text-[var(--muted)]">
+                          <span
+                            className={cn(
+                              'text-[10px] px-1.5 py-0.5 rounded-md border whitespace-nowrap',
+                              isCloseRace
+                                ? 'bg-amber-500/18 text-amber-800 dark:text-amber-300 border-amber-400/45 font-bold'
+                                : 'bg-[var(--card-2)] dark:bg-white/[0.07] border-[var(--line)] dark:border-white/[0.12] text-[var(--ink-2)] font-semibold'
+                            )}
+                          >
                             {gapLabel}
                           </span>
                         )}
