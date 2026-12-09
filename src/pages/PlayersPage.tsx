@@ -31,6 +31,7 @@ import { useGameStore } from '../store/useGameStore';
 import { getPlayStyleInfo } from '../lib/boardgameAvatars';
 import { formatNumber, formatCount, normalizeLocationKey, sortVenuesByPlayCount, sortPlayersByPlayCount, getSessionWinners, filterSessionsByRecordScope } from '../lib/utils';
 import { buildStatsPlayersUrl } from '../lib/statsNavigation';
+import { computeAchievementsSnapshot } from '../lib/achievements';
 import { Player, GameLocation } from '../types';
 
 export const PlayersPage: React.FC = () => {
@@ -119,6 +120,60 @@ export const PlayersPage: React.FC = () => {
     () => sortPlayersByPlayCount(players, playerStatsMap),
     [players, playerStatsMap]
   );
+
+  // 1c. Precompute achievements snapshot once for per-card crown & badge summaries
+  const achievementsSnapshot = useMemo(
+    () => computeAchievementsSnapshot(sessions, games, players),
+    [sessions, games, players]
+  );
+
+  const playerAchievementSummaryMap = useMemo(() => {
+    const map: Record<
+      string,
+      {
+        crowns: string[];
+        unlocked: number;
+        total: number;
+        gold: number;
+        silver: number;
+        bronze: number;
+        rare: number;
+      }
+    > = {};
+
+    for (const p of players) {
+      const crownTitles = (achievementsSnapshot.crownsByPlayer.get(p.id) ?? []).map(
+        (c) => c.title
+      );
+      const badges = achievementsSnapshot.byPlayer.get(p.id) ?? [];
+      let unlocked = 0;
+      let gold = 0;
+      let silver = 0;
+      let bronze = 0;
+      let rare = 0;
+
+      for (const b of badges) {
+        if (!b.unlocked) continue;
+        unlocked += 1;
+        if (!b.tiered) rare += 1;
+        else if (b.tier === 3) gold += 1;
+        else if (b.tier === 2) silver += 1;
+        else if (b.tier === 1) bronze += 1;
+      }
+
+      map[p.id] = {
+        crowns: crownTitles,
+        unlocked,
+        total: badges.length > 0 ? badges.length : 10,
+        gold,
+        silver,
+        bronze,
+        rare,
+      };
+    }
+
+    return map;
+  }, [players, achievementsSnapshot]);
 
   // 2. Precomputed per-venue metrics in a single O(S) pass, keyed by normalizeLocationKey
   const venueMetricsByKey = useMemo(() => {
@@ -343,6 +398,44 @@ export const PlayersPage: React.FC = () => {
                   const winRate = pStat.winRate;
 
                   const playStyleInfo = getPlayStyleInfo(player.playStyle);
+                  const achSummary = playerAchievementSummaryMap[player.id] ?? {
+                    crowns: [],
+                    unlocked: 0,
+                    total: 10,
+                    gold: 0,
+                    silver: 0,
+                    bronze: 0,
+                    rare: 0,
+                  };
+                  const tierParts: Array<{ key: string; label: string; className: string }> = [];
+                  if (achSummary.gold > 0) {
+                    tierParts.push({
+                      key: 'g',
+                      label: `${formatNumber(achSummary.gold)}G`,
+                      className: 'text-amber-700 dark:text-amber-300',
+                    });
+                  }
+                  if (achSummary.silver > 0) {
+                    tierParts.push({
+                      key: 's',
+                      label: `${formatNumber(achSummary.silver)}S`,
+                      className: 'text-slate-700 dark:text-slate-200',
+                    });
+                  }
+                  if (achSummary.bronze > 0) {
+                    tierParts.push({
+                      key: 'b',
+                      label: `${formatNumber(achSummary.bronze)}B`,
+                      className: 'text-orange-700 dark:text-orange-300',
+                    });
+                  }
+                  if (achSummary.rare > 0) {
+                    tierParts.push({
+                      key: 'r',
+                      label: `${formatNumber(achSummary.rare)}R`,
+                      className: 'text-violet-700 dark:text-violet-300',
+                    });
+                  }
 
                   return (
                     <div
@@ -436,6 +529,49 @@ export const PlayersPage: React.FC = () => {
                               {winRate}%
                             </p>
                           </div>
+                        </div>
+
+                        {/* Compact Crown & Badge Summary Strip */}
+                        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] tabular-nums min-w-0">
+                          <div className="flex items-center gap-1.5 min-w-0 truncate">
+                            <span aria-hidden="true" className="shrink-0">🏅</span>
+                            {achSummary.unlocked > 0 ? (
+                              <>
+                                <span className="font-mono font-bold text-[var(--ink)] shrink-0">
+                                  {formatNumber(achSummary.unlocked)}/{formatNumber(achSummary.total)}
+                                </span>
+                                {tierParts.length > 0 && (
+                                  <span className="inline-flex items-center gap-1 font-mono font-semibold truncate">
+                                    {tierParts.map((part, idx) => (
+                                      <React.Fragment key={part.key}>
+                                        {idx > 0 && (
+                                          <span className="text-[var(--muted)] font-normal">·</span>
+                                        )}
+                                        <span className={part.className}>{part.label}</span>
+                                      </React.Fragment>
+                                    ))}
+                                  </span>
+                                )}
+                              </>
+                            ) : (
+                              <span className="font-mono text-[var(--muted)] truncate">
+                                0/{formatNumber(achSummary.total)} badges
+                              </span>
+                            )}
+                          </div>
+
+                          {achSummary.crowns.length > 0 && (
+                            <span
+                              title={achSummary.crowns.join(' · ')}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-400/15 text-amber-800 dark:text-amber-300 border border-amber-400/35 font-mono font-bold text-[10px] whitespace-nowrap shrink-0"
+                            >
+                              <span aria-hidden="true">👑</span>
+                              <span>
+                                {formatNumber(achSummary.crowns.length)}{' '}
+                                {achSummary.crowns.length === 1 ? 'Crown' : 'Crowns'}
+                              </span>
+                            </span>
+                          )}
                         </div>
 
                         <Link

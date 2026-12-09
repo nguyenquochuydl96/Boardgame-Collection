@@ -17,36 +17,36 @@ function getToastItemVisual(item: AchievementToastItem): { rowClass: string; pil
   if (item.kind === 'crown' || item.tierLabel === 'Gold') {
     return {
       rowClass:
-        'bg-gradient-to-r from-yellow-400/16 via-amber-400/8 to-[var(--card-2)] border-yellow-400/55',
+        'bg-[var(--card-2)] border-amber-400/40 bg-gradient-to-r from-amber-400/[0.07] via-transparent to-transparent',
       pillClass:
-        'bg-yellow-400 text-stone-950 border-yellow-500/80 dark:bg-amber-300 dark:text-stone-950 dark:border-yellow-200/90',
+        'bg-amber-400/15 text-amber-800 dark:text-amber-300 border-amber-400/40',
     };
   }
 
   if (item.tierLabel === 'Silver') {
     return {
       rowClass:
-        'bg-gradient-to-r from-sky-300/14 via-slate-300/8 to-[var(--card-2)] border-sky-400/45 dark:border-sky-300/40',
+        'bg-[var(--card-2)] border-slate-400/40 dark:border-slate-300/35 bg-gradient-to-r from-slate-300/[0.07] via-transparent to-transparent',
       pillClass:
-        'bg-slate-200/95 text-slate-900 border-sky-400/65 dark:bg-slate-200/15 dark:text-sky-200 dark:border-sky-300/50',
+        'bg-slate-400/15 dark:bg-slate-200/12 text-slate-800 dark:text-slate-200 border-slate-400/40 dark:border-slate-300/35',
     };
   }
 
   if (item.tierLabel === 'Bronze') {
     return {
       rowClass:
-        'bg-gradient-to-r from-orange-500/14 via-orange-600/6 to-[var(--card-2)] border-orange-500/45 dark:border-orange-400/45',
+        'bg-[var(--card-2)] border-orange-500/40 dark:border-orange-400/35 bg-gradient-to-r from-orange-500/[0.06] via-transparent to-transparent',
       pillClass:
-        'bg-orange-600/18 text-orange-900 border-orange-500/55 dark:bg-orange-500/25 dark:text-orange-200 dark:border-orange-400/60',
+        'bg-orange-500/14 text-orange-800 dark:text-orange-300 border-orange-500/40 dark:border-orange-400/40',
     };
   }
 
   if (item.tierLabel === 'Rare') {
     return {
       rowClass:
-        'bg-gradient-to-r from-purple-500/16 via-fuchsia-500/8 to-[var(--card-2)] border-purple-400/55',
+        'bg-[var(--card-2)] border-violet-400/40 dark:border-violet-400/35 bg-gradient-to-r from-violet-400/[0.07] via-transparent to-transparent',
       pillClass:
-        'bg-purple-600/18 text-purple-900 border-purple-500/55 dark:bg-purple-500/28 dark:text-purple-200 dark:border-purple-400/60',
+        'bg-violet-400/14 text-violet-800 dark:text-violet-300 border-violet-400/40',
     };
   }
 
