@@ -41,6 +41,7 @@ import {
   formatNumber,
   formatCount,
   getSessionWinners,
+  toLocalCalendarDate,
 } from '../lib/utils';
 import {
   RIVALRY_MIN_SHARED_PLAYS,
@@ -79,6 +80,24 @@ export const PlayerDetailPage: React.FC = () => {
       .filter((s) => s.players?.some((p) => p.playerId === player.id))
       .sort((a, b) => (b.datePlayed || '').localeCompare(a.datePlayed || ''));
   }, [allSessions, player?.id]);
+
+  // Effective "Member since" date: earlier of player.createdAt and earliest completed session datePlayed (both competitive & co-op)
+  const memberSinceDate = useMemo(() => {
+    if (!player) return undefined;
+    let earliestPlayedDate = '';
+    for (const s of playerSessions) {
+      if (s.status === 'draft' || s.status === 'in_progress') continue;
+      const localDate = toLocalCalendarDate(s.datePlayed);
+      if (localDate && (!earliestPlayedDate || localDate < earliestPlayedDate)) {
+        earliestPlayedDate = localDate;
+      }
+    }
+    const createdLocalDate = toLocalCalendarDate(player.createdAt);
+    if (earliestPlayedDate && createdLocalDate) {
+      return earliestPlayedDate < createdLocalDate ? earliestPlayedDate : createdLocalDate;
+    }
+    return earliestPlayedDate || createdLocalDate || player.createdAt;
+  }, [player, playerSessions]);
 
   // Individual record defaults to competitive sessions. Co-op participation is a
   // separate team outcome, not an individual win/loss or streak event.
@@ -414,7 +433,7 @@ export const PlayerDetailPage: React.FC = () => {
 
               <p className="text-xs text-[var(--muted)] inline-flex items-center gap-1.5 pt-0.5">
                 <Calendar className="w-3.5 h-3.5 text-purple-500 dark:text-purple-400" />
-                Member since {formatDate(player.createdAt)}
+                Member since {formatDate(memberSinceDate)}
               </p>
             </div>
           </div>
