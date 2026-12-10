@@ -41,13 +41,16 @@ import {
   formatNumber,
   formatCount,
   getSessionWinners,
+  isCompletedResultSession,
   toLocalCalendarDate,
 } from '../lib/utils';
 import {
+  GAME_SPOTLIGHT_MIN_PLAYS,
   RIVALRY_MIN_SHARED_PLAYS,
   calculateTableAdjustedRatings,
   formatTableRating,
   getPlayerRivalrySpotlight,
+  resolvePlayerGameSpotlights,
 } from '../lib/playerMetrics';
 import { buildStatsPlayersUrl } from '../lib/statsNavigation';
 import { computeAchievementsSnapshot } from '../lib/achievements';
@@ -73,11 +76,15 @@ export const PlayerDetailPage: React.FC = () => {
   const gamesById = useMemo(() => new Map(games.map((g) => [g.id, g])), [games]);
   const playersById = useMemo(() => Object.fromEntries(allPlayers.map((p) => [p.id, p])), [allPlayers]);
 
-  // All sessions this player participated in (Safe calculation before early return)
+  // All completed sessions this player participated in (Safe calculation before early return)
   const playerSessions = useMemo(() => {
     if (!player) return [];
     return allSessions
-      .filter((s) => s.players?.some((p) => p.playerId === player.id))
+      .filter(
+        (s) =>
+          isCompletedResultSession(s) &&
+          s.players?.some((p) => p.playerId === player.id)
+      )
       .sort((a, b) => (b.datePlayed || '').localeCompare(a.datePlayed || ''));
   }, [allSessions, player?.id]);
 
@@ -191,61 +198,34 @@ export const PlayerDetailPage: React.FC = () => {
     return sorted[0] ? { ...sorted[0], isPinned: false } : null;
   }, [player?.favoriteGameId, perGameStats, gamesById]);
 
-  // Signature Game: Pinned or Highest Win Rate (minimum 5 plays to eliminate playtest noise)
-  const signatureGame = useMemo(() => {
-    if (!player) return null;
-    if (player.specialtyGameId) {
-      const stat = perGameStats.find((g) => g.gameId === player.specialtyGameId);
-      const storeGame = gamesById.get(player.specialtyGameId);
-      if (stat) return { ...stat, isPinned: true };
-      if (storeGame) {
-        return {
-          gameId: storeGame.id,
-          gameName: storeGame.name,
-          thumbnail: storeGame.thumbnail,
-          plays: 0,
-          wins: 0,
-          winRate: 0,
-          isPinned: true,
-        };
-      }
+  // Signature & Nemesis Games scaled by personal average plays per competitive game
+  const gameSpotlights = useMemo(() => {
+    if (!player) {
+      return {
+        signatureGame: null,
+        nemesisGame: null,
+        targetMinPlays: GAME_SPOTLIGHT_MIN_PLAYS,
+        signatureMinPlays: GAME_SPOTLIGHT_MIN_PLAYS,
+        signatureUsedAverage: false,
+        nemesisMinPlays: GAME_SPOTLIGHT_MIN_PLAYS,
+        nemesisUsedAverage: false,
+      };
     }
-    // Candidate with highest win rate with at least 5 plays
-    const eligible = perGameStats.filter((g) => g.plays >= 5);
-    if (eligible.length > 0) {
-      const sorted = [...eligible].sort((a, b) => b.winRate - a.winRate || b.plays - a.plays);
-      return { ...sorted[0], isPinned: false };
-    }
-    return null;
-  }, [player?.specialtyGameId, perGameStats, gamesById]);
-
-  // Nemesis Game: Pinned or Lowest Win Rate (minimum 5 plays, winRate <= 40%)
-  const nemesisGame = useMemo(() => {
-    if (!player) return null;
-    if (player.weaknessGameId) {
-      const stat = perGameStats.find((g) => g.gameId === player.weaknessGameId);
-      const storeGame = gamesById.get(player.weaknessGameId);
-      if (stat) return { ...stat, isPinned: true };
-      if (storeGame) {
-        return {
-          gameId: storeGame.id,
-          gameName: storeGame.name,
-          thumbnail: storeGame.thumbnail,
-          plays: 0,
-          wins: 0,
-          winRate: 0,
-          isPinned: true,
-        };
-      }
-    }
-    // Candidate with lowest win rate with at least 5 plays
-    const eligible = perGameStats.filter((g) => g.plays >= 5 && g.winRate <= 40);
-    if (eligible.length > 0) {
-      const sorted = [...eligible].sort((a, b) => a.winRate - b.winRate || b.plays - a.plays);
-      return { ...sorted[0], isPinned: false };
-    }
-    return null;
-  }, [player?.weaknessGameId, perGameStats, gamesById]);
+    return resolvePlayerGameSpotlights({
+      perGameStats,
+      playerCompetitivePlays: totalPlays,
+      uniqueCompetitiveGamesPlayed: perGameStats.length,
+      pinnedSignatureGameId: player.specialtyGameId,
+      pinnedNemesisGameId: player.weaknessGameId,
+      gamesById,
+    });
+  }, [
+    player,
+    perGameStats,
+    totalPlays,
+    gamesById,
+  ]);
+  const { signatureGame, nemesisGame } = gameSpotlights;
 
   // Rivalry Spotlight (Nemesis, Favorite Rival, Closest Rivalry with last 5 H2H form)
   const rivalrySpotlight = useMemo(() => {
@@ -669,7 +649,13 @@ export const PlayerDetailPage: React.FC = () => {
             </div>
 
             <div className="text-[11px] text-[var(--muted)] border-t border-[var(--line)] pt-2.5 flex items-center justify-between">
-              <span>{signatureGame?.isPinned ? 'Manually pinned specialty' : 'Highest win rate (≥ 5 plays)'}</span>
+              <span>
+                {signatureGame?.isPinned
+                  ? 'Manually pinned specialty'
+                  : gameSpotlights.signatureUsedAverage
+                    ? `Highest win rate (≥ ${formatNumber(gameSpotlights.signatureMinPlays)} plays · your avg)`
+                    : `Highest win rate (≥ ${formatNumber(gameSpotlights.signatureMinPlays)} plays)`}
+              </span>
               <button
                 type="button"
                 onClick={() => setIsEditModalOpen(true)}
@@ -727,7 +713,13 @@ export const PlayerDetailPage: React.FC = () => {
             </div>
 
             <div className="text-[11px] text-[var(--muted)] border-t border-[var(--line)] pt-2.5 flex items-center justify-between">
-              <span>{nemesisGame?.isPinned ? 'Manually pinned nemesis' : 'Lowest win rate (≥ 5 plays)'}</span>
+              <span>
+                {nemesisGame?.isPinned
+                  ? 'Manually pinned nemesis'
+                  : gameSpotlights.nemesisUsedAverage
+                    ? `Lowest win rate (≥ ${formatNumber(gameSpotlights.nemesisMinPlays)} plays · your avg)`
+                    : `Lowest win rate (≥ ${formatNumber(gameSpotlights.nemesisMinPlays)} plays)`}
+              </span>
               <button
                 type="button"
                 onClick={() => setIsEditModalOpen(true)}

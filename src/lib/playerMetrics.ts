@@ -60,6 +60,27 @@ export interface PlayerRivalrySpotlight {
   minSharedPlays: number;
 }
 
+export interface PlayerPerGameStat {
+  gameId: string;
+  gameName: string;
+  thumbnail?: string;
+  plays: number;
+  wins: number;
+  winRate: number;
+}
+
+export type ResolvedGameSpotlight = PlayerPerGameStat & { isPinned: boolean };
+
+export interface PlayerGameSpotlightsResult {
+  signatureGame: ResolvedGameSpotlight | null;
+  nemesisGame: ResolvedGameSpotlight | null;
+  targetMinPlays: number;
+  signatureMinPlays: number;
+  signatureUsedAverage: boolean;
+  nemesisMinPlays: number;
+  nemesisUsedAverage: boolean;
+}
+
 export const TABLE_RATING_MIN_PLAYS: Record<LeaderboardWindow, number> = {
   all: 5,
   year: 5,
@@ -70,6 +91,8 @@ export const RIVALRY_MIN_SHARED_PLAYS = 5;
 export const RIVALRY_MAX_SHARED_PLAYS = 80;
 export const CLOSEST_RIVALRY_PREFERRED_PLAYS = 10;
 export const RECENT_WINDOW_LIMIT = 20;
+export const GAME_SPOTLIGHT_MIN_PLAYS = 5;
+export const NEMESIS_GAME_MAX_WIN_RATE = 40;
 
 /**
  * Dynamic shared-play floor for Rivalry Spotlight: scales with 10% of the player's
@@ -83,6 +106,150 @@ export function getRivalryMinSharedPlays(playerCompetitivePlays: number): number
     RIVALRY_MIN_SHARED_PLAYS,
     Math.min(RIVALRY_MAX_SHARED_PLAYS, Math.round(playerCompetitivePlays * 0.1))
   );
+}
+
+/**
+ * Dynamic per-game play threshold for Signature & Nemesis Game cards:
+ * scales with the player's personal average plays per competitive game, floored at 5.
+ */
+export function getGameSpotlightMinPlays(
+  playerCompetitivePlays: number,
+  uniqueCompetitiveGamesPlayed: number
+): number {
+  if (
+    !Number.isFinite(playerCompetitivePlays) ||
+    !Number.isFinite(uniqueCompetitiveGamesPlayed) ||
+    playerCompetitivePlays <= 0 ||
+    uniqueCompetitiveGamesPlayed <= 0
+  ) {
+    return GAME_SPOTLIGHT_MIN_PLAYS;
+  }
+  return Math.max(
+    GAME_SPOTLIGHT_MIN_PLAYS,
+    Math.round(playerCompetitivePlays / uniqueCompetitiveGamesPlayed)
+  );
+}
+
+/**
+ * Resolves a player's Signature Game and Nemesis Game using their personal average plays threshold
+ * (falling back to the floor of 5 plays if no games qualify), honoring manual pins and preventing
+ * the same single auto-selected game from filling both cards.
+ */
+export function resolvePlayerGameSpotlights({
+  perGameStats,
+  playerCompetitivePlays,
+  uniqueCompetitiveGamesPlayed,
+  pinnedSignatureGameId,
+  pinnedNemesisGameId,
+  gamesById,
+}: {
+  perGameStats: readonly PlayerPerGameStat[];
+  playerCompetitivePlays: number;
+  uniqueCompetitiveGamesPlayed: number;
+  pinnedSignatureGameId?: string;
+  pinnedNemesisGameId?: string;
+  gamesById?: ReadonlyMap<string, BoardGame>;
+}): PlayerGameSpotlightsResult {
+  const targetMinPlays = getGameSpotlightMinPlays(
+    playerCompetitivePlays,
+    uniqueCompetitiveGamesPlayed
+  );
+  const usesPersonalAverage = targetMinPlays > GAME_SPOTLIGHT_MIN_PLAYS;
+
+  const resolvePinned = (pinnedId?: string): ResolvedGameSpotlight | null => {
+    if (!pinnedId) return null;
+    const stat = perGameStats.find((g) => g.gameId === pinnedId);
+    if (stat) return { ...stat, isPinned: true };
+    const storeGame = gamesById?.get(pinnedId);
+    if (storeGame) {
+      return {
+        gameId: storeGame.id,
+        gameName: storeGame.name,
+        thumbnail: storeGame.thumbnail,
+        plays: 0,
+        wins: 0,
+        winRate: 0,
+        isPinned: true,
+      };
+    }
+    return null;
+  };
+
+  let signatureGame = resolvePinned(pinnedSignatureGameId);
+  let signatureMinPlays = targetMinPlays;
+  let signatureUsedAverage = usesPersonalAverage;
+
+  if (!signatureGame) {
+    const avgEligible = perGameStats.filter((g) => g.plays >= targetMinPlays);
+    const hasAvgPool = avgEligible.length > 0;
+    const sigPool = hasAvgPool
+      ? avgEligible
+      : perGameStats.filter((g) => g.plays >= GAME_SPOTLIGHT_MIN_PLAYS);
+    signatureMinPlays = hasAvgPool ? targetMinPlays : GAME_SPOTLIGHT_MIN_PLAYS;
+    signatureUsedAverage = hasAvgPool && usesPersonalAverage;
+
+    const sortedSig = [...sigPool].sort((a, b) => {
+      const rateA = a.plays > 0 ? a.wins / a.plays : 0;
+      const rateB = b.plays > 0 ? b.wins / b.plays : 0;
+      if (Math.abs(rateB - rateA) > 1e-9) return rateB - rateA;
+      if (b.plays !== a.plays) return b.plays - a.plays;
+      const nameCmp = a.gameName.localeCompare(b.gameName, 'vi', { sensitivity: 'base' });
+      if (nameCmp !== 0) return nameCmp;
+      return a.gameId.localeCompare(b.gameId);
+    });
+    if (sortedSig[0]) {
+      signatureGame = { ...sortedSig[0], isPinned: false };
+    }
+  }
+
+  let nemesisGame = resolvePinned(pinnedNemesisGameId);
+  let nemesisMinPlays = targetMinPlays;
+  let nemesisUsedAverage = usesPersonalAverage;
+
+  if (!nemesisGame) {
+    // Prevent a player's lone qualifying game from filling both Signature and Nemesis automatically.
+    const excludeGameId = signatureGame && !signatureGame.isPinned ? signatureGame.gameId : null;
+    const avgEligible = perGameStats.filter(
+      (g) =>
+        g.plays >= targetMinPlays &&
+        g.winRate <= NEMESIS_GAME_MAX_WIN_RATE &&
+        g.gameId !== excludeGameId
+    );
+    const hasAvgPool = avgEligible.length > 0;
+    const nemPool = hasAvgPool
+      ? avgEligible
+      : perGameStats.filter(
+          (g) =>
+            g.plays >= GAME_SPOTLIGHT_MIN_PLAYS &&
+            g.winRate <= NEMESIS_GAME_MAX_WIN_RATE &&
+            g.gameId !== excludeGameId
+        );
+    nemesisMinPlays = hasAvgPool ? targetMinPlays : GAME_SPOTLIGHT_MIN_PLAYS;
+    nemesisUsedAverage = hasAvgPool && usesPersonalAverage;
+
+    const sortedNem = [...nemPool].sort((a, b) => {
+      const rateA = a.plays > 0 ? a.wins / a.plays : 0;
+      const rateB = b.plays > 0 ? b.wins / b.plays : 0;
+      if (Math.abs(rateA - rateB) > 1e-9) return rateA - rateB;
+      if (b.plays !== a.plays) return b.plays - a.plays;
+      const nameCmp = a.gameName.localeCompare(b.gameName, 'vi', { sensitivity: 'base' });
+      if (nameCmp !== 0) return nameCmp;
+      return a.gameId.localeCompare(b.gameId);
+    });
+    if (sortedNem[0]) {
+      nemesisGame = { ...sortedNem[0], isPinned: false };
+    }
+  }
+
+  return {
+    signatureGame,
+    nemesisGame,
+    targetMinPlays,
+    signatureMinPlays,
+    signatureUsedAverage,
+    nemesisMinPlays,
+    nemesisUsedAverage,
+  };
 }
 
 /**

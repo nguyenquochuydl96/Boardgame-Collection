@@ -7,9 +7,11 @@ import {
   filterCompetitiveSessionsByWindow,
   formatTableRating,
   getAllHeadToHeadRecords,
+  getGameSpotlightMinPlays,
   getPlayerRivalrySpotlight,
   getRivalryMinSharedPlays,
   getTableRatingMinPlays,
+  resolvePlayerGameSpotlights,
 } from './playerMetrics';
 
 function makePlayer(id: string, name: string): Player {
@@ -661,4 +663,98 @@ test('closestRivalry ranks by proximity to 50% H2H win rate (58% over 81% even w
   const tieSpotlight = getPlayerRivalrySpotlight('p', tieSessions, players);
   assert.equal(tieSpotlight.closestRivalry?.opponentId, 'oppMore');
   assert.equal(tieSpotlight.closestRivalry?.sharedPlays, 20);
+});
+
+test('getGameSpotlightMinPlays scales with personal average plays and floors at 5', () => {
+  assert.equal(getGameSpotlightMinPlays(1340, 63), 21);
+  assert.equal(getGameSpotlightMinPlays(1289, 56), 23);
+  assert.equal(getGameSpotlightMinPlays(1222, 51), 24);
+  assert.equal(getGameSpotlightMinPlays(687, 49), 14);
+  assert.equal(getGameSpotlightMinPlays(240, 28), 9);
+  assert.equal(getGameSpotlightMinPlays(60, 34), 5);
+  assert.equal(getGameSpotlightMinPlays(0, 0), 5);
+  assert.equal(getGameSpotlightMinPlays(10, 0), 5);
+});
+
+test('resolvePlayerGameSpotlights applies personal average threshold, fallback to >=5, duplicate guard, and manual pins', () => {
+  // 1. Veteran personal average filtering (Hang: 1289 plays across 56 games -> avg 23)
+  const avgRes = resolvePlayerGameSpotlights({
+    perGameStats: [
+      { gameId: 'natera', gameName: 'Natera', plays: 10, wins: 8, winRate: 80 },
+      { gameId: 'flip7', gameName: 'Flip 7', plays: 5, wins: 0, winRate: 0 },
+      { gameId: 'dune', gameName: 'Dune: Imperium – Uprising', plays: 38, wins: 30, winRate: 79 },
+      { gameId: 'everdell', gameName: 'Everdell', plays: 146, wins: 43, winRate: 29 },
+      { gameId: 'brass', gameName: 'Brass: Birmingham', plays: 30, wins: 12, winRate: 40 },
+    ],
+    playerCompetitivePlays: 1289,
+    uniqueCompetitiveGamesPlayed: 56,
+  });
+  assert.equal(avgRes.targetMinPlays, 23);
+  assert.equal(avgRes.signatureGame?.gameId, 'dune');
+  assert.equal(avgRes.signatureMinPlays, 23);
+  assert.equal(avgRes.signatureUsedAverage, true);
+  assert.equal(avgRes.nemesisGame?.gameId, 'everdell');
+  assert.equal(avgRes.nemesisMinPlays, 23);
+  assert.equal(avgRes.nemesisUsedAverage, true);
+
+  // Equal exact win rate tie-breaker prefers more plays
+  const exactTieRes = resolvePlayerGameSpotlights({
+    perGameStats: [
+      { gameId: 'g-fewer', gameName: 'Fewer', plays: 10, wins: 8, winRate: 80 },
+      { gameId: 'g-more', gameName: 'More', plays: 20, wins: 16, winRate: 80 },
+    ],
+    playerCompetitivePlays: 100,
+    uniqueCompetitiveGamesPlayed: 10,
+  });
+  assert.equal(exactTieRes.signatureGame?.gameId, 'g-more');
+
+  // 2. Fallback to floor >= 5 when personal avg > max plays of any single game
+  const fallbackRes = resolvePlayerGameSpotlights({
+    perGameStats: [
+      { gameId: 'a', gameName: 'Game A', plays: 6, wins: 5, winRate: 83 },
+      { gameId: 'b', gameName: 'Game B', plays: 5, wins: 1, winRate: 20 },
+    ],
+    playerCompetitivePlays: 40,
+    uniqueCompetitiveGamesPlayed: 4, // avg = 10 > 6 plays -> fallback to 5
+  });
+  assert.equal(fallbackRes.targetMinPlays, 10);
+  assert.equal(fallbackRes.signatureGame?.gameId, 'a');
+  assert.equal(fallbackRes.signatureMinPlays, 5);
+  assert.equal(fallbackRes.signatureUsedAverage, false);
+  assert.equal(fallbackRes.nemesisGame?.gameId, 'b');
+  assert.equal(fallbackRes.nemesisMinPlays, 5);
+  assert.equal(fallbackRes.nemesisUsedAverage, false);
+
+  // 3. Duplicate guard (Vu case: only 1 eligible game at >= 5 plays -> Cryptid 3/8)
+  const vuRes = resolvePlayerGameSpotlights({
+    perGameStats: [
+      { gameId: 'cryptid', gameName: 'Cryptid', plays: 8, wins: 3, winRate: 38 },
+      { gameId: 'catan', gameName: 'Catan', plays: 4, wins: 0, winRate: 0 },
+    ],
+    playerCompetitivePlays: 60,
+    uniqueCompetitiveGamesPlayed: 34,
+  });
+  assert.equal(vuRes.targetMinPlays, 5);
+  assert.equal(vuRes.signatureGame?.gameId, 'cryptid');
+  assert.equal(vuRes.nemesisGame, null);
+
+  // 4. Manual pins override auto-selection (both in-stats and 0-play fallback from gamesById)
+  const storeOnlyGame = makeGame({ id: 'pinned-zero', name: 'Pinned Zero' });
+  const gamesById = new Map<string, BoardGame>([[storeOnlyGame.id, storeOnlyGame]]);
+  const pinnedRes = resolvePlayerGameSpotlights({
+    perGameStats: [
+      { gameId: 'natera', gameName: 'Natera', plays: 10, wins: 8, winRate: 80 },
+      { gameId: 'everdell', gameName: 'Everdell', plays: 146, wins: 43, winRate: 29 },
+    ],
+    playerCompetitivePlays: 1289,
+    uniqueCompetitiveGamesPlayed: 56,
+    pinnedSignatureGameId: 'natera',
+    pinnedNemesisGameId: 'pinned-zero',
+    gamesById,
+  });
+  assert.equal(pinnedRes.signatureGame?.gameId, 'natera');
+  assert.equal(pinnedRes.signatureGame?.isPinned, true);
+  assert.equal(pinnedRes.nemesisGame?.gameId, 'pinned-zero');
+  assert.equal(pinnedRes.nemesisGame?.isPinned, true);
+  assert.equal(pinnedRes.nemesisGame?.plays, 0);
 });
