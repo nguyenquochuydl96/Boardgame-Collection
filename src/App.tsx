@@ -42,6 +42,15 @@ const StatsPage = React.lazy(() =>
 const PickerPage = React.lazy(() =>
   import('./pages/PickerPage').then((m) => ({ default: m.PickerPage }))
 );
+const SpectatorShell = React.lazy(() =>
+  import('./components/public/SpectatorShell').then((m) => ({ default: m.SpectatorShell }))
+);
+const PublicGroupPage = React.lazy(() =>
+  import('./pages/PublicGroupPage').then((m) => ({ default: m.PublicGroupPage }))
+);
+const PublicPlayerPage = React.lazy(() =>
+  import('./pages/PublicPlayerPage').then((m) => ({ default: m.PublicPlayerPage }))
+);
 
 const PageFallback: React.FC = () => (
   <div className="w-full min-h-[50vh] flex items-center justify-center p-8">
@@ -119,10 +128,28 @@ export function App() {
     <HashRouter>
       <ErrorBoundary>
         <AppStartupGuard />
-        <IdleRoutePreloader />
-        <AppShell>
-          <AnimatedRoutes />
-        </AppShell>
+        <Suspense fallback={<PageFallback />}>
+          <Routes>
+            {/* Isolated Public Spectator Routes: zero AppShell, zero auto-sync/Realtime, zero localStorage */}
+            <Route path="/view/:slug" element={<SpectatorShell />}>
+              <Route index element={<PublicGroupPage />} />
+              <Route path="players/:playerId" element={<PublicPlayerPage />} />
+            </Route>
+
+            {/* Primary Authenticated / Owner Vault Application */}
+            <Route
+              path="/*"
+              element={
+                <>
+                  <IdleRoutePreloader />
+                  <AppShell>
+                    <AnimatedRoutes />
+                  </AppShell>
+                </>
+              }
+            />
+          </Routes>
+        </Suspense>
       </ErrorBoundary>
     </HashRouter>
   );

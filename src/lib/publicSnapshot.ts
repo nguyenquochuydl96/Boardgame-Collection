@@ -86,19 +86,66 @@ export function validatePublicSlug(raw: string, vaultId?: string): SlugValidatio
   return { valid: true, normalized };
 }
 
+export interface PublicSpectatorUrlOptions {
+  origin?: string;
+  pathname?: string;
+  playerId?: string;
+  h2hPlayerIds?: readonly string[];
+}
+
 /**
- * Builds the read-only spectator route URL (`#/view/<slug>` or full origin URL).
+ * Builds the in-app hash route (`/view/<slug>`, `/view/<slug>/players/<id>`, or `/view/<slug>?h2h=a,b`).
+ */
+export function buildPublicSpectatorRoute(
+  slug: string,
+  options?: { playerId?: string; h2hPlayerIds?: readonly string[] }
+): string {
+  const normalized = normalizePublicSlug(slug) || DEFAULT_PUBLIC_SLUG;
+  const base = `/view/${normalized}`;
+
+  const cleanPlayerId = options?.playerId?.trim();
+  if (cleanPlayerId) {
+    return `${base}/players/${encodeURIComponent(cleanPlayerId)}`;
+  }
+
+  if (options?.h2hPlayerIds && options.h2hPlayerIds.length > 0) {
+    const cleaned: string[] = [];
+    const seen = new Set<string>();
+    for (const rawId of options.h2hPlayerIds) {
+      const id = String(rawId || '').trim();
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      cleaned.push(encodeURIComponent(id));
+    }
+    if (cleaned.length > 0) {
+      return `${base}?h2h=${cleaned.join(',')}`;
+    }
+  }
+
+  return base;
+}
+
+/**
+ * Builds the read-only spectator URL (`#/view/<slug>` or full origin URL on localhost/GitHub Pages).
  */
 export function buildPublicSpectatorUrl(
   slug: string,
-  origin?: string,
-  pathname: string = '/'
+  originOrOptions?: string | PublicSpectatorUrlOptions,
+  pathnameArg: string = '/'
 ): string {
-  const normalized = normalizePublicSlug(slug) || DEFAULT_PUBLIC_SLUG;
-  const hashRoute = `#/view/${normalized}`;
-  if (!origin) return hashRoute;
-  const normalizedPath = pathname || '/';
-  return `${origin}${normalizedPath}${hashRoute}`;
+  const opts: PublicSpectatorUrlOptions =
+    typeof originOrOptions === 'string'
+      ? { origin: originOrOptions, pathname: pathnameArg }
+      : originOrOptions ?? {};
+
+  const route = buildPublicSpectatorRoute(slug, {
+    playerId: opts.playerId,
+    h2hPlayerIds: opts.h2hPlayerIds,
+  });
+  const hashRoute = `#${route}`;
+  if (!opts.origin) return hashRoute;
+  const normalizedPath = opts.pathname || '/';
+  return `${opts.origin}${normalizedPath}${hashRoute}`;
 }
 
 function sanitizePublicImageUrl(value?: string): string {

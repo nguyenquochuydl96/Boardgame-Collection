@@ -23,6 +23,7 @@ import type { Player } from '../../types';
 interface GroupCrownsSectionProps {
   crowns: GroupCrownStatus[];
   players: Player[];
+  getPlayerHref?: (playerId: string) => string;
 }
 
 interface CrownVisualConfig {
@@ -123,7 +124,8 @@ function isCloseCrownRace(crown: GroupCrownStatus): boolean {
 }
 
 export const GroupCrownsSection: React.FC<GroupCrownsSectionProps> = React.memo(
-  ({ crowns, players }) => {
+  ({ crowns, players, getPlayerHref }) => {
+    const resolvePlayerHref = getPlayerHref ?? ((id: string) => `/players/${id}`);
     const playersById = useMemo(
       () => new Map(players.map((p) => [p.id, p])),
       [players]
@@ -266,7 +268,7 @@ export const GroupCrownsSection: React.FC<GroupCrownsSectionProps> = React.memo(
                                   )}
                                   {h.known ? (
                                     <Link
-                                      to={`/players/${h.id}`}
+                                      to={resolvePlayerHref(h.id)}
                                       className="font-display font-bold text-sm sm:text-base text-[var(--ink)] hover:text-[var(--accent-text)] transition-colors truncate inline-flex items-center gap-0.5 max-w-full"
                                     >
                                       <span className="truncate">{h.player.name}</span>
@@ -338,7 +340,7 @@ export const GroupCrownsSection: React.FC<GroupCrownsSectionProps> = React.memo(
                               {idx > 0 && <span className="shrink-0">,</span>}
                               {r.known ? (
                                 <Link
-                                  to={`/players/${r.id}`}
+                                  to={resolvePlayerHref(r.id)}
                                   className="font-bold text-[var(--ink)] hover:text-[var(--accent-text)] transition-colors truncate"
                                 >
                                   {r.player.name}

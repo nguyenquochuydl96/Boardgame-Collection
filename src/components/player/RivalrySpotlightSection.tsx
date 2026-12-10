@@ -18,6 +18,8 @@ interface RivalrySpotlightSectionProps {
   spotlight: PlayerRivalrySpotlight;
   playerId: string;
   playerName: string;
+  getPlayerHref?: (playerId: string) => string;
+  getCompareHref?: (playerId: string, opponentId: string) => string;
 }
 
 function buildFallbackPlayer(record: HeadToHeadPairRecord): Player {
@@ -109,9 +111,11 @@ export const HeadToHeadFormStrip: React.FC<{
 const OpponentHeader: React.FC<{
   record: HeadToHeadPairRecord;
   scoreClassName: string;
-}> = ({ record, scoreClassName }) => {
+  getPlayerHref?: (playerId: string) => string;
+}> = ({ record, scoreClassName, getPlayerHref }) => {
   const avatarPlayer = buildFallbackPlayer(record);
   const canNavigate = Boolean(record.opponentPlayer);
+  const opponentHref = getPlayerHref ? getPlayerHref(record.opponentId) : `/players/${record.opponentId}`;
 
   return (
     <div className="flex items-center justify-between gap-3">
@@ -120,7 +124,7 @@ const OpponentHeader: React.FC<{
         <div className="min-w-0">
           {canNavigate ? (
             <Link
-              to={`/players/${record.opponentId}`}
+              to={opponentHref}
               className="font-display font-bold text-base text-[var(--ink)] hover:text-[var(--accent)] transition-colors inline-flex items-center gap-1 max-w-full group"
             >
               <span className="truncate">{record.opponentName}</span>
@@ -154,11 +158,15 @@ const OpponentHeader: React.FC<{
 const ComparePairLink: React.FC<{
   playerId: string;
   record: HeadToHeadPairRecord;
-}> = ({ playerId, record }) => {
+  getCompareHref?: (playerId: string, opponentId: string) => string;
+}> = ({ playerId, record, getCompareHref }) => {
   if (!record.opponentPlayer) return null;
+  const compareHref = getCompareHref
+    ? getCompareHref(playerId, record.opponentId)
+    : buildStatsPlayersUrl([playerId, record.opponentId]);
   return (
     <Link
-      to={buildStatsPlayersUrl([playerId, record.opponentId])}
+      to={compareHref}
       aria-label={`Compare H2H with ${record.opponentName}`}
       title={`Compare head-to-head with ${record.opponentName} in Stats`}
       className="inline-flex items-center gap-1 min-h-[28px] px-2.5 py-1 rounded-lg bg-[var(--card-2)] hover:bg-[var(--accent-soft)] border border-[var(--line)] hover:border-[var(--accent)]/40 text-[11px] font-bold text-[var(--ink)] hover:text-[var(--accent)] transition-colors shrink-0"
@@ -173,6 +181,8 @@ export const RivalrySpotlightSection: React.FC<RivalrySpotlightSectionProps> = (
   spotlight,
   playerId,
   playerName,
+  getPlayerHref,
+  getCompareHref,
 }) => {
   const { nemesis, favoriteRival, closestRivalry, minSharedPlays } = spotlight;
   const closestPreferredPlays = Math.max(minSharedPlays, CLOSEST_RIVALRY_PREFERRED_PLAYS);
@@ -203,7 +213,7 @@ export const RivalrySpotlightSection: React.FC<RivalrySpotlightSectionProps> = (
                 Nemesis
               </span>
               {nemesis && nemesis.opponentPlayer ? (
-                <ComparePairLink playerId={playerId} record={nemesis} />
+                <ComparePairLink playerId={playerId} record={nemesis} getCompareHref={getCompareHref} />
               ) : (
                 <span className="text-[11px] font-medium text-[var(--muted)]">
                   Toughest matchup
@@ -212,7 +222,7 @@ export const RivalrySpotlightSection: React.FC<RivalrySpotlightSectionProps> = (
             </div>
 
             {nemesis ? (
-              <OpponentHeader record={nemesis} scoreClassName="text-[var(--bad)]" />
+              <OpponentHeader record={nemesis} scoreClassName="text-[var(--bad)]" getPlayerHref={getPlayerHref} />
             ) : (
               <div className="py-3.5 px-3 rounded-xl bg-[var(--card-2)] border border-[var(--line)] space-y-1">
                 <p className="text-xs font-semibold text-[var(--ink-2)]">
@@ -244,7 +254,7 @@ export const RivalrySpotlightSection: React.FC<RivalrySpotlightSectionProps> = (
                 Favorite Rival
               </span>
               {favoriteRival && favoriteRival.opponentPlayer ? (
-                <ComparePairLink playerId={playerId} record={favoriteRival} />
+                <ComparePairLink playerId={playerId} record={favoriteRival} getCompareHref={getCompareHref} />
               ) : (
                 <span className="text-[11px] font-medium text-[var(--muted)]">
                   Strongest edge
@@ -253,7 +263,7 @@ export const RivalrySpotlightSection: React.FC<RivalrySpotlightSectionProps> = (
             </div>
 
             {favoriteRival ? (
-              <OpponentHeader record={favoriteRival} scoreClassName="text-[var(--good)]" />
+              <OpponentHeader record={favoriteRival} scoreClassName="text-[var(--good)]" getPlayerHref={getPlayerHref} />
             ) : (
               <div className="py-3.5 px-3 rounded-xl bg-[var(--card-2)] border border-[var(--line)] space-y-1">
                 <p className="text-xs font-semibold text-[var(--ink-2)]">
@@ -285,7 +295,7 @@ export const RivalrySpotlightSection: React.FC<RivalrySpotlightSectionProps> = (
                 Closest Rivalry
               </span>
               {closestRivalry && closestRivalry.opponentPlayer ? (
-                <ComparePairLink playerId={playerId} record={closestRivalry} />
+                <ComparePairLink playerId={playerId} record={closestRivalry} getCompareHref={getCompareHref} />
               ) : (
                 <span className="text-[11px] font-medium text-[var(--muted)]">
                   ≥ {closestBadgePlaysLabel} plays
@@ -294,7 +304,7 @@ export const RivalrySpotlightSection: React.FC<RivalrySpotlightSectionProps> = (
             </div>
 
             {closestRivalry ? (
-              <OpponentHeader record={closestRivalry} scoreClassName="text-[var(--ink)]" />
+              <OpponentHeader record={closestRivalry} scoreClassName="text-[var(--ink)]" getPlayerHref={getPlayerHref} />
             ) : (
               <div className="py-3.5 px-3 rounded-xl bg-[var(--card-2)] border border-[var(--line)] space-y-1">
                 <p className="text-xs font-semibold text-[var(--ink-2)]">

@@ -4,6 +4,7 @@ import type { BoardGame, Player, PlaySession } from '../types';
 import {
   DEFAULT_PUBLIC_SLUG,
   PUBLIC_SNAPSHOT_SCHEMA_VERSION,
+  buildPublicSpectatorRoute,
   buildPublicSpectatorUrl,
   buildPublicSnapshotPayload,
   compressAvatarForPublic,
@@ -311,6 +312,26 @@ test('slug normalization, validation (blocks vaultId exposure), and URL builder 
   assert.equal(
     buildPublicSpectatorUrl('bg-crew', 'https://example.github.io', '/Boardgame-Collection/'),
     'https://example.github.io/Boardgame-Collection/#/view/bg-crew'
+  );
+  assert.equal(
+    buildPublicSpectatorRoute('BG Crew', { playerId: 'player 1' }),
+    '/view/bg-crew/players/player%201'
+  );
+  assert.equal(
+    buildPublicSpectatorUrl('bg-crew', {
+      origin: 'http://localhost:5173',
+      pathname: '/',
+      playerId: 'p1',
+    }),
+    'http://localhost:5173/#/view/bg-crew/players/p1'
+  );
+  assert.equal(
+    buildPublicSpectatorUrl('bg-crew', {
+      origin: 'https://user.github.io',
+      pathname: '/Boardgame-Collection/',
+      h2hPlayerIds: ['p1', 'p2', 'p1'],
+    }),
+    'https://user.github.io/Boardgame-Collection/#/view/bg-crew?h2h=p1,p2'
   );
   assert.equal(await compressAvatarForPublic('🦊'), '🦊');
 });

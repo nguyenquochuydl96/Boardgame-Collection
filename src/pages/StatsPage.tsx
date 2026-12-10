@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   BarChart3,
@@ -6,12 +6,19 @@ import {
   Users,
   MapPin,
   Calendar,
+  Share2,
+  Check,
 } from 'lucide-react';
 import { PageTransition } from '../components/layout/PageTransition';
 import { cn } from '../components/ui/cn';
 import { useGameStore } from '../store/useGameStore';
 import { useSessionStore } from '../store/useSessionStore';
 import { usePlayerStore } from '../store/usePlayerStore';
+import { useSyncStore } from '../store/useSyncStore';
+import {
+  DEFAULT_PUBLIC_SLUG,
+  buildPublicSpectatorUrl,
+} from '../lib/publicSnapshot';
 import { getTotalPlayHours, formatNumber, toLocalYearMonth } from '../lib/utils';
 import {
   parseStatsTabParam,
@@ -30,6 +37,8 @@ export const StatsPage: React.FC = () => {
   const games = useGameStore((s) => s.games);
   const sessions = useSessionStore((s) => s.sessions);
   const players = usePlayerStore((s) => s.players);
+  const publicSlug = useSyncStore((s) => s.publicSlug);
+  const [copiedGroupShareLink, setCopiedGroupShareLink] = useState(false);
 
   const activeTab = useMemo<StatsTab>(
     () => parseStatsTabParam(searchParams.get('tab')),
@@ -100,8 +109,41 @@ export const StatsPage: React.FC = () => {
             </p>
           </div>
 
-          <div className="text-xs font-mono px-3 py-1.5 rounded-xl bg-[var(--card-2)] border border-[var(--line)] text-[var(--accent)] font-semibold w-fit">
-            Total: <strong>{formatNumber(sessions.length)}</strong> {sessions.length === 1 ? 'session' : 'sessions'} · <strong>{formatNumber(totalHoursPlayed)}h</strong> played
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="text-xs font-mono px-3 py-1.5 rounded-xl bg-[var(--card-2)] border border-[var(--line)] text-[var(--accent)] font-semibold w-fit">
+              Total: <strong>{formatNumber(sessions.length)}</strong> {sessions.length === 1 ? 'session' : 'sessions'} · <strong>{formatNumber(totalHoursPlayed)}h</strong> played
+            </div>
+
+            <button
+              type="button"
+              onClick={async () => {
+                const origin = typeof window !== 'undefined' ? window.location.origin : '';
+                const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
+                const url = buildPublicSpectatorUrl(publicSlug || DEFAULT_PUBLIC_SLUG, {
+                  origin,
+                  pathname,
+                });
+                try {
+                  await navigator.clipboard.writeText(url);
+                  setCopiedGroupShareLink(true);
+                  setTimeout(() => setCopiedGroupShareLink(false), 2500);
+                } catch {}
+              }}
+              className="inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1.5 rounded-xl bg-[var(--card-2)] hover:bg-[var(--card-3)] text-[var(--ink)] border border-[var(--line)] text-xs font-bold transition-all active:scale-95 shadow-xs cursor-pointer"
+              title="Copy read-only public group board link"
+            >
+              {copiedGroupShareLink ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-[var(--good)] shrink-0" />
+                  <span className="text-[var(--good)]">Copied!</span>
+                </>
+              ) : (
+                <>
+                  <Share2 className="w-3.5 h-3.5 text-amber-600 dark:text-amber-300 shrink-0" />
+                  <span>Share Group Board</span>
+                </>
+              )}
+            </button>
           </div>
         </div>
 

@@ -36,6 +36,7 @@ interface PlayerAchievementsSectionProps {
   playerName: string;
   badges: PlayerBadgeProgress[];
   crowns: GroupCrownStatus[];
+  crownsHref?: string;
 }
 
 type GroupFilter = 'all' | PlayerBadgeGroup;
@@ -156,7 +157,8 @@ function getNextTierLabel(badge: PlayerBadgeProgress): string {
 }
 
 export const PlayerAchievementsSection: React.FC<PlayerAchievementsSectionProps> = React.memo(
-  ({ playerName, badges, crowns }) => {
+  ({ playerName, badges, crowns, crownsHref }) => {
+    const resolvedCrownsHref = crownsHref ?? buildStatsPlayersUrl();
     const [activeGroup, setActiveGroup] = useState<GroupFilter>('all');
 
     const summary = useMemo(() => {
@@ -223,7 +225,7 @@ export const PlayerAchievementsSection: React.FC<PlayerAchievementsSectionProps>
               </div>
 
               <Link
-                to={buildStatsPlayersUrl()}
+                to={resolvedCrownsHref}
                 className="inline-flex items-center gap-1 text-xs font-bold text-amber-700 dark:text-amber-300 hover:underline shrink-0"
               >
                 <span>All Group Crowns</span>
@@ -238,7 +240,7 @@ export const PlayerAchievementsSection: React.FC<PlayerAchievementsSectionProps>
                 return (
                   <Link
                     key={crown.id}
-                    to={buildStatsPlayersUrl()}
+                    to={resolvedCrownsHref}
                     className="inline-flex items-center gap-2.5 px-3 py-2 rounded-xl bg-[var(--card)] border border-amber-500/35 hover:border-amber-500/65 transition-colors min-w-0 max-w-full"
                     title={crown.contextLabel || crown.description}
                   >

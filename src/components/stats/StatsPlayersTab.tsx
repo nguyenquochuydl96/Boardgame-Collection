@@ -21,18 +21,37 @@ import {
   resolveComparisonPlayerIds,
 } from '../../lib/statsNavigation';
 import { useGameStore } from '../../store/useGameStore';
-import { PlaySession, Player } from '../../types';
+import { BoardGame, PlaySession, Player } from '../../types';
 
 interface StatsPlayersTabProps {
   sessions: PlaySession[];
   players: Player[];
+  games?: BoardGame[];
   rawPlayersParam?: string | null;
+  initialH2hPlayerIds?: string[];
   onSelectedPlayerIdsChange?: (ids: string[]) => void;
+  getPlayerHref?: (playerId: string) => string;
+  readOnly?: boolean;
 }
 
 export const StatsPlayersTab: React.FC<StatsPlayersTabProps> = React.memo(
-  ({ sessions, players, rawPlayersParam, onSelectedPlayerIdsChange }) => {
-    const games = useGameStore((s) => s.games);
+  ({
+    sessions,
+    players,
+    games: gamesProp,
+    rawPlayersParam,
+    initialH2hPlayerIds,
+    onSelectedPlayerIdsChange,
+    getPlayerHref,
+    readOnly = false,
+  }) => {
+    const storeGames = useGameStore((s) => s.games);
+    const games = gamesProp ?? storeGames;
+    const effectiveRawPlayersParam =
+      rawPlayersParam ??
+      (initialH2hPlayerIds && initialH2hPlayerIds.length > 0
+        ? initialH2hPlayerIds.join(',')
+        : null);
     const gamesById = useMemo(
       () => new Map(games.map((g) => [g.id, g])),
       [games]
@@ -70,7 +89,7 @@ export const StatsPlayersTab: React.FC<StatsPlayersTabProps> = React.memo(
     }, [players, sessions, gamesById]);
 
     const [selectedPlayerIds, setSelectedPlayerIds] = useState<string[]>(() =>
-      resolveComparisonPlayerIds(rawPlayersParam, sortedPlayers).selectedIds
+      resolveComparisonPlayerIds(effectiveRawPlayersParam, sortedPlayers).selectedIds
     );
     const hasAutoInitializedRef = useRef(sortedPlayers.length > 0);
     const hasAppliedSessionOrderDefaultRef = useRef(
@@ -85,8 +104,8 @@ export const StatsPlayersTab: React.FC<StatsPlayersTabProps> = React.memo(
       if (sortedPlayers.length === 0) return;
 
       const validIds = new Set(sortedPlayers.map((p) => p.id));
-      const parsedFromUrl = parseStatsPlayerIdsParam(rawPlayersParam, validIds);
-      const normalizedRaw = rawPlayersParam ?? '';
+      const parsedFromUrl = parseStatsPlayerIdsParam(effectiveRawPlayersParam, validIds);
+      const normalizedRaw = effectiveRawPlayersParam ?? '';
 
       if (parsedFromUrl.length > 0) {
         hasAutoInitializedRef.current = true;
@@ -135,7 +154,7 @@ export const StatsPlayersTab: React.FC<StatsPlayersTabProps> = React.memo(
         }
         return prev;
       });
-    }, [sortedPlayers, rawPlayersParam, sessions.length]);
+    }, [sortedPlayers, effectiveRawPlayersParam, sessions.length]);
 
     const togglePlayerSelection = (id: string) => {
       hasAutoInitializedRef.current = true;
@@ -180,10 +199,20 @@ export const StatsPlayersTab: React.FC<StatsPlayersTabProps> = React.memo(
     return (
       <div className="space-y-6">
         {/* MULTI-DIMENSIONAL PLAYER LEADERBOARDS (POSITIVE & NEGATIVE) */}
-        <PlayerLeaderboardSection players={players} sessions={sessions} />
+        <PlayerLeaderboardSection
+          players={players}
+          sessions={sessions}
+          games={games}
+          getPlayerHref={getPlayerHref}
+          readOnly={readOnly}
+        />
 
         {/* REIGNING GROUP CROWNS (5 ACTIVE TITLES) */}
-        <GroupCrownsSection crowns={achievementsSnapshot.crowns} players={players} />
+        <GroupCrownsSection
+          crowns={achievementsSnapshot.crowns}
+          players={players}
+          getPlayerHref={getPlayerHref}
+        />
 
         {/* HEAD-TO-HEAD COMPARISON SECTION */}
         <div id="h2h-comparison" ref={h2hSectionRef} className="scroll-mt-20">

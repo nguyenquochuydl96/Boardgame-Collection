@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Trophy,
   Crown,
@@ -10,7 +11,7 @@ import {
   HeartCrack,
   Scale,
 } from 'lucide-react';
-import { Player, PlaySession } from '../../types';
+import { BoardGame, Player, PlaySession } from '../../types';
 import {
   calculateMinRequiredPlays,
   formatNumber,
@@ -299,17 +300,21 @@ const CRITERIA_CONFIG: CriterionConfig[] = [
 export interface PlayerLeaderboardSectionProps {
   players: Player[];
   sessions: PlaySession[];
+  games?: BoardGame[];
+  getPlayerHref?: (playerId: string) => string;
+  readOnly?: boolean;
 }
 
 export const PlayerLeaderboardSection: React.FC<PlayerLeaderboardSectionProps> = React.memo(
-  ({ players, sessions }) => {
+  ({ players, sessions, games: gamesProp, getPlayerHref, readOnly = false }) => {
     const [activeGroup, setActiveGroup] = useState<LeaderboardGroup>('all');
     const [activeCriterionId, setActiveCriterionId] = useState<LeaderboardCriterion>('win_rate');
     const [timeWindow, setTimeWindow] = useState<LeaderboardWindow>('all');
     const [showAllPlayers, setShowAllPlayers] = useState(false);
     const [sessionScope, setSessionScope] = useState<'competitive' | 'all'>(DEFAULT_RECORD_SCOPE);
 
-    const games = useGameStore((s) => s.games);
+    const storeGames = useGameStore((s) => s.games);
+    const games = gamesProp ?? storeGames;
     const gamesById = useMemo(() => {
       const map = new Map<string, typeof games[0]>();
       for (const g of games) {
@@ -972,7 +977,17 @@ export const PlayerLeaderboardSection: React.FC<PlayerLeaderboardSectionProps> =
                         <td className="py-3.5 px-4 font-display font-bold text-[var(--ink)]">
                           <div className="flex items-center gap-2.5">
                             <PlayerAvatar player={st.player} size="sm" />
-                            <span className="text-sm">{st.player.name}</span>
+                            {getPlayerHref ? (
+                              <Link
+                                to={getPlayerHref(st.player.id)}
+                                onClick={(e) => e.stopPropagation()}
+                                className="text-sm hover:text-[var(--accent)] hover:underline transition-colors"
+                              >
+                                {st.player.name}
+                              </Link>
+                            ) : (
+                              <span className="text-sm">{st.player.name}</span>
+                            )}
                             {isTop1 && (
                               activeCriterion.group === 'negative' ? (
                                 <span className={cn('text-[10px] px-2 py-0.5 rounded-full font-bold border', activeCriterion.badgeBg)}>
@@ -1018,7 +1033,16 @@ export const PlayerLeaderboardSection: React.FC<PlayerLeaderboardSectionProps> =
                         <td className="py-3 px-4 font-display font-semibold text-[var(--ink-2)]">
                           <div className="flex items-center gap-2.5 flex-wrap">
                             <PlayerAvatar player={st.player} size="sm" />
-                            <span className="text-sm">{st.player.name}</span>
+                            {getPlayerHref ? (
+                              <Link
+                                to={getPlayerHref(st.player.id)}
+                                className="text-sm hover:text-[var(--accent)] hover:underline transition-colors"
+                              >
+                                {st.player.name}
+                              </Link>
+                            ) : (
+                              <span className="text-sm">{st.player.name}</span>
+                            )}
                             <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[var(--card-2)] border border-[var(--line)] text-[var(--muted)]">
                               {formatNumber(st.tableRatingPlays)}/{formatNumber(tableRatingMinPlays)} plays
                             </span>
@@ -1049,6 +1073,7 @@ export const PlayerLeaderboardSection: React.FC<PlayerLeaderboardSectionProps> =
             player={selectedStreakPlayer}
             type={selectedStreakType}
             streakData={selectedStreakData}
+            readOnly={readOnly}
           />
         )}
       </Card>

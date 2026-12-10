@@ -17,6 +17,8 @@ import {
   ArrowRight,
   ChevronRight,
   Swords,
+  Share2,
+  Check,
 } from 'lucide-react';
 import { PageTransition } from '../components/layout/PageTransition';
 import { Card } from '../components/ui/Card';
@@ -33,6 +35,11 @@ import { GameCoverImage } from '../components/game/GameCoverImage';
 import { usePlayerStore } from '../store/usePlayerStore';
 import { useSessionStore } from '../store/useSessionStore';
 import { useGameStore } from '../store/useGameStore';
+import { useSyncStore } from '../store/useSyncStore';
+import {
+  DEFAULT_PUBLIC_SLUG,
+  buildPublicSpectatorUrl,
+} from '../lib/publicSnapshot';
 import {
   calculateCoopOutcomes,
   calculatePlayerStreaks,
@@ -72,6 +79,8 @@ export const PlayerDetailPage: React.FC = () => {
   const [activeStreakType, setActiveStreakType] = useState<'win' | 'loss' | null>(null);
   const [breakdownSearch, setBreakdownSearch] = useState('');
   const [breakdownSort, setBreakdownSort] = useState<'plays' | 'winRate' | 'wins' | 'name'>('plays');
+  const [copiedShareLink, setCopiedShareLink] = useState(false);
+  const publicSlug = useSyncStore((s) => s.publicSlug);
 
   const gamesById = useMemo(() => new Map(games.map((g) => [g.id, g])), [games]);
   const playersById = useMemo(() => Object.fromEntries(allPlayers.map((p) => [p.id, p])), [allPlayers]);
@@ -335,6 +344,38 @@ export const PlayerDetailPage: React.FC = () => {
           </Link>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={async () => {
+                const origin = typeof window !== 'undefined' ? window.location.origin : '';
+                const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
+                const url = buildPublicSpectatorUrl(publicSlug || DEFAULT_PUBLIC_SLUG, {
+                  origin,
+                  pathname,
+                  playerId: player.id,
+                });
+                try {
+                  await navigator.clipboard.writeText(url);
+                  setCopiedShareLink(true);
+                  setTimeout(() => setCopiedShareLink(false), 2500);
+                } catch {}
+              }}
+              className="inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1.5 rounded-xl bg-[var(--card-2)] hover:bg-[var(--card-3)] text-[var(--ink)] border border-[var(--line)] text-xs font-bold transition-all active:scale-95 shadow-xs cursor-pointer"
+              title="Copy read-only public profile link"
+            >
+              {copiedShareLink ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-[var(--good)] shrink-0" />
+                  <span className="text-[var(--good)]">Copied!</span>
+                </>
+              ) : (
+                <>
+                  <Share2 className="w-3.5 h-3.5 text-amber-600 dark:text-amber-300 shrink-0" />
+                  <span>Share Profile</span>
+                </>
+              )}
+            </button>
+
             <Link
               to={buildStatsPlayersUrl([player.id])}
               className="inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1.5 rounded-xl bg-[var(--card-2)] hover:bg-[var(--card-3)] text-[var(--ink)] border border-[var(--line)] text-xs font-bold transition-all active:scale-95 shadow-xs"

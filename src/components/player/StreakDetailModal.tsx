@@ -25,6 +25,7 @@ export interface StreakDetailModalProps {
   player?: Player | null;
   type: 'win' | 'loss';
   streakData?: StreakData | null;
+  readOnly?: boolean;
 }
 
 export const StreakDetailModal: React.FC<StreakDetailModalProps> = ({
@@ -33,6 +34,7 @@ export const StreakDetailModal: React.FC<StreakDetailModalProps> = ({
   player,
   type,
   streakData,
+  readOnly = false,
 }) => {
   if (!player || !streakData) return null;
 
@@ -191,20 +193,22 @@ export const StreakDetailModal: React.FC<StreakDetailModalProps> = ({
                       </div>
 
                       {/* Action Link */}
-                      <Link
-                        to={`/sessions/${session.id}`}
-                        onClick={onClose}
-                        className="shrink-0"
-                      >
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          className="text-xs px-2.5 py-1 w-full sm:w-auto"
+                      {!readOnly && (
+                        <Link
+                          to={`/sessions/${session.id}`}
+                          onClick={onClose}
+                          className="shrink-0"
                         >
-                          <span>View Session</span>
-                          <ChevronRight className="w-3.5 h-3.5 ml-1" />
-                        </Button>
-                      </Link>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            className="text-xs px-2.5 py-1 w-full sm:w-auto"
+                          >
+                            <span>View Session</span>
+                            <ChevronRight className="w-3.5 h-3.5 ml-1" />
+                          </Button>
+                        </Link>
+                      )}
                     </div>
                   </div>
                 );
@@ -221,14 +225,18 @@ export const StreakDetailModal: React.FC<StreakDetailModalProps> = ({
 
         {/* FOOTER ACTIONS */}
         <div className="flex items-center justify-between pt-3 border-t border-[var(--border-subtle)]">
-          <Link
-            to={`/sessions?playerId=${player.id}`}
-            onClick={onClose}
-            className="text-xs font-bold text-[var(--accent)] hover:underline inline-flex items-center gap-1"
-          >
-            <span>View all match history for {player.name}</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </Link>
+          {!readOnly ? (
+            <Link
+              to={`/sessions?playerId=${player.id}`}
+              onClick={onClose}
+              className="text-xs font-bold text-[var(--accent)] hover:underline inline-flex items-center gap-1"
+            >
+              <span>View all match history for {player.name}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          ) : (
+            <span />
+          )}
 
           <Button variant="ghost" size="sm" onClick={onClose}>
             Close
