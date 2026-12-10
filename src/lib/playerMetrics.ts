@@ -87,6 +87,23 @@ export const TABLE_RATING_MIN_PLAYS: Record<LeaderboardWindow, number> = {
   recent20: 3,
 };
 
+export const GROUP_LEADERBOARD_MIN_PLAY_RATIO = 0.05;
+export const GROUP_LEADERBOARD_MIN_PLAYS_FLOOR = 5;
+
+/**
+ * Dynamic group-wide leaderboard qualification threshold: 5% of total group
+ * competitive plays in the active window, with a minimum floor (default: 5).
+ */
+export function getGroupLeaderboardMinPlays(
+  totalCompetitivePlays: number,
+  floor = GROUP_LEADERBOARD_MIN_PLAYS_FLOOR
+): number {
+  if (!Number.isFinite(totalCompetitivePlays) || totalCompetitivePlays <= 0) {
+    return floor;
+  }
+  return Math.max(floor, Math.round(totalCompetitivePlays * GROUP_LEADERBOARD_MIN_PLAY_RATIO));
+}
+
 export const RIVALRY_MIN_SHARED_PLAYS = 5;
 export const RIVALRY_MAX_SHARED_PLAYS = 80;
 export const CLOSEST_RIVALRY_PREFERRED_PLAYS = 10;
@@ -254,9 +271,21 @@ export function resolvePlayerGameSpotlights({
 
 /**
  * Returns the minimum competitive plays required for official Table-Adjusted Rating ranking.
+ * In `all` and `year` windows, scales at 5% of total group competitive plays (floor 5).
+ * In `recent20`, keeps the 3-play minimum for the 20-game window.
  */
-export function getTableRatingMinPlays(window: LeaderboardWindow): number {
-  return TABLE_RATING_MIN_PLAYS[window];
+export function getTableRatingMinPlays(
+  window: LeaderboardWindow,
+  totalCompetitivePlays?: number
+): number {
+  const floor = TABLE_RATING_MIN_PLAYS[window];
+  if (window === 'recent20') {
+    return floor;
+  }
+  if (typeof totalCompetitivePlays === 'number') {
+    return getGroupLeaderboardMinPlays(totalCompetitivePlays, floor);
+  }
+  return floor;
 }
 
 /**
@@ -405,7 +434,6 @@ export function calculateTableAdjustedRatings(
   const window: LeaderboardWindow = options?.window ?? 'all';
   const gamesById = options?.gamesById;
   const playersById = options?.playersById;
-  const minPlaysRequired = getTableRatingMinPlays(window);
 
   const windowedSessions = filterCompetitiveSessionsByWindow(
     sessions,
@@ -476,6 +504,8 @@ export function calculateTableAdjustedRatings(
       accMap.set(p.playerId, cur);
     }
   }
+
+  const minPlaysRequired = getTableRatingMinPlays(window, countedSessionsCount);
 
   const entries: TableAdjustedRatingEntry[] = Array.from(accMap.values()).map((item) => ({
     playerId: item.playerId,

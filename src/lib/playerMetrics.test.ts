@@ -8,6 +8,7 @@ import {
   formatTableRating,
   getAllHeadToHeadRecords,
   getGameSpotlightMinPlays,
+  getGroupLeaderboardMinPlays,
   getPlayerRivalrySpotlight,
   getRivalryMinSharedPlays,
   getTableRatingMinPlays,
@@ -757,4 +758,115 @@ test('resolvePlayerGameSpotlights applies personal average threshold, fallback t
   assert.equal(pinnedRes.nemesisGame?.gameId, 'pinned-zero');
   assert.equal(pinnedRes.nemesisGame?.isPinned, true);
   assert.equal(pinnedRes.nemesisGame?.plays, 0);
+});
+
+test('getGroupLeaderboardMinPlays & getTableRatingMinPlays scale at 5% with floor 5 (recent20 keeps 3)', () => {
+  assert.equal(getGroupLeaderboardMinPlays(0), 5);
+  assert.equal(getGroupLeaderboardMinPlays(10), 5);
+  assert.equal(getGroupLeaderboardMinPlays(40), 5);
+  assert.equal(getGroupLeaderboardMinPlays(100), 5);
+  assert.equal(getGroupLeaderboardMinPlays(400), 20);
+  assert.equal(getGroupLeaderboardMinPlays(1350), 68);
+
+  assert.equal(getTableRatingMinPlays('all', 40), 5);
+  assert.equal(getTableRatingMinPlays('all', 100), 5);
+  assert.equal(getTableRatingMinPlays('all', 1350), 68);
+  assert.equal(getTableRatingMinPlays('year', 400), 20);
+  assert.equal(getTableRatingMinPlays('recent20', 20), 3);
+  assert.equal(getTableRatingMinPlays('recent20', 1350), 3);
+});
+
+test('calculateTableAdjustedRatings enforces 5% threshold in large vaults and preserves floor 5 in small groups', () => {
+  const playersById = new Map<string, Player>([
+    ['core1', makePlayer('core1', 'Core 1')],
+    ['core2', makePlayer('core2', 'Core 2')],
+    ['core3', makePlayer('core3', 'Core 3')],
+    ['vu', makePlayer('vu', 'Vu')],
+  ]);
+
+  const largeVaultSessions: PlaySession[] = [];
+  // 1,290 core-only 3-player sessions (each core player gets 1,290 plays, wins ~430 -> ~1.00x)
+  for (let i = 0; i < 1290; i += 1) {
+    const winnerIdx = i % 3;
+    largeVaultSessions.push(
+      makeSession(
+        `core-${i}`,
+        [
+          { id: 'core1', score: winnerIdx === 0 ? 50 : 20, isWinner: winnerIdx === 0 },
+          { id: 'core2', score: winnerIdx === 1 ? 50 : 20, isWinner: winnerIdx === 1 },
+          { id: 'core3', score: winnerIdx === 2 ? 50 : 20, isWinner: winnerIdx === 2 },
+        ],
+        { datePlayed: '2026-06-01' }
+      )
+    );
+  }
+
+  // Plus 60 four-player sessions where guest Vu wins 40 (rating ~2.67x, plays = 60 < 68)
+  for (let i = 0; i < 60; i += 1) {
+    const vuWins = i < 40;
+    largeVaultSessions.push(
+      makeSession(
+        `vu-${i}`,
+        [
+          { id: 'vu', score: vuWins ? 90 : 10, isWinner: vuWins },
+          { id: 'core1', score: vuWins ? 20 : 90, isWinner: !vuWins },
+          { id: 'core2', score: 20, isWinner: false },
+          { id: 'core3', score: 20, isWinner: false },
+        ],
+        { datePlayed: '2026-06-02' }
+      )
+    );
+  }
+
+  const largeRes = calculateTableAdjustedRatings(largeVaultSessions, {
+    window: 'all',
+    playersById,
+  });
+  assert.equal(largeRes.countedSessionsCount, 1350);
+  assert.equal(largeRes.minPlaysRequired, 68);
+
+  const vuEntry = largeRes.byPlayerId.get('vu')!;
+  assert.equal(vuEntry.plays, 60);
+  assert.equal(vuEntry.minPlaysRequired, 68);
+  assert.equal(vuEntry.isQualified, false);
+  assert.ok(vuEntry.rating > 2.5);
+
+  // Vu must sort strictly AFTER all 3 qualified core players (excluded from Top 3 podium)
+  assert.equal(largeRes.entries[3].playerId, 'vu');
+  assert.equal(largeRes.entries.slice(0, 3).every((e) => e.isQualified), true);
+
+  // Small group (<= 100 sessions, e.g., 40 sessions) keeps floor 5 so a 5-play player qualifies
+  const smallSessions: PlaySession[] = [];
+  for (let i = 0; i < 35; i += 1) {
+    smallSessions.push(
+      makeSession(
+        `sm-core-${i}`,
+        [
+          { id: 'core1', score: 40, isWinner: true },
+          { id: 'core2', score: 20, isWinner: false },
+        ],
+        { datePlayed: '2026-06-01' }
+      )
+    );
+  }
+  for (let i = 0; i < 5; i += 1) {
+    smallSessions.push(
+      makeSession(
+        `sm-vu-${i}`,
+        [
+          { id: 'vu', score: 60, isWinner: true },
+          { id: 'core1', score: 20, isWinner: false },
+        ],
+        { datePlayed: '2026-06-02' }
+      )
+    );
+  }
+
+  const smallRes = calculateTableAdjustedRatings(smallSessions, {
+    window: 'all',
+    playersById,
+  });
+  assert.equal(smallRes.countedSessionsCount, 40);
+  assert.equal(smallRes.minPlaysRequired, 5);
+  assert.equal(smallRes.byPlayerId.get('vu')!.isQualified, true);
 });

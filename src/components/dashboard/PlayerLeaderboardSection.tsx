@@ -32,7 +32,6 @@ import {
   compareSessionsChronologicallyAsc,
   filterSessionsByWindow,
   formatTableRating,
-  getTableRatingMinPlays,
 } from '../../lib/playerMetrics';
 import { useGameStore } from '../../store/useGameStore';
 import { StreakDetailModal } from '../player/StreakDetailModal';
@@ -364,7 +363,7 @@ export const PlayerLeaderboardSection: React.FC<PlayerLeaderboardSectionProps> =
       [completedSessions, timeWindow, gamesById, playersById]
     );
 
-    const tableRatingMinPlays = getTableRatingMinPlays(timeWindow);
+    const tableRatingMinPlays = tableRatingSummary.minPlaysRequired;
 
     const coopOutcomes = useMemo(
       () => calculateCoopOutcomes(filterSessionsByWindow(completedSessions, timeWindow), gamesById),
@@ -591,7 +590,13 @@ export const PlayerLeaderboardSection: React.FC<PlayerLeaderboardSectionProps> =
 
           {isTableRatingMode ? (
             <p className="text-xs sm:text-sm text-[var(--muted)] font-medium">
-              1.00x = expected average for table size
+              1.00x = expected average for table size ·{' '}
+              <span>
+                Qualification: ≥ {formatCount(tableRatingMinPlays, 'competitive play')}
+                {timeWindow !== 'recent20' && tableRatingSummary.countedSessionsCount > 0
+                  ? ` (5% of ${formatNumber(tableRatingSummary.countedSessionsCount)})`
+                  : ''}
+              </span>
             </p>
           ) : (
             <p className="text-xs sm:text-sm text-[var(--muted)] font-medium">
@@ -796,7 +801,9 @@ export const PlayerLeaderboardSection: React.FC<PlayerLeaderboardSectionProps> =
               </span>
               <span className="text-[11px] text-[var(--muted)] font-mono">
                 {isTableRatingMode
-                  ? `(min ${formatCount(tableRatingMinPlays, 'competitive play')})`
+                  ? timeWindow === 'recent20'
+                    ? `(min ${formatCount(tableRatingMinPlays, 'competitive play')})`
+                    : `(≥ 5% · min ${formatCount(tableRatingMinPlays, 'competitive play')})`
                   : showAllPlayers
                   ? '(≥ 1 play)'
                   : `(≥ 5% · min ${formatCount(minRequiredPlays, 'play')})`}
@@ -932,7 +939,9 @@ export const PlayerLeaderboardSection: React.FC<PlayerLeaderboardSectionProps> =
                 <tr>
                   <td colSpan={4} className="py-8 text-center text-sm text-[var(--muted)]">
                     {isTableRatingMode
-                      ? `No competitive sessions found in this window (min ${formatCount(tableRatingMinPlays, 'play')} to qualify).`
+                      ? timeWindow === 'recent20'
+                        ? `No competitive sessions found in this window (min ${formatCount(tableRatingMinPlays, 'competitive play')} to qualify).`
+                        : `No competitive sessions found in this window (requires ≥ 5% of competitive plays: min ${formatCount(tableRatingMinPlays, 'competitive play')}).`
                       : `No players qualified for this leaderboard yet (requires ≥ 5% of sessions: min ${formatCount(minRequiredPlays, 'play')}).`}
                   </td>
                 </tr>
