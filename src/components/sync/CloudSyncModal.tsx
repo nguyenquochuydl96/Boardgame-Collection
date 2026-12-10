@@ -15,22 +15,31 @@ import {
   Radio,
   ArrowUpRight,
   Sparkles,
+  Eye,
+  Upload,
 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { ConfirmModal } from '../ui/ConfirmModal';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { cn } from '../ui/cn';
-import { useSyncStore } from '../../store/useSyncStore';
+import { useSyncStore, DEFAULT_PUBLIC_SLUG } from '../../store/useSyncStore';
 import {
   pushVaultToCloud,
   pullVaultFromCloud,
   testSupabaseConnection,
   generateMobileSyncLink,
+  getSupabaseClient,
   SQL_SETUP_SCRIPT,
 } from '../../lib/supabaseSync';
+import {
+  publishPublicSnapshot,
+  validatePublicSlug,
+  buildPublicSpectatorUrl,
+} from '../../lib/publicSnapshot';
 import { useGameStore } from '../../store/useGameStore';
 import { useSessionStore } from '../../store/useSessionStore';
+import { usePlayerStore } from '../../store/usePlayerStore';
 import { useOnlineStatus, resolveEffectiveSyncStatus } from '../../hooks/useOnlineStatus';
 import { getSyncStatusView } from './syncStatus';
 import { ConflictBackupRecovery } from './ConflictBackupRecovery';
@@ -46,6 +55,8 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({ isOpen, onClose,
     supabaseUrl,
     supabaseAnonKey,
     vaultId,
+    publicSlug,
+    lastPublicPublishedAt,
     isEnabled,
     autoSync,
     lastSyncedAt,
@@ -56,6 +67,8 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({ isOpen, onClose,
     pendingChanges,
     errorMessage,
     setCredentials,
+    setPublicSlug,
+    setLastPublicPublishedAt,
     setAutoSync,
     disconnect,
   } = useSyncStore();
@@ -81,8 +94,14 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({ isOpen, onClose,
 
   const [copiedSql, setCopiedSql] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedPublicLink, setCopiedPublicLink] = useState(false);
+  const [slugInput, setSlugInput] = useState(publicSlug || DEFAULT_PUBLIC_SLUG);
+  const [isPublishingPublic, setIsPublishingPublic] = useState(false);
   const [isUpdatingApp, setIsUpdatingApp] = useState(false);
   const [isDisconnectConfirmOpen, setIsDisconnectConfirmOpen] = useState(false);
+
+  const slugValidation = validatePublicSlug(slugInput, vaultId);
+  const publicPreviewHash = buildPublicSpectatorUrl(slugValidation.normalized || slugInput || DEFAULT_PUBLIC_SLUG);
 
   const handleForceAppUpdate = async () => {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -113,11 +132,12 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({ isOpen, onClose,
       setUrlInput(supabaseUrl);
       setKeyInput(supabaseAnonKey);
       setVaultInput(vaultId || 'huy-vault-2026');
+      setSlugInput(publicSlug || DEFAULT_PUBLIC_SLUG);
       setActiveTab(isEnabled ? 'status' : 'connect');
       setActionSuccess(null);
       setActionError(null);
     }
-  }, [isOpen, isEnabled, supabaseUrl, supabaseAnonKey, vaultId]);
+  }, [isOpen, isEnabled, supabaseUrl, supabaseAnonKey, vaultId, publicSlug]);
 
   const handleTestAndSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -207,6 +227,58 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({ isOpen, onClose,
       setCopiedLink(true);
       setTimeout(() => setCopiedLink(false), 3000);
     } catch {}
+  };
+
+  const handleSlugChange = (nextRaw: string) => {
+    setSlugInput(nextRaw);
+    const check = validatePublicSlug(nextRaw, vaultId);
+    if (check.valid) {
+      setPublicSlug(check.normalized);
+    }
+  };
+
+  const handleCopyPublicLink = async () => {
+    if (!slugValidation.valid) return;
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
+    const url = buildPublicSpectatorUrl(slugValidation.normalized, origin, pathname);
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedPublicLink(true);
+      setTimeout(() => setCopiedPublicLink(false), 2500);
+    } catch {}
+  };
+
+  const handlePublishPublicNow = async () => {
+    const check = validatePublicSlug(slugInput, vaultId);
+    if (!check.valid) {
+      setActionSuccess(null);
+      setActionError(check.error || 'Invalid public slug.');
+      return;
+    }
+    setPublicSlug(check.normalized);
+    setIsPublishingPublic(true);
+    setActionSuccess(null);
+    setActionError(null);
+
+    const res = await publishPublicSnapshot({
+      supabaseUrl,
+      supabaseAnonKey,
+      vaultId,
+      slug: check.normalized,
+      games: useGameStore.getState().games,
+      players: usePlayerStore.getState().players,
+      sessions: useSessionStore.getState().sessions,
+      client: getSupabaseClient() ?? undefined,
+    });
+    setIsPublishingPublic(false);
+
+    if (res.success) {
+      setLastPublicPublishedAt(res.updatedAt);
+      setActionSuccess(`Published public spectator snapshot at ${buildPublicSpectatorUrl(res.slug)}.`);
+    } else {
+      setActionError(res.error || 'Failed to publish public snapshot.');
+    }
   };
 
   return (
@@ -389,6 +461,84 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({ isOpen, onClose,
                   Pull Cloud to Local
                 </Button>
               </div>
+            </div>
+
+            {/* Public Share View (Read-Only) */}
+            <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-3">
+              <div className="flex items-start justify-between gap-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-300 flex items-center justify-center shrink-0">
+                    <Eye className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h5 className="font-bold text-xs text-[var(--ink)]">
+                      Public Share View (Read-Only)
+                    </h5>
+                    <p className="text-[11px] text-[var(--text-secondary)]">
+                      Auto-publishes lightweight stats (no notes, photos, or venues) after each Cloud Push.
+                    </p>
+                  </div>
+                </div>
+                {lastPublicPublishedAt && (
+                  <span className="text-[10px] font-mono text-[var(--text-muted)] whitespace-nowrap shrink-0">
+                    {new Date(lastPublicPublishedAt).toLocaleTimeString()}
+                  </span>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-bold text-[var(--text-secondary)]">
+                  Public Slug (Share Route)
+                </label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    value={slugInput}
+                    onChange={(e) => handleSlugChange(e.target.value)}
+                    placeholder="bg-crew"
+                    disabled={isPublishingPublic}
+                    aria-label="Public Share Slug"
+                    className="font-mono text-xs"
+                  />
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={handleCopyPublicLink}
+                    disabled={!slugValidation.valid}
+                    title="Copy Public Spectator Link"
+                    className="shrink-0"
+                  >
+                    {copiedPublicLink ? (
+                      <Check className="w-3.5 h-3.5 text-[var(--good)]" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                  </Button>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
+                  {slugValidation.valid ? (
+                    <span className="font-mono text-[var(--accent)] truncate">
+                      Preview: {publicPreviewHash}
+                    </span>
+                  ) : (
+                    <span className="text-[var(--bad)] font-medium">
+                      {slugValidation.error}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={handlePublishPublicNow}
+                disabled={isPublishingPublic || isSyncing || !isOnline || !slugValidation.valid}
+                className="w-full justify-center font-bold"
+              >
+                <Upload className={cn('w-3.5 h-3.5 mr-1.5', isPublishingPublic && 'animate-pulse')} />
+                {isPublishingPublic ? 'Publishing Snapshot...' : 'Publish Public Snapshot Now'}
+              </Button>
             </div>
 
             {/* 1-Click Mobile Setup Box */}

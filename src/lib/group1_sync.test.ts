@@ -113,6 +113,9 @@ Object.defineProperty(globalThis, 'fetch', { configurable: true, value: async (i
     return jsonResponse(row ? [structuredClone(row)] : []);
   }
   beforeMutation?.();
+  if (method === 'POST' && url.pathname.includes('/rpc/publish_public_snapshot')) {
+    return jsonResponse({ slug: body?.p_slug || 'bg-crew', updated_at: base });
+  }
   if (method === 'POST') {
     if (row) return jsonResponse({ message: 'duplicate vault', code: '23505' }, 409);
     row = structuredClone(body);
@@ -171,7 +174,7 @@ async function initialPull() {
   assert.equal(result.success, true, result.error);
   assert.equal(useSyncStore.getState().lastSyncedAt, base);
 }
-const mutations = () => requests.filter((r) => r.method !== 'GET');
+const mutations = () => requests.filter((r) => r.method !== 'GET' && !r.url.pathname.includes('/rpc/'));
 const addLocal = (id = 'local') => useGameStore.setState({ games: [game(id)] });
 const conflict = () => (useSyncStore.getState() as any).syncConflict;
 const pending = () => (useSyncStore.getState() as any).pendingChanges;

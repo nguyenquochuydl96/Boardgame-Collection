@@ -9,6 +9,7 @@ import { setSyncApplyingRemote, isSyncApplyingRemote } from './syncGuard';
 import { backupSyncSide, saveIncomingSyncMedia } from './syncPrivate';
 import { resolvePortableVaultMedia } from './portableVaultMedia';
 import { pruneOrphanMedia } from './mediaStorage';
+import { publishPublicSnapshot } from './publicSnapshot';
 import {
   getGameThumbnail,
   isLowResBGGThumbnail,
@@ -163,6 +164,64 @@ CREATE POLICY "Allow all operations with vault_id" ON public.vaults
 
 -- 4. Enable Supabase Realtime for instant multi-device syncing
 ALTER PUBLICATION supabase_realtime ADD TABLE vaults;
+
+-- 5. Public Spectator View (Read-Only snapshot table + owner RPC)
+CREATE TABLE IF NOT EXISTS public.public_snapshots (
+  slug text PRIMARY KEY,
+  vault_id text NOT NULL,
+  payload jsonb NOT NULL DEFAULT '{}'::jsonb,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.public_snapshots ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON public.public_snapshots FROM anon, authenticated;
+GRANT SELECT (slug, payload, updated_at) ON public.public_snapshots TO anon, authenticated;
+
+DROP POLICY IF EXISTS "Allow public read of public_snapshots" ON public.public_snapshots;
+CREATE POLICY "Allow public read of public_snapshots" ON public.public_snapshots
+  FOR SELECT USING (true);
+
+CREATE OR REPLACE FUNCTION public.publish_public_snapshot(
+  p_slug text,
+  p_vault_id text,
+  p_payload jsonb
+)
+RETURNS TABLE (slug text, updated_at timestamptz)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_now timestamptz := now();
+BEGIN
+  IF p_slug IS NULL OR length(trim(p_slug)) < 3 OR trim(p_slug) !~ '^[a-z0-9][a-z0-9-]*[a-z0-9]$' THEN
+    RAISE EXCEPTION 'Invalid public slug';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.vaults v WHERE v.vault_id = p_vault_id) THEN
+    RAISE EXCEPTION 'Vault does not exist';
+  END IF;
+  IF lower(trim(p_slug)) = lower(trim(p_vault_id)) THEN
+    RAISE EXCEPTION 'Public slug must not match private vault_id';
+  END IF;
+
+  INSERT INTO public.public_snapshots AS ps (slug, vault_id, payload, updated_at)
+  VALUES (lower(trim(p_slug)), p_vault_id, COALESCE(p_payload, '{}'::jsonb), v_now)
+  ON CONFLICT (slug) DO UPDATE
+    SET payload = EXCLUDED.payload,
+        updated_at = v_now
+    WHERE ps.vault_id = EXCLUDED.vault_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Slug is already claimed by another vault';
+  END IF;
+
+  RETURN QUERY SELECT lower(trim(p_slug)), v_now;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.publish_public_snapshot(text, text, jsonb) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.publish_public_snapshot(text, text, jsonb) TO anon, authenticated;
 `;
 
 /**
@@ -465,6 +524,31 @@ async function writeGuarded(client: SupabaseClient, scope: Scope, prior: VaultPa
   return { success: true, error: written.updated_at };
 }
 
+function triggerBestEffortPublicPublish(
+  scope: Scope,
+  data: { games: BoardGame[]; players: Player[]; sessions: PlaySession[] }
+): void {
+  const { publicSlug } = useSyncStore.getState();
+  if (!publicSlug || !scope.vaultId) return;
+  const client = getSupabaseClient();
+  void publishPublicSnapshot({
+    supabaseUrl: scope.url,
+    supabaseAnonKey: scope.key,
+    vaultId: scope.vaultId,
+    slug: publicSlug,
+    games: data.games,
+    players: data.players,
+    sessions: data.sessions,
+    client: client ?? undefined,
+  })
+    .then((res) => {
+      if (res.success && scopeMatches(scope)) {
+        useSyncStore.getState().setLastPublicPublishedAt(res.updatedAt);
+      }
+    })
+    .catch(() => {});
+}
+
 async function pushImpl(scope: Scope): Promise<SyncResult> {
   try {
     requireScope(scope);
@@ -491,6 +575,11 @@ async function pushImpl(scope: Scope): Promise<SyncResult> {
     const result = await writeGuarded(client, scope, remote, payload);
     if (!result.success) return result;
     acknowledge(scope, result.error!, revision);
+    triggerBestEffortPublicPublish(scope, {
+      games: payload.games,
+      players: payload.players,
+      sessions: payload.sessions,
+    });
     void pruneOrphanMedia().catch(() => {});
     return { success: true };
   } catch (err) {
@@ -651,6 +740,11 @@ export function resolveSyncConflict(choice: 'cloud' | 'local' | 'later'): Promis
       const result = await writeGuarded(client, scope, remote, payload);
       if (!result.success) return result;
       acknowledge(scope, result.error!, sentRevision);
+      triggerBestEffortPublicPublish(scope, {
+        games: payload.games,
+        players: payload.players,
+        sessions: payload.sessions,
+      });
       void pruneOrphanMedia().catch(() => {});
       return { success: true };
     } catch (err) {

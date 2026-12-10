@@ -18,11 +18,14 @@ export interface SyncBaseline {
 export const DEFAULT_SUPABASE_URL = 'https://xxwdasgmfrseisbcarza.supabase.co';
 export const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_exmu-e2HUcITKdY02X-P6Q_BeX0v3z0';
 export const DEFAULT_VAULT_ID = 'huy-vault-2026';
+export const DEFAULT_PUBLIC_SLUG = 'bg-crew';
 
 export interface SyncStore {
   supabaseUrl: string;
   supabaseAnonKey: string;
   vaultId: string;
+  publicSlug: string;
+  lastPublicPublishedAt: string | null;
   autoSync: boolean;
   isEnabled: boolean;
   hasManuallyDisconnected: boolean;
@@ -39,6 +42,8 @@ export interface SyncStore {
   markLocalChange: () => void;
   acknowledgeSync: (baseline: SyncBaseline, sentRevision: number, stillDirty?: boolean) => void;
   setCredentials: (url: string, anonKey: string, vaultId: string) => void;
+  setPublicSlug: (slug: string) => void;
+  setLastPublicPublishedAt: (timestamp: string | null) => void;
   setAutoSync: (enabled: boolean) => void;
   setSyncStatus: (status: SyncStatus, errorMessage?: string | null) => void;
   setLastSyncedAt: (timestamp: string) => void;
@@ -52,6 +57,8 @@ export const useSyncStore = create<SyncStore>()(
       supabaseUrl: (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPABASE_URL) || DEFAULT_SUPABASE_URL,
       supabaseAnonKey: (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPABASE_ANON_KEY) || DEFAULT_SUPABASE_ANON_KEY,
       vaultId: (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPABASE_VAULT_ID) || DEFAULT_VAULT_ID,
+      publicSlug: DEFAULT_PUBLIC_SLUG,
+      lastPublicPublishedAt: null,
       autoSync: true,
       isEnabled: true,
       hasManuallyDisconnected: false,
@@ -84,6 +91,10 @@ export const useSyncStore = create<SyncStore>()(
           } : {}),
         };
       }),
+
+      setPublicSlug: (publicSlug) => set({ publicSlug }),
+
+      setLastPublicPublishedAt: (lastPublicPublishedAt) => set({ lastPublicPublishedAt }),
 
       setAutoSync: (autoSync) => set({ autoSync }),
 
@@ -144,6 +155,12 @@ export const useSyncStore = create<SyncStore>()(
             state.vaultId = DEFAULT_VAULT_ID;
             state.isEnabled = true;
             state.autoSync = true;
+          }
+          if (!state.publicSlug) {
+            state.publicSlug = DEFAULT_PUBLIC_SLUG;
+          }
+          if (state.lastPublicPublishedAt === undefined) {
+            state.lastPublicPublishedAt = null;
           }
           // Legacy lastSyncedAt is not evidence of a known base.
           state.syncStatus = !state.isEnabled ? 'disabled' : state.syncConflict ? 'conflict' :
