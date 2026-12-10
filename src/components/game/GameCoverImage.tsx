@@ -15,6 +15,8 @@ export interface GameCoverImageProps {
   className?: string;
   /** Image sizing/fit mode: 'cover' (default, authentic full-bleed matching commit 74573f9) or 'contain' */
   fit?: 'cover' | 'contain';
+  /** Adds a subtle blurred cover backdrop behind `fit="contain"` so boxes never crop titles */
+  backdropBlur?: boolean;
   /** Optional padding class (deprecated, kept for interface compatibility) */
   paddingClassName?: string;
   /** Shorthand alias for paddingClassName */
@@ -43,6 +45,7 @@ export const GameCoverImage: React.FC<GameCoverImageProps> = ({
   alt,
   className = '',
   fit = 'cover',
+  backdropBlur = false,
   paddingClassName: _paddingClassName,
   paddingClass: _paddingClass,
   imgClassName = '',
@@ -64,19 +67,47 @@ export const GameCoverImage: React.FC<GameCoverImageProps> = ({
 
   const resolvedAlt = alt || game?.name || 'Board game cover';
   const objectFitClass = fit === 'contain' ? 'object-contain' : 'object-cover';
+  const showBlurredBackdrop = fit === 'contain' && backdropBlur;
 
   return (
     <div className={`relative overflow-hidden bg-[var(--card-2)] ${className}`}>
       {resolvedSrc && !hasError ? (
-        <img
-          src={resolvedSrc}
-          alt={resolvedAlt}
-          loading={loading}
-          decoding="async"
-          referrerPolicy="no-referrer"
-          onError={() => setHasError(true)}
-          className={`w-full h-full ${objectFitClass} select-none ${imgClassName}`}
-        />
+        showBlurredBackdrop ? (
+          <>
+            <img
+              src={resolvedSrc}
+              alt=""
+              aria-hidden="true"
+              loading={loading}
+              decoding="async"
+              referrerPolicy="no-referrer"
+              className="absolute inset-0 w-full h-full object-cover blur-md scale-110 opacity-35 pointer-events-none select-none"
+            />
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 bg-black/15 dark:bg-black/25 pointer-events-none"
+            />
+            <img
+              src={resolvedSrc}
+              alt={resolvedAlt}
+              loading={loading}
+              decoding="async"
+              referrerPolicy="no-referrer"
+              onError={() => setHasError(true)}
+              className={`relative z-[1] w-full h-full object-contain select-none ${imgClassName}`}
+            />
+          </>
+        ) : (
+          <img
+            src={resolvedSrc}
+            alt={resolvedAlt}
+            loading={loading}
+            decoding="async"
+            referrerPolicy="no-referrer"
+            onError={() => setHasError(true)}
+            className={`w-full h-full ${objectFitClass} select-none ${imgClassName}`}
+          />
+        )
       ) : (
         <div className="w-full h-full flex flex-col items-center justify-center text-[var(--muted)]/50">
           <Dices className={effectiveFallbackIconClass} />

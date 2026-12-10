@@ -43,13 +43,15 @@ export const StatsYearsTab: React.FC<StatsYearsTabProps> = React.memo(
       // Top games of the year
       const gameMap = new Map<
         string,
-        { id: string; name: string; thumbnail?: string; count: number }
+        { id: string; name: string; image?: string; thumbnail?: string; count: number }
       >();
       yearFilteredSessions.forEach((s) => {
+        const storeGame = gamesById.get(s.gameId);
         const entry = gameMap.get(s.gameId) || {
           id: s.gameId,
-          name: s.gameName,
-          thumbnail: s.gameThumbnail,
+          name: storeGame?.name || s.gameName,
+          image: storeGame?.image,
+          thumbnail: storeGame?.thumbnail || s.gameThumbnail,
           count: 0,
         };
         entry.count += 1;
@@ -179,19 +181,35 @@ export const StatsYearsTab: React.FC<StatsYearsTabProps> = React.memo(
             {yearStats.topGames.map((g, idx) => (
               <div
                 key={g.id}
-                className="p-3.5 rounded-2xl bg-[var(--card-2)] border border-[var(--line)] space-y-2 relative overflow-hidden"
+                className="p-3 rounded-2xl bg-[var(--card-2)] border border-[var(--line)] flex flex-col justify-between gap-2.5 h-full min-w-0 group"
               >
-                <div className="absolute top-2 right-2 w-6 h-6 rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-400 font-mono font-black text-xs flex items-center justify-center border border-amber-500/40">
-                  #{idx + 1}
-                </div>
                 <GameCoverImage
-                  game={{ name: g.name, thumbnail: g.thumbnail }}
-                  className="w-full aspect-[4/3] rounded-xl border border-[var(--line)]"
-                  fallbackIconSize="text-3xl"
-                />
-                <div>
-                  <h4 className="font-display font-bold text-xs text-[var(--ink)] truncate">{g.name}</h4>
-                  <p className="font-mono text-xs font-bold text-amber-600 dark:text-amber-400 mt-1">
+                  game={{ name: g.name, image: g.image, thumbnail: g.thumbnail }}
+                  fit="contain"
+                  backdropBlur
+                  className="w-full aspect-square rounded-xl border border-[var(--line)] bg-black/5 dark:bg-black/30"
+                  imgClassName="p-2 rounded-lg drop-shadow-md transition-transform duration-300 group-hover:scale-[1.03]"
+                  fallbackIconSize="w-8 h-8"
+                >
+                  <span
+                    className={cn(
+                      'absolute top-2 left-2 z-10 pointer-events-none min-w-[26px] h-6 px-1.5 rounded-lg bg-black/75 backdrop-blur-sm border font-mono font-black text-[11px] leading-none inline-flex items-center justify-center shadow-sm tabular-nums',
+                      idx < 3
+                        ? 'border-amber-400/60 text-amber-300'
+                        : 'border-white/25 text-slate-200'
+                    )}
+                  >
+                    #{idx + 1}
+                  </span>
+                </GameCoverImage>
+                <div className="min-w-0 flex flex-col justify-between flex-1 gap-1.5">
+                  <h4
+                    title={g.name}
+                    className="font-display font-bold text-xs text-[var(--ink)] leading-snug line-clamp-2 min-h-[2rem]"
+                  >
+                    {g.name}
+                  </h4>
+                  <p className="font-mono text-xs font-bold text-amber-600 dark:text-amber-400 tabular-nums">
                     {pluralize(g.count, 'play')}
                   </p>
                 </div>
