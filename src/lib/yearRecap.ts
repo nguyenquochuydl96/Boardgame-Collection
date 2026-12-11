@@ -14,14 +14,14 @@ import {
   isWinOnlySession,
   toLocalCalendarDate,
   toLocalYearMonth,
-} from '../lib/utils';
-import { resolveSessionLowestScoreWins } from '../lib/sessionResults';
+} from './utils';
+import { resolveSessionLowestScoreWins } from './sessionResults';
 import {
   calculateTableAdjustedRatings,
   compareHeadToHeadInSession,
   compareSessionsChronologicallyAsc,
   getGroupLeaderboardMinPlays,
-} from '../lib/playerMetrics';
+} from './playerMetrics';
 
 /**
  * Lightweight player score entry accepted by Year-in-Review (compatible with both full Vault and PublicSnapshot).
