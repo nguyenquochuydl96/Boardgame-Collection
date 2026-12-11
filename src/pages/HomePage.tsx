@@ -45,6 +45,7 @@ import {
 import { DRAFT_STORAGE_KEY, parseSessionDraft, removeDraftIfUnchanged } from '../lib/draftSafety';
 import { calculateTableAdjustedRatings, formatTableRating } from '../lib/playerMetrics';
 import { buildStatsPlayersUrl } from '../lib/statsNavigation';
+import { getAvailableRecapYears } from '../lib/yearRecap';
 import { AnimatedNumber } from '../components/ui/AnimatedNumber';
 import { SessionDraft } from '../types';
 
@@ -239,6 +240,11 @@ export const HomePage: React.FC = () => {
     };
   }, [sessions, gamesById, playersMap]);
 
+  const latestRecapYear = useMemo(
+    () => getAvailableRecapYears(sessions)[0],
+    [sessions]
+  );
+
   return (
     <PageTransition>
       <div className="space-y-8">
@@ -369,6 +375,36 @@ export const HomePage: React.FC = () => {
             )}
           </div>
         </section>
+
+        {/* Editorial Year-in-Review Banner (visible only when year data exists) */}
+        {latestRecapYear !== undefined && (
+          <section>
+            <Link
+              to={`/recap/${latestRecapYear}`}
+              className="group rounded-3xl p-5 sm:p-6 bg-[var(--card)] hover:bg-[var(--card-2)]/70 border border-[var(--line)] hover:border-[var(--accent)]/45 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-all"
+            >
+              <div className="space-y-1 min-w-0">
+                <p className="inline-flex items-center gap-1.5 text-[11px] font-mono font-bold uppercase tracking-[0.14em] text-[var(--accent)]">
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  <span>Year in Review · {latestRecapYear}</span>
+                </p>
+                <h2
+                  className="font-black text-xl sm:text-2xl text-[var(--ink)] tracking-tight leading-snug group-hover:text-[var(--accent)] transition-colors"
+                  style={{ fontFamily: '"Playfair Display", Georgia, serif' }}
+                >
+                  {latestRecapYear} IN REVIEW — Tổng kết năm bàn chơi
+                </h2>
+                <p className="text-xs sm:text-sm text-[var(--muted)] leading-relaxed">
+                  Nhịp điệu 12 tháng, Bảng vàng giải thưởng, Game Quốc Dân và Hộ chiếu từng thành viên.
+                </p>
+              </div>
+              <span className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 rounded-xl bg-[var(--ink)] text-[var(--bg)] text-xs sm:text-sm font-display font-bold whitespace-nowrap shrink-0 group-hover:bg-[var(--accent)] group-hover:text-[var(--accent-ink)] transition-colors">
+                <span>Xem Tổng kết {latestRecapYear}</span>
+                <ArrowRight className="w-4 h-4 shrink-0 group-hover:translate-x-0.5 transition-transform" />
+              </span>
+            </Link>
+          </section>
+        )}
 
         {/* Lower Row: Recent Sessions + Top Played Games */}
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">

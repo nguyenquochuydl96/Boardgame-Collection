@@ -51,6 +51,12 @@ const PublicGroupPage = React.lazy(() =>
 const PublicPlayerPage = React.lazy(() =>
   import('./pages/PublicPlayerPage').then((m) => ({ default: m.PublicPlayerPage }))
 );
+const YearRecapPage = React.lazy(() =>
+  import('./pages/YearRecapPage').then((m) => ({ default: m.YearRecapPage }))
+);
+const PublicRecapPage = React.lazy(() =>
+  import('./pages/PublicRecapPage').then((m) => ({ default: m.PublicRecapPage }))
+);
 
 const PageFallback: React.FC = () => (
   <div className="w-full min-h-[50vh] flex items-center justify-center p-8">
@@ -115,6 +121,8 @@ const AnimatedRoutes: React.FC = () => {
         <Route path="/players" element={<PlayersPage />} />
         <Route path="/players/:id" element={<PlayerDetailPage />} />
         <Route path="/stats" element={<StatsPage />} />
+        <Route path="/recap" element={<YearRecapPage />} />
+        <Route path="/recap/:year" element={<YearRecapPage />} />
         <Route path="/picker" element={<PickerPage />} />
         <Route path="/tools" element={<PickerPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
@@ -134,6 +142,8 @@ export function App() {
             <Route path="/view/:slug" element={<SpectatorShell />}>
               <Route index element={<PublicGroupPage />} />
               <Route path="players/:playerId" element={<PublicPlayerPage />} />
+              <Route path="recap" element={<PublicRecapPage />} />
+              <Route path="recap/:year" element={<PublicRecapPage />} />
             </Route>
 
             {/* Primary Authenticated / Owner Vault Application */}

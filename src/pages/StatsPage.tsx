@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   BarChart3,
   Dices,
@@ -8,6 +8,7 @@ import {
   Calendar,
   Share2,
   Check,
+  Sparkles,
 } from 'lucide-react';
 import { PageTransition } from '../components/layout/PageTransition';
 import { cn } from '../components/ui/cn';
@@ -25,6 +26,7 @@ import {
   serializeStatsTabParam,
   type StatsTab,
 } from '../lib/statsNavigation';
+import { getAvailableRecapYears } from '../lib/yearRecap';
 
 import { StatsOverviewTab } from '../components/stats/StatsOverviewTab';
 import { StatsYearsTab } from '../components/stats/StatsYearsTab';
@@ -91,6 +93,11 @@ export const StatsPage: React.FC = () => {
     return Array.from(set).sort().reverse();
   }, [sessions]);
 
+  const latestRecapYear = useMemo(
+    () => getAvailableRecapYears(sessions)[0],
+    [sessions]
+  );
+
   // Total play time in hours across all sessions (unified with HomePage)
   const totalHoursPlayed = useMemo(() => getTotalPlayHours(sessions), [sessions]);
 
@@ -113,6 +120,17 @@ export const StatsPage: React.FC = () => {
             <div className="text-xs font-mono px-3 py-1.5 rounded-xl bg-[var(--card-2)] border border-[var(--line)] text-[var(--accent)] font-semibold w-fit">
               Total: <strong>{formatNumber(sessions.length)}</strong> {sessions.length === 1 ? 'session' : 'sessions'} · <strong>{formatNumber(totalHoursPlayed)}h</strong> played
             </div>
+
+            {latestRecapYear !== undefined && (
+              <Link
+                to={`/recap/${latestRecapYear}`}
+                className="inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1.5 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] text-xs font-bold transition-all active:scale-95 shadow-xs whitespace-nowrap"
+                title={`Open ${latestRecapYear} Year-in-Review`}
+              >
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <span>Tổng kết {latestRecapYear}</span>
+              </Link>
+            )}
 
             <button
               type="button"

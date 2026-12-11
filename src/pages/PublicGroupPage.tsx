@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowUpRight, Clock, Dices, Swords, Trophy, Users } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Clock, Dices, Sparkles, Swords, Trophy, Users } from 'lucide-react';
 import { Card } from '../components/ui/Card';
 import { PlayerAvatar } from '../components/player/PlayerAvatar';
 import { StatsPlayersTab } from '../components/stats/StatsPlayersTab';
@@ -16,6 +16,7 @@ import {
   isCompletedResultSession,
   pluralize,
 } from '../lib/utils';
+import { getAvailableRecapYears } from '../lib/yearRecap';
 import { PageTransition } from '../components/layout/PageTransition';
 
 export const PublicGroupPage: React.FC = () => {
@@ -33,6 +34,11 @@ export const PublicGroupPage: React.FC = () => {
 
   const completedSessions = useMemo(
     () => sessions.filter(isCompletedResultSession),
+    [sessions]
+  );
+
+  const latestRecapYear = useMemo(
+    () => getAvailableRecapYears(sessions)[0],
     [sessions]
   );
 
@@ -221,6 +227,36 @@ export const PublicGroupPage: React.FC = () => {
             </div>
           )}
         </Card>
+
+        {/* Editorial Year-in-Review Banner */}
+        {latestRecapYear !== undefined && (
+          <Link
+            to={`/view/${encodeURIComponent(slug)}/recap/${latestRecapYear}`}
+            className="group block rounded-3xl p-5 sm:p-6 bg-[var(--card)] hover:bg-[var(--card-2)]/75 border border-[var(--line)] hover:border-[var(--accent)]/50 shadow-xs transition-all"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1 min-w-0">
+                <p className="inline-flex items-center gap-1.5 text-[11px] font-mono font-bold uppercase tracking-[0.14em] text-[var(--accent)]">
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  <span>NIÊN GIÁM BÀN CHƠI · {latestRecapYear}</span>
+                </p>
+                <h2
+                  className="font-black text-xl sm:text-2xl text-[var(--ink)] tracking-tight leading-snug group-hover:text-[var(--accent)] transition-colors"
+                  style={{ fontFamily: '"Playfair Display", Georgia, serif' }}
+                >
+                  {latestRecapYear} IN REVIEW — Tổng kết năm của nhóm
+                </h2>
+                <p className="text-xs sm:text-sm text-[var(--muted)] leading-relaxed">
+                  Xem nhịp điệu 12 tháng, Bảng vàng giải thưởng, Kỳ phùng địch thủ và Hộ chiếu từng thành viên.
+                </p>
+              </div>
+              <span className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl bg-[var(--accent)] group-hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] text-xs sm:text-sm font-display font-bold whitespace-nowrap shrink-0 transition-colors shadow-xs">
+                <span>Xem Tổng kết {latestRecapYear}</span>
+                <ArrowRight className="w-4 h-4 shrink-0 group-hover:translate-x-0.5 transition-transform" />
+              </span>
+            </div>
+          </Link>
+        )}
 
         {/* Leaderboard + 5 Group Crowns + H2H Comparison */}
         <StatsPlayersTab

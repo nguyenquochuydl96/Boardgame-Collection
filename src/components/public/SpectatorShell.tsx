@@ -80,6 +80,9 @@ export const SpectatorShell: React.FC = () => {
   const { slug: rawSlug } = useParams<{ slug: string }>();
   const slug = normalizePublicSlug(rawSlug || '') || DEFAULT_PUBLIC_SLUG;
   const isPlayerRoute = Boolean(useMatch('/view/:slug/players/:playerId'));
+  const isRecapRoute =
+    Boolean(useMatch('/view/:slug/recap')) || Boolean(useMatch('/view/:slug/recap/:year'));
+  const isSubRoute = isPlayerRoute || isRecapRoute;
 
   const [entry, setEntry] = useState<CachedSnapshotEntry | null>(
     () => snapshotMemoryCache.get(slug) ?? null
@@ -167,7 +170,7 @@ export const SpectatorShell: React.FC = () => {
         <header className="sticky top-0 z-30 border-b border-[var(--line)] bg-[var(--bg)]/90 backdrop-blur-md">
           <div className="max-w-6xl mx-auto px-3.5 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-2.5">
             <div className="flex items-center gap-2 min-w-0">
-              {isPlayerRoute ? (
+              {isSubRoute ? (
                 <Link
                   to={buildPublicSpectatorRoute(slug)}
                   className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1.5 rounded-xl bg-[var(--card)] hover:bg-[var(--card-2)] border border-[var(--line)] text-xs font-bold text-[var(--ink)] transition-colors shrink-0"

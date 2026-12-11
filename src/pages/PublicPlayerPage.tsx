@@ -9,6 +9,7 @@ import {
   Heart,
   Quote,
   Skull,
+  Sparkles,
   Trophy,
 } from 'lucide-react';
 import { PageTransition } from '../components/layout/PageTransition';
@@ -31,7 +32,9 @@ import {
   getSessionWinners,
   isCompletedResultSession,
   toLocalCalendarDate,
+  toLocalYearMonth,
 } from '../lib/utils';
+import { getAvailableRecapYears } from '../lib/yearRecap';
 import {
   GAME_SPOTLIGHT_MIN_PLAYS,
   RIVALRY_MIN_SHARED_PLAYS,
@@ -78,6 +81,19 @@ export const PublicPlayerPage: React.FC = () => {
       )
       .sort((a, b) => (b.datePlayed || '').localeCompare(a.datePlayed || ''));
   }, [allSessions, player]);
+
+  const latestRecapYear = useMemo(
+    () => getAvailableRecapYears(allSessions)[0],
+    [allSessions]
+  );
+
+  const hasPlayedInLatestRecapYear = useMemo(() => {
+    if (!player || latestRecapYear === undefined) return false;
+    return playerSessions.some((s) => {
+      const ym = toLocalYearMonth(s.datePlayed || s.createdAt);
+      return ym !== null && Number(ym.year) === latestRecapYear;
+    });
+  }, [player, latestRecapYear, playerSessions]);
 
   const memberSinceDate = useMemo(() => {
     if (!player) return undefined;
@@ -348,6 +364,21 @@ export const PublicPlayerPage: React.FC = () => {
                 <Calendar className="w-3.5 h-3.5 text-purple-500 dark:text-purple-400" />
                 Member since {formatDate(memberSinceDate)}
               </p>
+
+              {latestRecapYear !== undefined && hasPlayedInLatestRecapYear && (
+                <div className="pt-1.5">
+                  <Link
+                    to={`/view/${encodeURIComponent(slug)}/recap/${latestRecapYear}?player=${encodeURIComponent(player.id)}`}
+                    className="inline-flex items-center gap-2 min-h-[40px] px-3.5 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] text-xs font-display font-bold transition-all active:scale-95 shadow-xs"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      Xem Tổng kết {latestRecapYear} của {player.name}
+                    </span>
+                    <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                  </Link>
+                </div>
+              )}
             </div>
           </div>
 
