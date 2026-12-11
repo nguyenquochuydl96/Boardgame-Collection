@@ -364,6 +364,7 @@ function createEphemeralSupabaseClient(url: string, anonKey: string): SupabaseCl
     auth: {
       persistSession: false,
       autoRefreshToken: false,
+      detectSessionInUrl: false,
     },
   });
 }
@@ -413,7 +414,7 @@ export async function publishPublicSnapshot({
   games: readonly BoardGame[];
   players: readonly Player[];
   sessions: readonly PlaySession[];
-  client?: Pick<SupabaseClient, 'rpc'> | PublicRpcClient;
+  client?: SupabaseClient | Pick<SupabaseClient, 'rpc'> | PublicRpcClient;
   compressAvatar?: (avatar?: string) => Promise<string | undefined>;
 }): Promise<PublishPublicSnapshotResult> {
   try {

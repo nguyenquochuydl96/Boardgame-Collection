@@ -17,7 +17,6 @@ export interface SyncBaseline {
 
 export const DEFAULT_SUPABASE_URL = 'https://xxwdasgmfrseisbcarza.supabase.co';
 export const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_exmu-e2HUcITKdY02X-P6Q_BeX0v3z0';
-export const DEFAULT_VAULT_ID = 'huy-vault-2026';
 export const DEFAULT_PUBLIC_SLUG = 'bg-crew';
 
 export interface SyncStore {
@@ -56,15 +55,15 @@ export const useSyncStore = create<SyncStore>()(
     (set) => ({
       supabaseUrl: (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPABASE_URL) || DEFAULT_SUPABASE_URL,
       supabaseAnonKey: (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPABASE_ANON_KEY) || DEFAULT_SUPABASE_ANON_KEY,
-      vaultId: (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPABASE_VAULT_ID) || DEFAULT_VAULT_ID,
+      vaultId: '',
       publicSlug: DEFAULT_PUBLIC_SLUG,
       lastPublicPublishedAt: null,
-      autoSync: true,
-      isEnabled: true,
+      autoSync: false,
+      isEnabled: false,
       hasManuallyDisconnected: false,
       hasCompletedInitialPull: false,
       lastSyncedAt: null,
-      syncStatus: 'idle',
+      syncStatus: 'disabled',
       errorMessage: null,
       syncConflict: null,
       syncBaseline: null,
@@ -73,21 +72,26 @@ export const useSyncStore = create<SyncStore>()(
 
       setCredentials: (url, anonKey, vaultId) => set((state) => {
         const nextUrl = url.trim();
+        const nextKey = anonKey.trim();
         const nextId = vaultId.trim();
         const changed = state.supabaseUrl !== nextUrl || state.vaultId !== nextId;
+        const nextEnabled = Boolean(nextUrl && nextKey && nextId);
         return {
           supabaseUrl: nextUrl,
-          supabaseAnonKey: anonKey.trim(),
+          supabaseAnonKey: nextKey,
           vaultId: nextId,
-          isEnabled: Boolean(nextUrl && anonKey.trim() && nextId),
+          isEnabled: nextEnabled,
+          autoSync: nextEnabled ? (state.isEnabled ? state.autoSync : true) : false,
           hasManuallyDisconnected: false,
           ...(changed ? {
             hasCompletedInitialPull: false,
             lastSyncedAt: null,
             syncBaseline: null,
             syncConflict: null,
-            syncStatus: state.pendingChanges ? 'pending' as const : 'idle' as const,
+            syncStatus: !nextEnabled ? 'disabled' as const : state.pendingChanges ? 'pending' as const : 'idle' as const,
             errorMessage: null,
+          } : !nextEnabled ? {
+            syncStatus: 'disabled' as const,
           } : {}),
         };
       }),
@@ -152,9 +156,10 @@ export const useSyncStore = create<SyncStore>()(
           if (!state.hasManuallyDisconnected && !state.supabaseUrl) {
             state.supabaseUrl = DEFAULT_SUPABASE_URL;
             state.supabaseAnonKey = DEFAULT_SUPABASE_ANON_KEY;
-            state.vaultId = DEFAULT_VAULT_ID;
-            state.isEnabled = true;
-            state.autoSync = true;
+          }
+          if (!state.vaultId || !state.supabaseUrl || !state.supabaseAnonKey) {
+            state.isEnabled = false;
+            state.autoSync = false;
           }
           if (!state.publicSlug) {
             state.publicSlug = DEFAULT_PUBLIC_SLUG;

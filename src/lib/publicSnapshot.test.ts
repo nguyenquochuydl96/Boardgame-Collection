@@ -432,3 +432,46 @@ test('publishPublicSnapshot & fetchPublicSnapshot handle RPC errors gracefully a
     assert.equal(fetchRes.payload.players[0].avatar, 'data:image/webp;base64,TINY');
   }
 });
+
+test('publishPublicSnapshot delegates RPC call directly to provided authenticated client', async () => {
+  const rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
+  const authedClient = {
+    auth: {
+      getSession: async () => ({
+        data: { session: { user: { id: 'owner-1' } } },
+        error: null,
+      }),
+    },
+    rpc: async (fn: string, args: Record<string, unknown>) => {
+      rpcCalls.push({ fn, args });
+      return {
+        data: [{ slug: String(args['p_slug']), updated_at: '2026-12-11T02:00:00.000Z' }],
+        error: null,
+      };
+    },
+  };
+
+  const game = makeGame({ id: 'g1', name: 'Dune' });
+  const player = makePlayer({ id: 'p1', name: 'Heo' });
+  const session = makeSession('s1', game, [
+    { id: 'p1', name: 'Heo', score: 10, isWinner: true },
+  ]);
+
+  const res = await publishPublicSnapshot({
+    supabaseUrl: 'https://sync.test.invalid',
+    supabaseAnonKey: 'fake-anon-key',
+    vaultId: 'owner-vault',
+    slug: 'bg-crew',
+    games: [game],
+    players: [player],
+    sessions: [session],
+    client: authedClient,
+    compressAvatar: async (avatar) => avatar,
+  });
+
+  assert.equal(res.success, true);
+  assert.equal(rpcCalls.length, 1);
+  assert.equal(rpcCalls[0].fn, 'publish_public_snapshot');
+  assert.equal(rpcCalls[0].args['p_slug'], 'bg-crew');
+  assert.equal(rpcCalls[0].args['p_vault_id'], 'owner-vault');
+});

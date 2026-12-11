@@ -136,6 +136,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const hasKnownBaseline = useSyncStore((s) => Boolean(s.syncBaseline));
   const pendingChanges = useSyncStore((s) => s.pendingChanges);
   const syncConflict = useSyncStore((s) => s.syncConflict);
+  const [hasAuthSession, setHasAuthSession] = useState(false);
   const [conflictDeferred, setConflictDeferred] = useState(false);
   const conflictActive = syncStatus === 'conflict' || Boolean(syncConflict);
   const conflictDetails: SyncConflict = syncConflict ?? {
@@ -225,22 +226,74 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     }
   }, []);
 
-  // Check 1-click mobile import parameters and setup sync listeners
+  // Parse 1-click mobile sync parameters once on mount
   useEffect(() => {
     let isCancelled = false;
-    let unsubscribeRealtime: (() => void) | null = null;
-
     import('../../lib/supabaseSync').then((sync) => {
       if (isCancelled) return;
       const importedFromUrl = sync.checkUrlSyncParameters();
       if (importedFromUrl) {
         setShowSyncModal(true);
-      } else if (isSyncEnabled && autoSync) {
-        const localGamesCount = useGameStore.getState().games.length;
-        const localSessionsCount = useSessionStore.getState().sessions.length;
-        const isLocalEmpty = localGamesCount === 0 && localSessionsCount === 0;
-        sync.pullVaultFromCloud(isLocalEmpty ? 'replace' : 'merge');
       }
+    });
+    return () => {
+      isCancelled = true;
+    };
+  }, []);
+
+  // Track Supabase Auth owner session; never initialize network client until sync & vaultId are configured
+  useEffect(() => {
+    if (!isSyncEnabled || !supabaseUrl || !supabaseAnonKey || !vaultId) {
+      setHasAuthSession(false);
+      return;
+    }
+
+    let isCancelled = false;
+    let unsubscribeAuth: (() => void) | null = null;
+
+    import('../../lib/supabaseSync').then((sync) => {
+      if (isCancelled) return;
+      void sync.getVaultAuthSession({ supabaseUrl, supabaseAnonKey }).then((session) => {
+        if (!isCancelled) {
+          setHasAuthSession(Boolean(session));
+        }
+      });
+      const unsub = sync.subscribeVaultAuthState(
+        (session) => {
+          if (!isCancelled) {
+            setHasAuthSession(Boolean(session));
+          }
+        },
+        { supabaseUrl, supabaseAnonKey }
+      );
+      if (isCancelled) {
+        unsub();
+      } else {
+        unsubscribeAuth = unsub;
+      }
+    });
+
+    return () => {
+      isCancelled = true;
+      if (unsubscribeAuth) {
+        unsubscribeAuth();
+      }
+    };
+  }, [isSyncEnabled, supabaseUrl, supabaseAnonKey, vaultId]);
+
+  // Setup initial pull and Realtime listener only when configured AND signed in as Owner
+  useEffect(() => {
+    if (!isSyncEnabled || !autoSync || !vaultId || !hasAuthSession) return;
+
+    let isCancelled = false;
+    let unsubscribeRealtime: (() => void) | null = null;
+
+    import('../../lib/supabaseSync').then((sync) => {
+      if (isCancelled) return;
+      const localGamesCount = useGameStore.getState().games.length;
+      const localSessionsCount = useSessionStore.getState().sessions.length;
+      const isLocalEmpty = localGamesCount === 0 && localSessionsCount === 0;
+      void sync.pullVaultFromCloud(isLocalEmpty ? 'replace' : 'merge');
 
       const unsub = sync.startVaultRealtimeSubscription();
       if (isCancelled) {
@@ -256,11 +309,11 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         unsubscribeRealtime();
       }
     };
-  }, [isSyncEnabled, autoSync, supabaseUrl, supabaseAnonKey, vaultId]);
+  }, [isSyncEnabled, autoSync, supabaseUrl, supabaseAnonKey, vaultId, hasAuthSession]);
 
-  // Debounced auto-push when stores change locally
+  // Debounced auto-push when stores change locally (requires Owner Auth session)
   useEffect(() => {
-    if (!isSyncEnabled || !autoSync) return;
+    if (!isSyncEnabled || !autoSync || !vaultId || !hasAuthSession) return;
 
     let timer: ReturnType<typeof setTimeout> | null = null;
 
@@ -323,14 +376,14 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       unsubPlayers();
       unsubLocations();
     };
-  }, [isSyncEnabled, autoSync]);
+  }, [isSyncEnabled, autoSync, vaultId, hasAuthSession]);
 
-  // Resume pending push or verify cloud state when returning online
+  // Resume pending push or verify cloud state when returning online (requires Owner Auth session)
   useEffect(() => {
     const wasOnline = wasOnlineRef.current;
     wasOnlineRef.current = isOnline;
     if (!isOnline || wasOnline) return;
-    if (!isSyncEnabled || !autoSync || conflictActive) return;
+    if (!isSyncEnabled || !autoSync || !vaultId || !hasAuthSession || conflictActive) return;
 
     import('../../lib/supabaseSync').then((sync) => {
       if (isSyncApplyingRemote()) return;
@@ -352,7 +405,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         sync.pullVaultFromCloud(localGames === 0 && localSessions === 0 ? 'replace' : 'merge');
       }
     });
-  }, [isOnline, isSyncEnabled, autoSync, conflictActive]);
+  }, [isOnline, isSyncEnabled, autoSync, vaultId, hasAuthSession, conflictActive]);
 
   useEffect(() => {
     const handleOpenInstall = () => setShowInstallModal(true);

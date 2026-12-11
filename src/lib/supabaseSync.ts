@@ -1,5 +1,9 @@
 import { createClient, SupabaseClient, RealtimeChannel } from '@supabase/supabase-js';
-import { useSyncStore } from '../store/useSyncStore';
+import {
+  useSyncStore,
+  DEFAULT_SUPABASE_URL,
+  DEFAULT_SUPABASE_ANON_KEY,
+} from '../store/useSyncStore';
 import { useGameStore } from '../store/useGameStore';
 import { useSessionStore } from '../store/useSessionStore';
 import { usePlayerStore } from '../store/usePlayerStore';
@@ -154,18 +158,24 @@ CREATE TABLE IF NOT EXISTS public.vaults (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
--- 2. Enable Row Level Security (RLS)
+-- 2. Enable Row Level Security (RLS) & lock vaults to authenticated owner
 ALTER TABLE public.vaults ENABLE ROW LEVEL SECURITY;
 
--- 3. Allow read, insert, and update operations by vault_id
+REVOKE ALL ON public.vaults FROM anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.vaults TO authenticated;
+
+-- 3. Allow read, insert, and update operations only for authenticated owner
 DROP POLICY IF EXISTS "Allow all operations with vault_id" ON public.vaults;
-CREATE POLICY "Allow all operations with vault_id" ON public.vaults
-  FOR ALL USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "Allow authenticated owner full access to vaults" ON public.vaults;
+CREATE POLICY "Allow authenticated owner full access to vaults" ON public.vaults
+  FOR ALL TO authenticated
+  USING (auth.uid() IS NOT NULL)
+  WITH CHECK (auth.uid() IS NOT NULL);
 
 -- 4. Enable Supabase Realtime for instant multi-device syncing
 ALTER PUBLICATION supabase_realtime ADD TABLE vaults;
 
--- 5. Public Spectator View (Read-Only snapshot table + owner RPC)
+-- 5. Public Spectator View (Read-Only snapshot table + authenticated owner RPC)
 CREATE TABLE IF NOT EXISTS public.public_snapshots (
   slug text PRIMARY KEY,
   vault_id text NOT NULL,
@@ -195,6 +205,9 @@ AS $$
 DECLARE
   v_now timestamptz := now();
 BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
   IF p_slug IS NULL OR length(trim(p_slug)) < 3 OR trim(p_slug) !~ '^[a-z0-9][a-z0-9-]*[a-z0-9]$' THEN
     RAISE EXCEPTION 'Invalid public slug';
   END IF;
@@ -221,11 +234,64 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION public.publish_public_snapshot(text, text, jsonb) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.publish_public_snapshot(text, text, jsonb) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.publish_public_snapshot(text, text, jsonb) FROM anon;
+GRANT EXECUTE ON FUNCTION public.publish_public_snapshot(text, text, jsonb) TO authenticated;
 `;
 
+export interface VaultAuthSessionInfo {
+  userId: string;
+  email: string | null;
+}
+
+const AUTH_REQUIRED_MESSAGE = 'Owner sign-in is required to sync with Supabase.';
+
+function getOrCreateSupabaseClient(url?: string, anonKey?: string): SupabaseClient | null {
+  const cleanUrl = (url || '').trim();
+  const cleanKey = (anonKey || '').trim();
+  if (!cleanUrl || !cleanKey) {
+    return null;
+  }
+
+  if (cachedClient && cachedUrl === cleanUrl && cachedKey === cleanKey) {
+    return cachedClient;
+  }
+
+  if (activeChannel && cachedClient) {
+    try {
+      void cachedClient.removeChannel(activeChannel);
+    } catch {
+      // Ignore cleanup errors when rotating client credentials
+    }
+    activeChannel = null;
+  }
+
+  try {
+    cachedClient = createClient(cleanUrl, cleanKey, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: false,
+      },
+      realtime: { params: { eventsPerSecond: 10 } },
+    });
+    cachedUrl = cleanUrl;
+    cachedKey = cleanKey;
+    return cachedClient;
+  } catch (err) {
+    console.error('Failed to initialize Supabase client:', err);
+    return null;
+  }
+}
+
+function resolveAuthClient(credentials?: { supabaseUrl?: string; supabaseAnonKey?: string }): SupabaseClient | null {
+  const state = useSyncStore.getState();
+  const url = (credentials?.supabaseUrl || state.supabaseUrl || DEFAULT_SUPABASE_URL).trim();
+  const key = (credentials?.supabaseAnonKey || state.supabaseAnonKey || DEFAULT_SUPABASE_ANON_KEY).trim();
+  return getOrCreateSupabaseClient(url, key);
+}
+
 /**
- * Get or create Supabase client instance
+ * Get or create shared authenticated Supabase client instance for active vault sync
  */
 export function getSupabaseClient(): SupabaseClient | null {
   const { supabaseUrl, supabaseAnonKey, isEnabled } = useSyncStore.getState();
@@ -234,21 +300,132 @@ export function getSupabaseClient(): SupabaseClient | null {
     return null;
   }
 
-  if (cachedClient && cachedUrl === supabaseUrl && cachedKey === supabaseAnonKey) {
-    return cachedClient;
-  }
+  return getOrCreateSupabaseClient(supabaseUrl, supabaseAnonKey);
+}
 
+export function stopVaultRealtimeSubscription(): void {
+  if (activeChannel && cachedClient) {
+    try {
+      void cachedClient.removeChannel(activeChannel);
+    } catch {
+      // Ignore channel cleanup failure
+    }
+  }
+  activeChannel = null;
+}
+
+export async function getVaultAuthSession(
+  credentials?: { supabaseUrl?: string; supabaseAnonKey?: string }
+): Promise<VaultAuthSessionInfo | null> {
+  const client = resolveAuthClient(credentials);
+  if (!client) return null;
   try {
-    cachedClient = createClient(supabaseUrl, supabaseAnonKey, {
-      auth: { persistSession: false },
-      realtime: { params: { eventsPerSecond: 10 } },
-    });
-    cachedUrl = supabaseUrl;
-    cachedKey = supabaseAnonKey;
-    return cachedClient;
-  } catch (err) {
-    console.error('Failed to initialize Supabase client:', err);
+    const { data, error } = await client.auth.getSession();
+    const user = !error ? data?.session?.user : null;
+    if (!user?.id) return null;
+    return {
+      userId: user.id,
+      email: typeof user.email === 'string' ? user.email : null,
+    };
+  } catch {
     return null;
+  }
+}
+
+export async function signInVaultOwner(
+  email: string,
+  password: string,
+  credentials?: { supabaseUrl?: string; supabaseAnonKey?: string }
+): Promise<{ success: true; session: VaultAuthSessionInfo } | { success: false; error: string }> {
+  const cleanEmail = email.trim();
+  if (!cleanEmail || !password) {
+    return { success: false, error: 'Please enter both email and password.' };
+  }
+  const client = resolveAuthClient(credentials);
+  if (!client) {
+    return { success: false, error: 'Supabase URL and Anon Key are required before signing in.' };
+  }
+  try {
+    const { data, error } = await client.auth.signInWithPassword({
+      email: cleanEmail,
+      password,
+    });
+    if (error) {
+      return { success: false, error: error.message || 'Sign-in failed.' };
+    }
+    const user = data?.user || data?.session?.user;
+    if (!user?.id) {
+      return { success: false, error: 'Sign-in did not return an authenticated session.' };
+    }
+    return {
+      success: true,
+      session: {
+        userId: user.id,
+        email: typeof user.email === 'string' ? user.email : cleanEmail,
+      },
+    };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : 'Sign-in failed.',
+    };
+  }
+}
+
+export async function signOutVaultOwner(
+  credentials?: { supabaseUrl?: string; supabaseAnonKey?: string }
+): Promise<{ success: boolean; error?: string }> {
+  stopVaultRealtimeSubscription();
+  const client = resolveAuthClient(credentials);
+  if (!client) return { success: true };
+  try {
+    const { error } = await client.auth.signOut();
+    if (error) {
+      return { success: false, error: error.message || 'Sign-out failed.' };
+    }
+    return { success: true };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : 'Sign-out failed.',
+    };
+  }
+}
+
+export function subscribeVaultAuthState(
+  listener: (session: VaultAuthSessionInfo | null) => void,
+  credentials?: { supabaseUrl?: string; supabaseAnonKey?: string }
+): () => void {
+  const client = resolveAuthClient(credentials);
+  if (!client || typeof client.auth?.onAuthStateChange !== 'function') {
+    return () => {};
+  }
+  const { data } = client.auth.onAuthStateChange((_event, session) => {
+    const user = session?.user;
+    listener(
+      user?.id
+        ? {
+            userId: user.id,
+            email: typeof user.email === 'string' ? user.email : null,
+          }
+        : null
+    );
+  });
+  return () => {
+    try {
+      data?.subscription?.unsubscribe();
+    } catch {
+      // Ignore unsubscribe errors
+    }
+  };
+}
+
+async function hasActiveAuthSession(client: SupabaseClient): Promise<boolean> {
+  try {
+    const { data, error } = await client.auth.getSession();
+    return Boolean(!error && data?.session?.user?.id);
+  } catch {
+    return false;
   }
 }
 
@@ -260,9 +437,13 @@ export async function testSupabaseConnection(
   anonKey: string
 ): Promise<{ success: boolean; message: string }> {
   try {
-    const testClient = createClient(url, anonKey, {
-      auth: { persistSession: false },
-    });
+    const testClient = getOrCreateSupabaseClient(url, anonKey);
+    if (!testClient) {
+      return {
+        success: false,
+        message: 'Supabase URL and Anon Key are required.',
+      };
+    }
 
     const { error } = await testClient.from('vaults').select('vault_id').limit(1);
 
@@ -272,6 +453,12 @@ export async function testSupabaseConnection(
           success: false,
           message:
             'Connected to Supabase, but the "vaults" table was not found. Please run the SQL setup script in your Supabase SQL editor.',
+        };
+      }
+      if (error.code === '42501') {
+        return {
+          success: true,
+          message: 'Connected to Supabase. Sign in with your Owner account to sync.',
         };
       }
       return {
@@ -353,8 +540,8 @@ async function processIncomingMedia(
   return { players: processedPlayers, sessions: processedSessions };
 }
 
-type SyncResult = { success: boolean; error?: string };
-type PullResult = SyncResult & { count?: { games: number; sessions: number; players: number } };
+export type SyncResult = { success: boolean; error?: string; authRequired?: boolean };
+export type PullResult = SyncResult & { count?: { games: number; sessions: number; players: number } };
 type Scope = { url: string; vaultId: string; key: string };
 type LocalData = { games: BoardGame[]; sessions: PlaySession[]; players: Player[]; locations: GameLocation[] };
 
@@ -531,22 +718,27 @@ function triggerBestEffortPublicPublish(
   const { publicSlug } = useSyncStore.getState();
   if (!publicSlug || !scope.vaultId) return;
   const client = getSupabaseClient();
-  void publishPublicSnapshot({
-    supabaseUrl: scope.url,
-    supabaseAnonKey: scope.key,
-    vaultId: scope.vaultId,
-    slug: publicSlug,
-    games: data.games,
-    players: data.players,
-    sessions: data.sessions,
-    client: client ?? undefined,
-  })
-    .then((res) => {
+  if (!client) return;
+  void (async () => {
+    try {
+      if (!(await hasActiveAuthSession(client))) return;
+      const res = await publishPublicSnapshot({
+        supabaseUrl: scope.url,
+        supabaseAnonKey: scope.key,
+        vaultId: scope.vaultId,
+        slug: publicSlug,
+        games: data.games,
+        players: data.players,
+        sessions: data.sessions,
+        client,
+      });
       if (res.success && scopeMatches(scope)) {
         useSyncStore.getState().setLastPublicPublishedAt(res.updatedAt);
       }
-    })
-    .catch(() => {});
+    } catch {
+      // Best-effort only: never interrupt main sync or toggle pendingChanges
+    }
+  })();
 }
 
 async function pushImpl(scope: Scope): Promise<SyncResult> {
@@ -554,6 +746,9 @@ async function pushImpl(scope: Scope): Promise<SyncResult> {
     requireScope(scope);
     const client = getSupabaseClient();
     if (!client || !scope.vaultId) throw new Error('Sync is not configured or disabled');
+    if (!(await hasActiveAuthSession(client))) {
+      return { success: false, authRequired: true, error: AUTH_REQUIRED_MESSAGE };
+    }
     const state = useSyncStore.getState();
     if (state.syncConflict) return { success: false, error: state.syncConflict.reason };
     if (isSyncApplyingRemote()) throw new Error('A remote collection is being applied');
@@ -654,6 +849,9 @@ async function pullImpl(
     requireScope(scope);
     const client = getSupabaseClient();
     if (!client || !scope.vaultId) throw new Error('Sync is not configured');
+    if (!(await hasActiveAuthSession(client))) {
+      return { success: false, authRequired: true, error: AUTH_REQUIRED_MESSAGE };
+    }
     const state = useSyncStore.getState();
     if (state.syncConflict) return { success: false, error: state.syncConflict.reason };
     const revision = state.localRevision;
@@ -710,6 +908,9 @@ export function resolveSyncConflict(choice: 'cloud' | 'local' | 'later'): Promis
       if (choice !== 'cloud' && choice !== 'local') throw new Error('Invalid conflict choice');
       const client = getSupabaseClient();
       if (!client) throw new Error('Sync is not configured');
+      if (!(await hasActiveAuthSession(client))) {
+        return { success: false, authRequired: true, error: AUTH_REQUIRED_MESSAGE };
+      }
       const expected = state.syncConflict.remoteUpdatedAt;
       const revision = state.localRevision;
       const before = snapshotLocal();
@@ -760,25 +961,38 @@ export function startVaultRealtimeSubscription(): () => void {
   const scope = currentScope();
   const { isEnabled, autoSync } = useSyncStore.getState();
   if (!client || !isEnabled || !scope.vaultId || !autoSync) return () => {};
-  if (activeChannel) client.removeChannel(activeChannel);
-  const channel = client.channel(`vault-${scope.vaultId}`)
-    .on('postgres_changes', {
-      event: '*', schema: 'public', table: 'vaults', filter: `vault_id=eq.${scope.vaultId}`,
-    }, () => {
-      if (scopeMatches(scope)) void serialize(() => pullImpl(scope, 'replace'));
-    })
-    .subscribe((status) => {
-      if (!scopeMatches(scope)) return;
-      if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-        const state = useSyncStore.getState();
-        state.setSyncStatus(state.syncConflict ? 'conflict' : 'offline', 'Realtime sync channel disconnected');
-      }
-      // Subscribing is not proof that any data was read or written.
-    });
-  activeChannel = channel;
+
+  let disposed = false;
+  let subscribedChannel: RealtimeChannel | null = null;
+
+  void hasActiveAuthSession(client).then((authed) => {
+    if (disposed || !authed || !scopeMatches(scope)) return;
+    if (activeChannel) client.removeChannel(activeChannel);
+    const channel = client.channel(`vault-${scope.vaultId}`)
+      .on('postgres_changes', {
+        event: '*', schema: 'public', table: 'vaults', filter: `vault_id=eq.${scope.vaultId}`,
+      }, () => {
+        if (scopeMatches(scope)) void serialize(() => pullImpl(scope, 'replace'));
+      })
+      .subscribe((status) => {
+        if (!scopeMatches(scope)) return;
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          const state = useSyncStore.getState();
+          state.setSyncStatus(state.syncConflict ? 'conflict' : 'offline', 'Realtime sync channel disconnected');
+        }
+        // Subscribing is not proof that any data was read or written.
+      });
+    subscribedChannel = channel;
+    activeChannel = channel;
+  });
+
   return () => {
-    client.removeChannel(channel);
-    if (activeChannel === channel) activeChannel = null;
+    disposed = true;
+    if (subscribedChannel) {
+      client.removeChannel(subscribedChannel);
+      if (activeChannel === subscribedChannel) activeChannel = null;
+      subscribedChannel = null;
+    }
   };
 }
 

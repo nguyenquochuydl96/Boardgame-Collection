@@ -1,5 +1,7 @@
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 
 // No request in this suite is allowed to leave the process.
 const storage = new Map<string, string>();
@@ -139,6 +141,17 @@ const { useLocationStore } = await import('../store/useLocationStore');
 const { setSyncApplyingRemote } = await import('./syncGuard');
 const { backupSyncSide, MAX_SYNC_BACKUPS } = await import('./syncPrivate');
 
+const initialFreshStoreSnapshot = {
+  vaultId: useSyncStore.getState().vaultId,
+  isEnabled: useSyncStore.getState().isEnabled,
+  autoSync: useSyncStore.getState().autoSync,
+  syncStatus: useSyncStore.getState().syncStatus,
+};
+
+let mockAuthSession: { user: { id: string; email: string } } | null = {
+  user: { id: 'owner-1', email: 'owner@test.invalid' },
+};
+
 const base = '2026-01-01T00:00:00.000Z';
 const changed = '2026-01-01T00:00:00.001Z';
 const game = (id: string) => ({ id, name: id, image: 'https://example.invalid/cover.jpg' }) as any;
@@ -166,6 +179,15 @@ beforeEach(() => {
   setSyncApplyingRemote(false);
   useSyncStore.setState({ pendingChanges: false, localRevision: 0, syncConflict: null, syncBaseline: null, lastSyncedAt: null });
   useSyncStore.getState().setCredentials(`https://sync.test.invalid/${run}`, 'fake-anon-key', 'room');
+  mockAuthSession = { user: { id: 'owner-1', email: 'owner@test.invalid' } };
+  const client: any = sync.getSupabaseClient();
+  if (client?.auth) {
+    client.auth.getSession = async () => ({ data: { session: mockAuthSession }, error: null });
+    client.auth.signOut = async () => {
+      mockAuthSession = null;
+      return { error: null };
+    };
+  }
 });
 
 async function initialPull() {
@@ -475,6 +497,10 @@ test('realtime treats close timestamps as invalidation and never applies its pay
   client.channel = () => channel;
   client.removeChannel = () => {};
   const stop = sync.startVaultRealtimeSubscription();
+  for (let i = 0; i < 20 && !callback; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 2));
+  }
+  assert.ok(callback, 'realtime channel callback should be registered once authenticated');
   callback!({ new: remote(changed, [game('untrusted-payload')]) });
   for (let i = 0; i < 50 && useSyncStore.getState().syncStatus !== 'conflict'; i++) {
     await new Promise((resolve) => setTimeout(resolve, 2));
@@ -522,4 +548,69 @@ test('pending local changes on matching baseline block default pull, while allow
   assert.equal(pending(), false);
   assert.equal(useSyncStore.getState().syncStatus, 'synced');
   assert.match(JSON.stringify(backupRows), /unwanted-local/);
+});
+
+test('fresh browser defaults disable sync and clear vaultId, with no hardcoded huy-vault-2026 in production src', () => {
+  assert.equal(initialFreshStoreSnapshot.vaultId, '');
+  assert.equal(initialFreshStoreSnapshot.isEnabled, false);
+  assert.equal(initialFreshStoreSnapshot.autoSync, false);
+  assert.equal(initialFreshStoreSnapshot.syncStatus, 'disabled');
+
+  const srcRoot = path.resolve(process.cwd(), 'src');
+  const offendingFiles: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(fullPath);
+      } else if (
+        (entry.name.endsWith('.ts') || entry.name.endsWith('.tsx')) &&
+        !entry.name.endsWith('.test.ts') &&
+        !entry.name.endsWith('.test.tsx')
+      ) {
+        const content = fs.readFileSync(fullPath, 'utf8');
+        if (content.includes('huy-vault-2026')) {
+          offendingFiles.push(path.relative(process.cwd(), fullPath));
+        }
+      }
+    }
+  };
+  walk(srcRoot);
+  assert.deepEqual(offendingFiles, []);
+});
+
+test('unauthenticated vault session safely blocks pull, push, and realtime without mutating local state', async () => {
+  addLocal('safe-local');
+  useSyncStore.setState({ pendingChanges: false, hasCompletedInitialPull: false, syncConflict: null });
+  mockAuthSession = null;
+  requests = [];
+
+  const client: any = sync.getSupabaseClient();
+  let channelCreated = false;
+  const origChannel = client.channel?.bind(client);
+  client.channel = (...args: any[]) => {
+    channelCreated = true;
+    return origChannel ? origChannel(...args) : { on: () => ({}), subscribe: () => ({}) };
+  };
+
+  const pullRes = await sync.pullVaultFromCloud('replace');
+  assert.equal(pullRes.success, false);
+  assert.equal(pullRes.authRequired, true);
+  assert.equal(requests.length, 0);
+  assert.equal(useGameStore.getState().games[0].id, 'safe-local');
+  assert.equal(pending(), false);
+  assert.equal(conflict(), null);
+  assert.equal(useSyncStore.getState().hasCompletedInitialPull, false);
+
+  const pushRes = await sync.pushVaultToCloud();
+  assert.equal(pushRes.success, false);
+  assert.equal(pushRes.authRequired, true);
+  assert.equal(requests.length, 0);
+  assert.equal(conflict(), null);
+  assert.equal(useSyncStore.getState().lastSyncedAt, null);
+
+  const stop = sync.startVaultRealtimeSubscription();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(channelCreated, false);
+  stop();
 });

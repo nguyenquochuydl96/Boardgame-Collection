@@ -17,6 +17,9 @@ import {
   Sparkles,
   Eye,
   Upload,
+  Lock,
+  LogIn,
+  LogOut,
 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { ConfirmModal } from '../ui/ConfirmModal';
@@ -30,6 +33,11 @@ import {
   testSupabaseConnection,
   generateMobileSyncLink,
   getSupabaseClient,
+  getVaultAuthSession,
+  signInVaultOwner,
+  signOutVaultOwner,
+  subscribeVaultAuthState,
+  VaultAuthSessionInfo,
   SQL_SETUP_SCRIPT,
 } from '../../lib/supabaseSync';
 import {
@@ -85,7 +93,15 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({ isOpen, onClose,
   // Form state
   const [urlInput, setUrlInput] = useState(supabaseUrl);
   const [keyInput, setKeyInput] = useState(supabaseAnonKey);
-  const [vaultInput, setVaultInput] = useState(vaultId || 'huy-vault-2026');
+  const [vaultInput, setVaultInput] = useState(vaultId || '');
+
+  // Supabase Auth (Owner Sign-In) state
+  const [authSession, setAuthSession] = useState<VaultAuthSessionInfo | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
+  const [emailInput, setEmailInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [isAuthenticating, setIsAuthenticating] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   const [isTesting, setIsTesting] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -131,13 +147,94 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({ isOpen, onClose,
     if (isOpen) {
       setUrlInput(supabaseUrl);
       setKeyInput(supabaseAnonKey);
-      setVaultInput(vaultId || 'huy-vault-2026');
+      setVaultInput(vaultId || '');
       setSlugInput(publicSlug || DEFAULT_PUBLIC_SLUG);
       setActiveTab(isEnabled ? 'status' : 'connect');
       setActionSuccess(null);
       setActionError(null);
+      setAuthError(null);
     }
   }, [isOpen, isEnabled, supabaseUrl, supabaseAnonKey, vaultId, publicSlug]);
+
+  React.useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    setAuthChecked(false);
+    void getVaultAuthSession({ supabaseUrl, supabaseAnonKey }).then((session) => {
+      if (cancelled) return;
+      setAuthSession(session);
+      setAuthChecked(true);
+    });
+    const unsubscribe = subscribeVaultAuthState(
+      (session) => {
+        if (cancelled) return;
+        setAuthSession(session);
+        setAuthChecked(true);
+      },
+      { supabaseUrl, supabaseAnonKey }
+    );
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [isOpen, supabaseUrl, supabaseAnonKey]);
+
+  const handleOwnerSignIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+    setActionError(null);
+    setActionSuccess(null);
+    setIsAuthenticating(true);
+
+    const authRes = await signInVaultOwner(emailInput, passwordInput, {
+      supabaseUrl,
+      supabaseAnonKey,
+    });
+
+    if (!authRes.success) {
+      setIsAuthenticating(false);
+      setAuthError(authRes.error);
+      return;
+    }
+
+    setAuthSession(authRes.session);
+    setAuthChecked(true);
+    setPasswordInput('');
+    setIsAuthenticating(false);
+    setActionSuccess(`Signed in as ${authRes.session.email || 'Vault Owner'}.`);
+
+    if (isEnabled && vaultId && !hasCompletedInitialPull) {
+      setIsSyncing(true);
+      const localGames = useGameStore.getState().games.length;
+      const localSessions = useSessionStore.getState().sessions.length;
+      const isLocalEmpty = localGames === 0 && localSessions === 0;
+      const pullRes = await pullVaultFromCloud(isLocalEmpty ? 'replace' : 'merge');
+      setIsSyncing(false);
+
+      if (pullRes.success) {
+        setActionSuccess(`Signed in as ${authRes.session.email || 'Vault Owner'} and synced vault.`);
+      } else if (useSyncStore.getState().syncConflict && onReviewConflict) {
+        onReviewConflict();
+      } else if (pullRes.error) {
+        setActionError(pullRes.error);
+      }
+    }
+  };
+
+  const handleOwnerSignOut = async () => {
+    setAuthError(null);
+    setActionError(null);
+    setActionSuccess(null);
+    setIsAuthenticating(true);
+    const res = await signOutVaultOwner({ supabaseUrl, supabaseAnonKey });
+    setIsAuthenticating(false);
+    if (!res.success) {
+      setAuthError(res.error || 'Could not sign out.');
+      return;
+    }
+    setAuthSession(null);
+    setActionSuccess('Signed out. Cloud sync and Realtime are paused; local data remains safe on this device.');
+  };
 
   const handleTestAndSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -172,6 +269,9 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({ isOpen, onClose,
 
     if (pullRes.success) {
       setActionSuccess('Connected. Review cloud sync status below.');
+      setActiveTab('status');
+    } else if (pullRes.authRequired) {
+      setActionSuccess('Credentials saved! Sign in with your Owner account below to start syncing.');
       setActiveTab('status');
     } else {
       setActionSuccess(null);
@@ -357,6 +457,104 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({ isOpen, onClose,
         {/* TAB 1: SYNC DASHBOARD & STATUS */}
         {activeTab === 'status' && isEnabled && (
           <div className="space-y-4">
+            {/* Owner Sign-In (Supabase Auth) */}
+            <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div
+                    className={cn(
+                      'w-8 h-8 rounded-xl flex items-center justify-center shrink-0',
+                      authSession
+                        ? 'bg-[var(--good-soft)] text-[var(--good)]'
+                        : 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                    )}
+                  >
+                    {authSession ? <ShieldCheck className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+                  </div>
+                  <div className="min-w-0">
+                    <h5 className="font-bold text-xs text-[var(--ink)]">
+                      Owner Account (Supabase Auth)
+                    </h5>
+                    <p className="text-[11px] text-[var(--text-secondary)] truncate">
+                      {authSession
+                        ? authSession.email || 'Authenticated Vault Owner'
+                        : 'Sign in required to Pull, Push, or Publish Public Snapshot.'}
+                    </p>
+                  </div>
+                </div>
+                {authSession && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={handleOwnerSignOut}
+                    disabled={isAuthenticating || isSyncing}
+                    className="shrink-0"
+                  >
+                    <LogOut className="w-3.5 h-3.5 mr-1.5" />
+                    Sign Out
+                  </Button>
+                )}
+              </div>
+
+              {authSession ? (
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--good-soft)] border border-[var(--good)]/30 text-[11px] font-bold text-[var(--good)]">
+                  <Check className="w-3 h-3" />
+                  <span>Authenticated Owner · {authSession.email || authSession.userId}</span>
+                </div>
+              ) : (
+                <form onSubmit={handleOwnerSignIn} className="space-y-2.5 pt-1">
+                  {authError && (
+                    <div className="p-2.5 rounded-xl bg-[var(--bad-soft)] border border-[var(--bad)]/30 text-[var(--bad)] text-xs flex items-start gap-2">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <span>{authError}</span>
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <Input
+                      type="email"
+                      value={emailInput}
+                      onChange={(e) => setEmailInput(e.target.value)}
+                      placeholder="owner@example.com"
+                      autoComplete="email"
+                      disabled={isAuthenticating}
+                      aria-label="Owner Email"
+                      required
+                    />
+                    <Input
+                      type="password"
+                      value={passwordInput}
+                      onChange={(e) => setPasswordInput(e.target.value)}
+                      placeholder="Owner password"
+                      autoComplete="current-password"
+                      disabled={isAuthenticating}
+                      aria-label="Owner Password"
+                      required
+                    />
+                  </div>
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="sm"
+                    disabled={isAuthenticating || !isOnline}
+                    className="w-full justify-center font-bold"
+                  >
+                    {isAuthenticating ? (
+                      <>
+                        <RefreshCw className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                        Signing In...
+                      </>
+                    ) : (
+                      <>
+                        <LogIn className="w-3.5 h-3.5 mr-1.5" />
+                        Sign In as Vault Owner
+                      </>
+                    )}
+                  </Button>
+                </form>
+              )}
+            </div>
+
             {/* Realtime Status Banner */}
             <div className="p-4 rounded-2xl bg-[var(--card-2)] border border-[var(--line)] space-y-3">
               <div className="flex items-center justify-between gap-2">
@@ -436,15 +634,22 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({ isOpen, onClose,
 
             {/* Manual Sync Actions */}
             <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-3">
-              <h5 className="font-display font-bold text-xs uppercase tracking-wider text-[var(--text-secondary)]">
-                Manual Actions
-              </h5>
+              <div className="flex items-center justify-between gap-2">
+                <h5 className="font-display font-bold text-xs uppercase tracking-wider text-[var(--text-secondary)]">
+                  Manual Actions
+                </h5>
+                {authChecked && !authSession && (
+                  <span className="text-[11px] font-semibold text-amber-600 dark:text-amber-300">
+                    Sign in required
+                  </span>
+                )}
+              </div>
               <div className="flex flex-wrap gap-2.5">
                 <Button
                   variant="primary"
                   size="sm"
                   onClick={handleManualPush}
-                  disabled={isSyncing || conflictActive || syncStatus === 'syncing'}
+                  disabled={!authSession || isSyncing || conflictActive || syncStatus === 'syncing'}
                   className="flex-1 min-w-[140px] justify-center"
                 >
                   <RefreshCw className={cn('w-3.5 h-3.5 mr-1.5', isSyncing && 'animate-spin')} />
@@ -454,7 +659,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({ isOpen, onClose,
                   variant="secondary"
                   size="sm"
                   onClick={handleManualPull}
-                  disabled={isSyncing || conflictActive || syncStatus === 'syncing'}
+                  disabled={!authSession || isSyncing || conflictActive || syncStatus === 'syncing'}
                   className="flex-1 min-w-[140px] justify-center"
                 >
                   <Cloud className="w-3.5 h-3.5 mr-1.5 text-cyan-400" />
@@ -533,11 +738,15 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({ isOpen, onClose,
                 variant="secondary"
                 size="sm"
                 onClick={handlePublishPublicNow}
-                disabled={isPublishingPublic || isSyncing || !isOnline || !slugValidation.valid}
+                disabled={!authSession || isPublishingPublic || isSyncing || !isOnline || !slugValidation.valid}
                 className="w-full justify-center font-bold"
               >
                 <Upload className={cn('w-3.5 h-3.5 mr-1.5', isPublishingPublic && 'animate-pulse')} />
-                {isPublishingPublic ? 'Publishing Snapshot...' : 'Publish Public Snapshot Now'}
+                {!authSession
+                  ? 'Sign In Above to Publish Snapshot'
+                  : isPublishingPublic
+                  ? 'Publishing Snapshot...'
+                  : 'Publish Public Snapshot Now'}
               </Button>
             </div>
 
@@ -642,14 +851,14 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({ isOpen, onClose,
                   Sync Room Code (Unique room identifier)
                 </label>
                 <Input
-                  placeholder="e.g. huy-vault-2026"
+                  placeholder="e.g. my-boardgame-vault"
                   value={vaultInput}
                   onChange={(e) => setVaultInput(e.target.value)}
                   disabled={isTesting || isSyncing}
                   required
                 />
                 <p className="text-[10px] text-[var(--text-muted)] mt-1">
-                  Choose any secret code for your collection (e.g. <code>huy-vault-2026</code>). Enter the exact same code on your phone to connect!
+                  Choose any secret code for your collection (e.g. <code>my-boardgame-vault</code>). Enter the exact same code on your phone to connect!
                 </p>
               </div>
             </div>
@@ -717,6 +926,9 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({ isOpen, onClose,
                 </li>
                 <li>
                   Go to <strong>Project Settings ➔ API</strong>, copy your <strong>Project URL</strong> and <strong>anon key</strong>, and paste them into the Connect tab!
+                </li>
+                <li>
+                  Create your Owner account in Supabase under <strong>Authentication ➔ Users ➔ Add user</strong>, then enter your credentials and sign in from the Sync Dashboard!
                 </li>
               </ol>
             </div>
@@ -813,6 +1025,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({ isOpen, onClose,
         onClose={() => setIsDisconnectConfirmOpen(false)}
         onConfirm={() => {
           setIsDisconnectConfirmOpen(false);
+          void signOutVaultOwner({ supabaseUrl, supabaseAnonKey });
           disconnect();
           setActiveTab('connect');
         }}
