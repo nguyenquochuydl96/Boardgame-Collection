@@ -378,10 +378,10 @@ test('3. applies standard 5% qualification threshold vs early-year fallback (min
   assert.equal(tinyRecap.meta.qualification.minPlaysRequired, 3);
   assert.equal(tinyRecap.meta.qualification.qualifiedPlayerCount, 0);
   assert.equal(tinyRecap.awards.mvpTableRating, null);
-  assert.equal(tinyRecap.awards.giantSlayer, null);
-  assert.equal(tinyRecap.awards.gameSpecialist, null);
   assert.equal(tinyRecap.awards.risingStar, null);
-  assert.equal(tinyRecap.awards.runnerUpRate, null);
+  assert.equal(tinyRecap.awards.secretWeapon, null);
+  assert.equal(tinyRecap.awards.bossHunter, null);
+  assert.equal(tinyRecap.awards.bigTableAce, null);
 });
 
 test('4. breakoutNewGame excludes veteran games from prior years and requires debut in target year with >= 2 plays', () => {
@@ -806,9 +806,9 @@ test('9. resolves tied rhythm peaks, marathon days, runner-ups, and player award
   assert.equal(recap.rhythm.monthly[1].isPeak, true);
   assert.equal(recap.rhythm.monthly[0].isPeak, false);
   assert.equal(recap.rhythm.marathonDay.date, '2026-02-20');
-  assert.equal(recap.awards.runnerUpRate?.playerId, 'p-a');
-  assert.equal(recap.awards.runnerUpRate?.runnerUpCount, 2);
-  assert.equal(recap.awards.runnerUpRate?.runnerUpRate, 50);
+  assert.equal(recap.dramaAwards.alwaysBridesmaid?.playerId, 'p-a');
+  assert.equal(recap.dramaAwards.alwaysBridesmaid?.runnerUpCount, 2);
+  assert.equal(recap.dramaAwards.alwaysBridesmaid?.runnerUpRate, 50);
   assert.equal(recap.awards.mvpTableRating?.playerId, 'p-a');
   assert.equal(recap.gameSpotlight.gameOfTheYear.gameId, 'g-a'); // both 2 plays, 100m -> Alpha Game < Beta Game
 });
@@ -869,156 +869,227 @@ test('10. accepts minimalist PublicSnapshot-compatible fixtures without private 
   assert.equal(recap.hero.totalPlays, 3);
   assert.equal(recap.hero.totalMinutes, 255);
   assert.equal(recap.players[0].longestWinStreak, 3);
-  assert.equal(recap.awards.runnerUpRate?.playerId, 'u2');
-  assert.equal(recap.awards.runnerUpRate?.runnerUpCount, 3);
-  assert.equal(recap.awards.runnerUpRate?.runnerUpRate, 100);
+  assert.equal(recap.dramaAwards.alwaysBridesmaid?.playerId, 'u2');
+  assert.equal(recap.dramaAwards.alwaysBridesmaid?.runnerUpCount, 3);
+  assert.equal(recap.dramaAwards.alwaysBridesmaid?.runnerUpRate, 100);
   assert.equal(recap.gameSpotlight.breakoutNewGame?.gameId, 'g-1');
   assert.equal(recap.players[0].attendanceRate, 100);
 });
 
-test('11. computes Giant Slayer (H2H vs MVP >= 5) and Game Specialist (>= 5 plays) with clean null fallbacks', () => {
+test('11. computes Secret Weapon (surgeRatio), Boss Hunter (chronological streak breaks), and Big-Table Ace (5+p rating) with clean null fallbacks', () => {
   const gAlpha = makeGame({ id: 'dune', name: 'Dune: Imperium' });
   const gBeta = makeGame({ id: 'ark', name: 'Ark Nova' });
+  const gBig = makeGame({ id: 'hit', name: 'Secret Hitler' });
   const gCoop = makeGame({ id: 'spire', name: 'Slay the Spire', scoringMode: 'coop' });
   const heo = makePlayer({ id: 'heo', name: 'Heo' });
   const hang = makePlayer({ id: 'hang', name: 'Hằng' });
   const loc = makePlayer({ id: 'loc', name: 'Lộc' });
   const huy = makePlayer({ id: 'huy', name: 'Anh Huy' });
+  const quyen = makePlayer({ id: 'quyen', name: 'Chị Quyên' });
 
-  // Under 5 meetings vs MVP and under 5 plays on any game -> giantSlayer & gameSpecialist must be null
+  // Under minimum thresholds: no >= 5 plays on any comp game, no >= 2 streaks ended, no 5p games
   const sparseSessions: PlaySession[] = [
     ...Array.from({ length: 4 }, (_, i) =>
       makeCompSession(
         `sp-${i}`,
         gAlpha,
         [
-          { id: 'heo', name: 'Heo', score: i < 3 ? 12 : 9, isWinner: i < 3 },
-          { id: 'loc', name: 'Lộc', score: i < 3 ? 10 : 12, isWinner: i >= 3 },
+          { id: 'heo', name: 'Heo', score: i < 2 ? 12 : 9, isWinner: i < 2 },
+          { id: 'loc', name: 'Lộc', score: i >= 2 ? 12 : 9, isWinner: i >= 2 },
           { id: 'hang', name: 'Hằng', score: 8, isWinner: false },
         ],
-        { datePlayed: '2026-03-01' }
+        { datePlayed: `2026-03-0${i + 1}` }
       )
     ),
-    // Co-op game with 6 wins MUST NOT count toward competitive Game Specialist
+    // Co-op game with 6 wins MUST NOT count toward Secret Weapon or Boss Hunter
     ...Array.from({ length: 6 }, (_, i) =>
       makeCoopSession(`coop-sp-${i}`, gCoop, [{ id: 'loc' }, { id: 'hang' }], true, {
-        datePlayed: '2026-03-02',
+        datePlayed: '2026-03-06',
       })
     ),
   ];
 
   const sparseRecap = computeYearRecap({
     sessions: sparseSessions,
-    games: [gAlpha, gBeta, gCoop],
-    players: [heo, hang, loc, huy],
+    games: [gAlpha, gBeta, gBig, gCoop],
+    players: [heo, hang, loc, huy, quyen],
     year: 2026,
   })!;
-  assert.equal(sparseRecap.awards.mvpTableRating?.playerId, 'heo');
-  assert.equal(sparseRecap.awards.giantSlayer, null);
-  assert.equal(sparseRecap.awards.gameSpecialist, null);
+  assert.equal(sparseRecap.awards.secretWeapon, null);
+  // sp-2 broke Heo's 2-game win streak so Loc got 1 bossKill in 4 plays -> bossHunter works when qualified; bigTableAce is null
+  assert.equal(sparseRecap.awards.bossHunter?.playerId, 'loc');
+  assert.equal(sparseRecap.awards.bossHunter?.bossKills, 1);
+  assert.equal(sparseRecap.awards.bigTableAce, null);
 
   // Full scenario:
-  // - Heo dominates 12 3p Dune games against Loc & Huy -> establishes Heo cleanly as MVP (~2.00x+ Table Rating)
-  // - Hang meets Heo 5 times on Ark Nova: wins 4, loses 1 (80% vs MVP) -> Giant Slayer
-  // - Loc plays 5 2p Ark Nova games vs Huy and wins all 5 (100%) -> Game Specialist
+  // 1) In 6 2p Dune games: Heo wins games 0,1 (gets streak=2), then Hang beats Heo in game 2 (+1 bossKill) and wins game 3 (streak=2),
+  //    then Huy wins game 4 beating Hang (+1 bossKill) and beats Hang in game 5? Let's make multi-hot-loser table!
+  // 2) Loc loses 10/10 on Dune against Hang (gives Loc low ownTableRating ~0.40x) BUT wins 4/5 2p Ark Nova games vs Huy (gameTableRating=1.60x -> surgeRatio ~4.0x!)
+  // 3) In 5 5-player Secret Hitler games, Quyen wins 3/5 (5*3/5 = 3.00x bigTableRating!) while also being qualified overall
   const fullSessions: PlaySession[] = [
-    // Heo wins 10/12 3p Dune games against Loc and Huy (~1.69x > Hang's 1.60x) -> Heo is MVP without 100% game sweep
-    ...Array.from({ length: 12 }, (_, i) => {
-      const huyWins = i >= 10;
-      return makeCompSession(
-        `mvp-d-${i}`,
+    // Heo wins 3 straight 2p Dune games vs Huy (dates 04-01..04-03) -> Heo activeWinStreak = 3
+    ...Array.from({ length: 3 }, (_, i) =>
+      makeCompSession(
+        `bh-heo-${i}`,
         gAlpha,
         [
-          { id: 'heo', name: 'Heo', score: huyWins ? 11 : 15, isWinner: !huyWins },
-          { id: 'loc', name: 'Lộc', score: 10, isWinner: false },
-          { id: 'huy', name: 'Anh Huy', score: huyWins ? 16 : 8, isWinner: huyWins },
+          { id: 'heo', score: 15, isWinner: true },
+          { id: 'huy', score: 10, isWinner: false },
         ],
-        { datePlayed: '2026-04-01' }
+        { datePlayed: `2026-04-0${i + 1}` }
+      )
+    ),
+    // Hang wins 2 straight 2p Dune games vs Huy (dates 04-04..04-05) -> Hang activeWinStreak = 2
+    ...Array.from({ length: 2 }, (_, i) =>
+      makeCompSession(
+        `bh-hang-${i}`,
+        gAlpha,
+        [
+          { id: 'hang', score: 16, isWinner: true },
+          { id: 'huy', score: 9, isWinner: false },
+        ],
+        { datePlayed: `2026-04-0${4 + i}` }
+      )
+    ),
+    // On 04-06, 3p game with BOTH Heo (streak=3) and Hang (streak=2) losing to Quyen -> Quyen snaps TWO >=2 streaks (+2 bossKills in 1 game!)
+    makeCompSession(
+      'bh-quyen-snaps-2',
+      gAlpha,
+      [
+        { id: 'quyen', score: 20, isWinner: true },
+        { id: 'heo', score: 14, isWinner: false },
+        { id: 'hang', score: 12, isWinner: false },
+      ],
+      { datePlayed: '2026-04-06' }
+    ),
+    // Loc loses 10 2p Dune games to Hang (gives Loc low ownTableRating; gives Hang high rating -> MVP)
+    ...Array.from({ length: 10 }, (_, i) =>
+      makeCompSession(
+        `sw-loss-${i}`,
+        gAlpha,
+        [
+          { id: 'hang', score: 18, isWinner: true },
+          { id: 'loc', score: 8, isWinner: false },
+        ],
+        { datePlayed: `2026-04-${String(10 + i).padStart(2, '0')}` }
+      )
+    ),
+    // Loc wins 4/5 2p Ark Nova games vs Huy (Loc Ark Rating = 1.60x; own rating = (4*2)/15 = 0.53x -> surgeRatio = 3.00x!)
+    ...Array.from({ length: 5 }, (_, i) =>
+      makeCompSession(
+        `sw-ark-${i}`,
+        gBeta,
+        [
+          { id: 'loc', score: i < 4 ? 120 : 80, isWinner: i < 4 },
+          { id: 'huy', score: i < 4 ? 90 : 115, isWinner: i >= 4 },
+        ],
+        { datePlayed: `2026-05-0${i + 1}` }
+      )
+    ),
+    // Five 5-player games where Quyen wins 3/5 and Heo wins 2/5 -> Quyen bigTableRating = 3.00x > Heo 2.00x
+    // Also gives Quyen 6 total comp plays (> 5% of 26 = 2, floor 5 -> qualified!)
+    ...Array.from({ length: 5 }, (_, i) => {
+      const quyenWins = i < 3;
+      return makeCompSession(
+        `bt-${i}`,
+        gBig,
+        [
+          { id: 'quyen', score: quyenWins ? 50 : 20, isWinner: quyenWins },
+          { id: 'heo', score: quyenWins ? 30 : 55, isWinner: !quyenWins },
+          { id: 'hang', score: 25, isWinner: false },
+          { id: 'loc', score: 15, isWinner: false },
+          { id: 'huy', score: 10, isWinner: false },
+        ],
+        { datePlayed: `2026-05-1${i}` }
       );
     }),
-    // Hang plays 5 2p Ark Nova games vs Heo: Hang wins 4, Heo wins 1 -> Hang 80% vs MVP!
-    ...Array.from({ length: 5 }, (_, i) =>
-      makeCompSession(
-        `gs-h-${i}`,
-        gBeta,
-        [
-          { id: 'hang', name: 'Hằng', score: i < 4 ? 110 : 80, isWinner: i < 4 },
-          { id: 'heo', name: 'Heo', score: i < 4 ? 85 : 105, isWinner: i >= 4 },
-        ],
-        { datePlayed: '2026-04-05' }
-      )
-    ),
-    // Loc plays 5 2p Ark Nova games vs Huy and wins all 5 (100%) -> Game Specialist!
-    ...Array.from({ length: 5 }, (_, i) =>
-      makeCompSession(
-        `spec-l-${i}`,
-        gBeta,
-        [
-          { id: 'loc', name: 'Lộc', score: 120, isWinner: true },
-          { id: 'huy', name: 'Anh Huy', score: 90, isWinner: false },
-        ],
-        { datePlayed: '2026-04-10' }
-      )
-    ),
   ];
 
   const fullRecap = computeYearRecap({
     sessions: fullSessions,
-    games: [gAlpha, gBeta, gCoop],
-    players: [heo, hang, loc, huy],
+    games: [gAlpha, gBeta, gBig, gCoop],
+    players: [heo, hang, loc, huy, quyen],
     year: 2026,
   })!;
 
-  assert.equal(fullRecap.awards.mvpTableRating?.playerId, 'heo');
-  assert.equal(fullRecap.awards.giantSlayer?.playerId, 'hang');
-  assert.equal(fullRecap.awards.giantSlayer?.mvpPlayerId, 'heo');
-  assert.equal(fullRecap.awards.giantSlayer?.mvpName, 'Heo');
-  assert.equal(fullRecap.awards.giantSlayer?.winsVsMvp, 4);
-  assert.equal(fullRecap.awards.giantSlayer?.lossesVsMvp, 1);
-  assert.equal(fullRecap.awards.giantSlayer?.tiesVsMvp, 0);
-  assert.equal(fullRecap.awards.giantSlayer?.totalVsMvp, 5);
-  assert.equal(fullRecap.awards.giantSlayer?.winRateVsMvp, 80);
+  // Secret Weapon: Loc on Ark Nova
+  assert.equal(fullRecap.awards.secretWeapon?.playerId, 'loc');
+  assert.equal(fullRecap.awards.secretWeapon?.gameId, 'ark');
+  assert.equal(fullRecap.awards.secretWeapon?.gameName, 'Ark Nova');
+  assert.equal(fullRecap.awards.secretWeapon?.thumbnail, 'https://example.invalid/ark-thumb.jpg');
+  assert.equal(fullRecap.awards.secretWeapon?.image, 'https://example.invalid/ark.jpg');
+  assert.equal(fullRecap.awards.secretWeapon?.wins, 4);
+  assert.equal(fullRecap.awards.secretWeapon?.plays, 5);
+  assert.equal(fullRecap.awards.secretWeapon?.winRate, 80);
+  assert.ok((fullRecap.awards.secretWeapon?.surgeRatio ?? 0) >= 2.5);
 
-  assert.equal(fullRecap.awards.gameSpecialist?.playerId, 'loc');
-  assert.equal(fullRecap.awards.gameSpecialist?.gameId, 'ark');
-  assert.equal(fullRecap.awards.gameSpecialist?.gameName, 'Ark Nova');
-  assert.equal(fullRecap.awards.gameSpecialist?.thumbnail, 'https://example.invalid/ark-thumb.jpg');
-  assert.equal(fullRecap.awards.gameSpecialist?.image, 'https://example.invalid/ark.jpg');
-  assert.equal(fullRecap.awards.gameSpecialist?.wins, 5);
-  assert.equal(fullRecap.awards.gameSpecialist?.plays, 5);
-  assert.equal(fullRecap.awards.gameSpecialist?.winRate, 100);
+  // Boss Hunter: Quyen got 3 kills (2 in bh-quyen-snaps-2 + Hang's 10-win streak in bt-0) across 6 plays (50%)
+  assert.equal(fullRecap.awards.bossHunter?.playerId, 'quyen');
+  assert.equal(fullRecap.awards.bossHunter?.bossKills, 3);
+  assert.equal(fullRecap.awards.bossHunter?.plays, 6);
+  assert.equal(fullRecap.awards.bossHunter?.killRate, 50);
+  assert.equal(fullRecap.awards.bossHunter?.value, 50);
+
+  // Big-Table Ace: Quyen 3/5 on 5p tables -> 3.00x
+  assert.equal(fullRecap.awards.bigTableAce?.playerId, 'quyen');
+  assert.equal(fullRecap.awards.bigTableAce?.wins, 3);
+  assert.equal(fullRecap.awards.bigTableAce?.plays, 5);
+  assert.equal(fullRecap.awards.bigTableAce?.winRate, 60);
+  assert.equal(fullRecap.awards.bigTableAce?.bigTableRating, 3);
+  assert.equal(fullRecap.awards.bigTableAce?.value, 3);
 });
 
-test('12. computes Rising Star across year - 1 vs year and handles null when no prior year or no improvement', () => {
+test('12. computes Rising Star by relative % gain across year - 1 vs year, excludes MVP, and handles nulls', () => {
   const game = makeGame({ id: 'terra', name: 'Terraforming Mars' });
   const heo = makePlayer({ id: 'heo', name: 'Heo' });
   const hang = makePlayer({ id: 'hang', name: 'Hằng' });
   const loc = makePlayer({ id: 'loc', name: 'Lộc' });
+  const huy = makePlayer({ id: 'huy', name: 'Anh Huy' });
   const rook = makePlayer({ id: 'rook', name: 'Rookie' });
 
-  // 2025: Heo wins 5/6 (strong), Loc wins 1/6 (low rating), Hang wins 0/6 (no wins in 2025), Rookie has 1 play (unqualified in 2025)
+  // 2025: 10 3p/4p games
+  // - Heo wins 5/10 (prevRating 1.50)
+  // - Loc wins 4/10 (prevRating 1.20)
+  // - Huy wins 1/10 (prevRating 0.30)
+  // - Hang wins 0/10 (prevRating 0 -> excluded because previousRating <= 0)
+  // - Rookie has 1 play (unqualified in 2025)
   const sessions2025: PlaySession[] = [
     ...Array.from({ length: 5 }, (_, i) =>
       makeCompSession(
-        `r25-h-${i}`,
+        `r25-heo-${i}`,
         game,
         [
           { id: 'heo', score: 90, isWinner: true },
           { id: 'loc', score: 75, isWinner: false },
+          { id: 'huy', score: 70, isWinner: false },
           { id: 'hang', score: 65, isWinner: false },
         ],
         { datePlayed: '2025-06-01' }
       )
     ),
+    ...Array.from({ length: 4 }, (_, i) =>
+      makeCompSession(
+        `r25-loc-${i}`,
+        game,
+        [
+          { id: 'loc', score: 95, isWinner: true },
+          { id: 'heo', score: 85, isWinner: false },
+          { id: 'huy', score: 75, isWinner: false },
+          { id: 'hang', score: 70, isWinner: false },
+        ],
+        { datePlayed: '2025-06-02' }
+      )
+    ),
     makeCompSession(
-      'r25-l-0',
+      'r25-huy-0',
       game,
       [
-        { id: 'loc', score: 95, isWinner: true },
+        { id: 'huy', score: 95, isWinner: true },
         { id: 'heo', score: 85, isWinner: false },
+        { id: 'loc', score: 80, isWinner: false },
         { id: 'hang', score: 70, isWinner: false },
       ],
-      { datePlayed: '2025-06-02' }
+      { datePlayed: '2025-06-03' }
     ),
     makeCompSession(
       'r25-rook-0',
@@ -1027,7 +1098,7 @@ test('12. computes Rising Star across year - 1 vs year and handles null when no 
         { id: 'heo', score: 88, isWinner: true },
         { id: 'rook', score: 60, isWinner: false },
       ],
-      { datePlayed: '2025-06-03' }
+      { datePlayed: '2025-06-04' }
     ),
   ];
 
@@ -1035,46 +1106,53 @@ test('12. computes Rising Star across year - 1 vs year and handles null when no 
   const recap2025 = computeYearRecap({
     sessions: sessions2025,
     games: [game],
-    players: [heo, hang, loc, rook],
+    players: [heo, hang, loc, huy, rook],
     year: 2025,
   })!;
   assert.equal(recap2025.awards.risingStar, null);
 
-  // 2026: Rookie wins all 5/5 (would have huge delta if allowed, but was UNQUALIFIED in 2025!)
-  // Loc improves from 1/6 (0.50x in 2025) to winning 4/6 in 2026 -> huge positive delta
-  // Hang also wins 1/6 in 2026 (0 -> 0.50x)
-  // Expect Loc vs Hang: Loc wins 4/6 -> rating 2.00 vs 0.50 = +1.50; Hang 1/6 -> 0.50 - 0 = +0.50
+  // 2026:
+  // - Loc wins 6/10 (2.40x) -> BECOMES 2026 MVP! (+100% surge, even though largest, MUST be excluded from risingStar because Loc is MVP!)
+  // - Huy wins 3/10 (1.20x vs 0.40x in 2025) -> +200% surge (qualified in both years) -> WINS Rising Star!
+  // - Heo wins 1/10 (drops)
+  // - Hang still 0 wins
+  // - Rookie wins 5/5 2p games (unqualified in 2025 -> excluded!)
   const sessionsAll: PlaySession[] = [
     ...sessions2025,
-    ...Array.from({ length: 4 }, (_, i) =>
+    ...Array.from({ length: 6 }, (_, i) =>
       makeCompSession(
-        `r26-l-${i}`,
+        `r26-loc-${i}`,
         game,
         [
           { id: 'loc', score: 99, isWinner: true },
           { id: 'heo', score: 80, isWinner: false },
+          { id: 'huy', score: 75, isWinner: false },
           { id: 'hang', score: 70, isWinner: false },
         ],
         { datePlayed: '2026-07-01' }
       )
     ),
+    ...Array.from({ length: 3 }, (_, i) =>
+      makeCompSession(
+        `r26-huy-${i}`,
+        game,
+        [
+          { id: 'huy', score: 99, isWinner: true },
+          { id: 'heo', score: 80, isWinner: false },
+          { id: 'loc', score: 78, isWinner: false },
+          { id: 'hang', score: 70, isWinner: false },
+        ],
+        { datePlayed: '2026-07-02' }
+      )
+    ),
     makeCompSession(
-      'r26-h-0',
+      'r26-heo-0',
       game,
       [
         { id: 'heo', score: 99, isWinner: true },
         { id: 'loc', score: 80, isWinner: false },
+        { id: 'huy', score: 75, isWinner: false },
         { id: 'hang', score: 70, isWinner: false },
-      ],
-      { datePlayed: '2026-07-02' }
-    ),
-    makeCompSession(
-      'r26-g-0',
-      game,
-      [
-        { id: 'hang', score: 99, isWinner: true },
-        { id: 'heo', score: 80, isWinner: false },
-        { id: 'loc', score: 70, isWinner: false },
       ],
       { datePlayed: '2026-07-03' }
     ),
@@ -1094,21 +1172,21 @@ test('12. computes Rising Star across year - 1 vs year and handles null when no 
   const recap2026 = computeYearRecap({
     sessions: sessionsAll,
     games: [game],
-    players: [heo, hang, loc, rook],
+    players: [heo, hang, loc, huy, rook],
     year: 2026,
   })!;
 
+  assert.equal(recap2026.awards.mvpTableRating?.playerId, 'loc');
   assert.ok(recap2026.awards.risingStar);
-  assert.equal(recap2026.awards.risingStar.playerId, 'loc'); // Rookie excluded for not qualifying in 2025
+  assert.equal(recap2026.awards.risingStar.playerId, 'huy'); // MVP Loc & 2025-unqualified Rookie & 0-rating Hang excluded
   assert.equal(recap2026.awards.risingStar.previousYear, 2025);
-  assert.ok(recap2026.awards.risingStar.delta > 1);
-  assert.equal(
-    recap2026.awards.risingStar.value,
-    recap2026.awards.risingStar.delta
-  );
-  assert.ok(recap2026.awards.risingStar.currentRating > recap2026.awards.risingStar.previousRating);
+  assert.equal(recap2026.awards.risingStar.previousRating, 0.4);
+  assert.equal(recap2026.awards.risingStar.currentRating, 1.2);
+  assert.equal(recap2026.awards.risingStar.delta, 0.8);
+  assert.equal(recap2026.awards.risingStar.percentGain, 200);
+  assert.equal(recap2026.awards.risingStar.value, 200);
 
-  // If 2026 had zero improvement for everyone vs 2025 (identical results), risingStar must be null
+  // Identical results in 2026 vs 2025 -> risingStar must be null
   const flatSessions: PlaySession[] = [
     ...sessions2025,
     ...sessions2025.map((s) => ({
@@ -1120,13 +1198,13 @@ test('12. computes Rising Star across year - 1 vs year and handles null when no 
   const flatRecap = computeYearRecap({
     sessions: flatSessions,
     games: [game],
-    players: [heo, hang, loc, rook],
+    players: [heo, hang, loc, huy, rook],
     year: 2026,
   })!;
   assert.equal(flatRecap.awards.risingStar, null);
 });
 
-test('13. runnerUpRate uses scoredCompetitivePlays (ignores win-only games) and qualifies strictly', () => {
+test('13. alwaysBridesmaid uses scoredCompetitivePlays (ignores win-only games) and qualifies strictly', () => {
   const scoredGame = makeGame({ id: 'scored', name: 'Wingspan' });
   const winOnlyGame = makeGame({ id: 'winonly', name: 'Secret Hitler', scoringMode: 'win_only' });
   const a = makePlayer({ id: 'a', name: 'Alpha' });
@@ -1208,14 +1286,13 @@ test('13. runnerUpRate uses scoredCompetitivePlays (ignores win-only games) and 
     year: 2026,
   })!;
 
-  assert.equal(recap.awards.runnerUpRate?.playerId, 'a');
-  assert.equal(recap.awards.runnerUpRate?.runnerUpCount, 5);
-  assert.equal(recap.awards.runnerUpRate?.plays, 10); // excludes the 10 win-only plays
-  assert.equal(recap.awards.runnerUpRate?.runnerUpRate, 50);
-  assert.equal(recap.awards.runnerUpRate?.value, 50);
+  assert.equal(recap.dramaAwards.alwaysBridesmaid?.playerId, 'a');
+  assert.equal(recap.dramaAwards.alwaysBridesmaid?.runnerUpCount, 5);
+  assert.equal(recap.dramaAwards.alwaysBridesmaid?.plays, 10); // excludes the 10 win-only plays
+  assert.equal(recap.dramaAwards.alwaysBridesmaid?.runnerUpRate, 50);
 });
 
-test('14. computes dramaAwards (iceAge, cursedTitle tie-break, firstPlayerCurse) and returns nulls when absent', () => {
+test('14. computes dramaAwards (iceAge, kryptoniteTitle ratingDrop, firstPlayerCurse relative drop) & firstPlayerInsight', () => {
   const gA = makeGame({ id: 'cursed-a', name: 'Brass: Birmingham' });
   const gB = makeGame({ id: 'cursed-b', name: 'Scythe' });
   const gCoop = makeGame({ id: 'coop-g', name: 'Pandemic', scoringMode: 'coop' });
@@ -1223,7 +1300,7 @@ test('14. computes dramaAwards (iceAge, cursedTitle tie-break, firstPlayerCurse)
   const p2 = makePlayer({ id: 'p2', name: 'Hằng' });
   const p3 = makePlayer({ id: 'p3', name: 'Lộc' });
 
-  // Under minimum thresholds (max winless streak = 2, max per-game plays = 4, no firstPlayerId)
+  // Under minimum thresholds
   const tinySessions: PlaySession[] = [
     ...Array.from({ length: 2 }, (_, i) =>
       makeCompSession(
@@ -1234,7 +1311,7 @@ test('14. computes dramaAwards (iceAge, cursedTitle tie-break, firstPlayerCurse)
           { id: 'p2', score: 60, isWinner: false },
           { id: 'p3', score: 40, isWinner: false },
         ],
-        { datePlayed: `2026-01-0${i + 1}` }
+        { datePlayed: `2026-01-0${i + 1}`, firstPlayerId: 'p1' }
       )
     ),
     makeCoopSession('tiny-coop', gCoop, [{ id: 'p2' }, { id: 'p3' }], false, {
@@ -1248,61 +1325,69 @@ test('14. computes dramaAwards (iceAge, cursedTitle tie-break, firstPlayerCurse)
     year: 2026,
   })!;
   assert.equal(tinyRecap.dramaAwards.iceAge, null);
-  assert.equal(tinyRecap.dramaAwards.cursedTitle, null);
+  assert.equal(tinyRecap.dramaAwards.kryptoniteTitle, null);
   assert.equal(tinyRecap.dramaAwards.heartbreaker, null);
   assert.equal(tinyRecap.dramaAwards.firstPlayerCurse, null);
-  assert.equal(tinyRecap.dramaAwards.woodenSpoon, null);
+  assert.equal(tinyRecap.dramaAwards.alwaysBridesmaid, null);
+  assert.equal(tinyRecap.firstPlayerInsight, null); // < 10 tracked plays
 
-  // Full drama scenario:
-  // - p3 has 0/11 on Brass (0%) and p2 has 0/5 on Scythe (0%) -> cursedTitle MUST pick p3 0/11 over p2 0/5!
-  // - p3 loses 6 straight games from 2026-02-01..2026-02-11 (plus 5 more = 11 straight!) -> Ice Age
-  // - Absent firstPlayerId when PublicSnapshot strips it vs present when provided:
+  // Full scenario:
+  // - p3 wins 6/6 on Scythe (ownTableRating = 12/19 expected? Let's make p2 ownTableRating HIGHER than p3!)
+  //   Actually: p2 wins 10/10 2p Scythe vs p1 (p2 rating high ~1.33x) AND loses 0/5 2p Brass vs p1 (gameRating 0 -> ratingDrop = -1.33x)!
+  //   Wait: p3 goes 0/8 on Brass vs p1, and wins 4/5 on Scythe -> p3 ownRating < p2 ownRating unless p2 wins more.
+  //   Even better: p3 goes 0/8 on Brass (ownRating=0.67 -> ratingDrop=-0.67), while p2 goes 0/5 on Brass with ownRating=1.33 -> ratingDrop=-1.33!
+  //   So ratingDrop measures slump vs OWN average (NOT raw 0/11 win rate)!
+  // - First-Player Curse:
+  //   p3 starts first 6 times on Scythe and wins 0/6 (firstPlayerRating = 0), while in 6 tracked Scythe games where p1 starts first, p3 wins 3/6 (nonFirstRating = 1.00) -> percentDrop = -100%!
+  //   Meanwhile p1 wins more often going first -> NOT cursed!
   const dramaSessions: PlaySession[] = [
-    // 6 Brass 3p plays: p1 starts first 6 times and loses 5 of them to p2 (so p1 has 5/6 = 83% loss when first!)
-    // p3 loses all 6 (and 5 more against p2 = 0/11 on Brass!)
-    ...Array.from({ length: 6 }, (_, i) => {
-      const p1Wins = i === 5;
-      return makeCompSession(
-        `dr-b-${i}`,
-        gA,
-        [
-          { id: 'p1', score: p1Wins ? 140 : 120, isWinner: p1Wins },
-          { id: 'p2', score: p1Wins ? 110 : 135, isWinner: !p1Wins },
-          { id: 'p3', score: 90, isWinner: false },
-        ],
-        {
-          datePlayed: `2026-02-0${i + 1}`,
-          firstPlayerId: 'p1',
-        }
-      );
-    }),
-    // 5 more 2p Brass plays where p1 beats p3 (gives p3 0/11 on Brass, and 11-game Ice Age!)
-    ...Array.from({ length: 5 }, (_, i) =>
+    // 6 Scythe 2p: p3 starts first and loses all 6 to p2 (p3 0/6 when first; p2 nonFirst gains rating)
+    ...Array.from({ length: 6 }, (_, i) =>
       makeCompSession(
-        `dr-b2-${i}`,
-        gA,
-        [
-          { id: 'p1', score: 130, isWinner: true },
-          { id: 'p3', score: 95, isWinner: false },
-        ],
-        {
-          datePlayed: `2026-02-${String(10 + i).padStart(2, '0')}`,
-          firstPlayerId: 'p3', // p3 goes first 5 times and loses all 5 -> 5/5 = 100% > p1's 5/6 (83%)!
-        }
-      )
-    ),
-    // p2 goes 0/5 on Scythe vs p1
-    ...Array.from({ length: 5 }, (_, i) =>
-      makeCompSession(
-        `dr-s-${i}`,
+        `fp-sc-1-${i}`,
         gB,
         [
-          { id: 'p1', score: 85, isWinner: true },
-          { id: 'p2', score: 65, isWinner: false },
+          { id: 'p2', score: 90, isWinner: true },
+          { id: 'p3', score: 60, isWinner: false },
         ],
-        {
-          datePlayed: `2026-03-0${i + 1}`,
-        }
+        { datePlayed: `2026-02-0${i + 1}`, firstPlayerId: 'p3' }
+      )
+    ),
+    // 6 Scythe 2p: p1 starts first (6 starts for p1), p3 goes later and wins 3, p1 wins 3 (p1 has >=5 starts; p3 >=5 nonFirst with nonFirstRating=1.0)
+    ...Array.from({ length: 6 }, (_, i) => {
+      const p3Wins = i < 3;
+      return makeCompSession(
+        `fp-sc-2-${i}`,
+        gB,
+        [
+          { id: 'p1', score: p3Wins ? 70 : 95, isWinner: !p3Wins },
+          { id: 'p3', score: p3Wins ? 95 : 70, isWinner: p3Wins },
+        ],
+        { datePlayed: `2026-02-${String(10 + i).padStart(2, '0')}`, firstPlayerId: 'p1' }
+      );
+    }),
+    // 5 Scythe 2p: p2 starts first 5 times and wins all 5 (p2 boosts ownTableRating & has no curse going 1st!)
+    ...Array.from({ length: 5 }, (_, i) =>
+      makeCompSession(
+        `sc-p2-${i}`,
+        gB,
+        [
+          { id: 'p2', score: 100, isWinner: true },
+          { id: 'p1', score: 70, isWinner: false },
+        ],
+        { datePlayed: `2026-02-2${i}`, firstPlayerId: 'p2' }
+      )
+    ),
+    // 5 Brass 2p: p2 loses 0/5 to p1 -> p2 has deep negative ratingDrop on Brass!
+    ...Array.from({ length: 5 }, (_, i) =>
+      makeCompSession(
+        `br-p2-${i}`,
+        gA,
+        [
+          { id: 'p1', score: 140, isWinner: true },
+          { id: 'p2', score: 90, isWinner: false },
+        ],
+        { datePlayed: `2026-03-0${i + 1}`, firstPlayerId: 'p1' }
       )
     ),
   ];
@@ -1315,146 +1400,187 @@ test('14. computes dramaAwards (iceAge, cursedTitle tie-break, firstPlayerCurse)
   })!;
 
   assert.equal(dramaRecap.dramaAwards.iceAge?.playerId, 'p3');
-  assert.equal(dramaRecap.dramaAwards.iceAge?.streakLength, 11);
+  assert.equal(dramaRecap.dramaAwards.iceAge?.streakLength, 6);
   assert.equal(dramaRecap.dramaAwards.iceAge?.startDate, '2026-02-01');
-  assert.equal(dramaRecap.dramaAwards.iceAge?.endDate, '2026-02-14');
+  assert.equal(dramaRecap.dramaAwards.iceAge?.endDate, '2026-02-06');
 
-  assert.equal(dramaRecap.dramaAwards.cursedTitle?.playerId, 'p3');
-  assert.equal(dramaRecap.dramaAwards.cursedTitle?.gameId, 'cursed-a');
-  assert.equal(dramaRecap.dramaAwards.cursedTitle?.wins, 0);
-  assert.equal(dramaRecap.dramaAwards.cursedTitle?.plays, 11);
-  assert.equal(dramaRecap.dramaAwards.cursedTitle?.winRate, 0);
+  // p2: Scythe 11/11 (2.00x in 2p), Brass 0/5 (0.00x) -> ownRating = (22 / 8) = 2.75? No, 11/16*2 = 1.375 -> ratingDrop = -1.38x (deeper than p1/p3)
+  assert.equal(dramaRecap.dramaAwards.kryptoniteTitle?.playerId, 'p2');
+  assert.equal(dramaRecap.dramaAwards.kryptoniteTitle?.gameId, 'cursed-a');
+  assert.equal(dramaRecap.dramaAwards.kryptoniteTitle?.wins, 0);
+  assert.equal(dramaRecap.dramaAwards.kryptoniteTitle?.plays, 5);
+  assert.ok((dramaRecap.dramaAwards.kryptoniteTitle?.ratingDrop ?? 0) < -1.0);
   assert.equal(
-    dramaRecap.dramaAwards.cursedTitle?.thumbnail,
+    dramaRecap.dramaAwards.kryptoniteTitle?.thumbnail,
     'https://example.invalid/cursed-a-thumb.jpg'
   );
 
+  // p3: 0/6 going 1st (0.00x) vs 3/6 going later (1.00x) -> -100%
   assert.equal(dramaRecap.dramaAwards.firstPlayerCurse?.playerId, 'p3');
-  assert.equal(dramaRecap.dramaAwards.firstPlayerCurse?.lossesWhenFirst, 5);
-  assert.equal(dramaRecap.dramaAwards.firstPlayerCurse?.firstPlayerStarts, 5);
-  assert.equal(dramaRecap.dramaAwards.firstPlayerCurse?.lossRate, 100);
+  assert.equal(dramaRecap.dramaAwards.firstPlayerCurse?.firstPlayerStarts, 6);
+  assert.equal(dramaRecap.dramaAwards.firstPlayerCurse?.winsWhenFirst, 0);
+  assert.equal(dramaRecap.dramaAwards.firstPlayerCurse?.lossesWhenFirst, 6);
+  assert.equal(dramaRecap.dramaAwards.firstPlayerCurse?.firstPlayerRating, 0);
+  assert.equal(dramaRecap.dramaAwards.firstPlayerCurse?.nonFirstRating, 1);
+  assert.equal(dramaRecap.dramaAwards.firstPlayerCurse?.percentDrop, -100);
+
+  // firstPlayerInsight across all 22 tracked 2p games:
+  // wins when 1st: 0 (fp-sc-1) + 3 (fp-sc-2) + 5 (sc-p2) + 5 (br-p2) = 13 / 22 = 59% vs 50% expected (1.18x)
+  assert.ok(dramaRecap.firstPlayerInsight);
+  assert.equal(dramaRecap.firstPlayerInsight.trackedSessions, 22);
+  assert.equal(dramaRecap.firstPlayerInsight.firstPlayerWins, 13);
+  assert.equal(dramaRecap.firstPlayerInsight.firstPlayerWinRate, 59);
+  assert.equal(dramaRecap.firstPlayerInsight.expectedWinRate, 50);
+  assert.equal(dramaRecap.firstPlayerInsight.firstPlayerIndex, 1.18);
 });
 
-test('15. computes heartbreaker (lowestScoreWins + 0-pt tie-break loss) and woodenSpoon (3+p only, skips all-tied & 2p)', () => {
+test('15. heartbreaker prefers >= 3 heartbreaks over >= 1 noise, falls back to >= 1, and computes closestRival on passport', () => {
   const highGame = makeGame({ id: 'high', name: 'Ark Nova', lowestScoreWins: false });
   const lowGame = makeGame({ id: 'low', name: 'Flip Golf', lowestScoreWins: true });
-  const winOnlyGame = makeGame({ id: 'wo', name: 'Secret Hitler', scoringMode: 'win_only' });
   const p1 = makePlayer({ id: 'p1', name: 'An' });
   const p2 = makePlayer({ id: 'p2', name: 'Bình' });
   const p3 = makePlayer({ id: 'p3', name: 'Chi' });
-  const guest = makePlayer({ id: 'guest', name: 'Guest' });
 
+  // Case A: p3 has 1 heartbreak in 5 plays (20%) while p2 has 3 heartbreaks in 16 plays (18.8%)
+  // -> >= 3 heartbreaks takes priority so p2 wins despite slightly lower % than 1/5 noise!
+  // Also tests H2H closestRival for p1: vs p2 = 5/10 (50% dead even), vs p3 = 10/10 (100% favorite)!
   const sessions: PlaySession[] = [
-    // Five 3p scored games (plus 1 low-score + 1 all-tied 3p + 2p games + win-only):
-    // 1) High-wins tie-break 0-pt loss: p1 wins 100, p2 loses tie-break with 100 (margin 0 -> heartbreak!), p3 is 70 (last)
+    // 3 narrow losses for p2 (tie-break 0-pt loss, low-score 2-pt loss, high-score 1-pt loss)
     makeCompSession(
       'hb-1',
       highGame,
       [
         { id: 'p1', score: 100, isWinner: true },
         { id: 'p2', score: 100, isWinner: false },
-        { id: 'p3', score: 70, isWinner: false },
       ],
       { datePlayed: '2026-05-01' }
     ),
-    // 2) Low-wins narrow loss by 2 points: p1 wins with 10, p2 loses with 12 (margin = 2 -> heartbreak!), p3 is 25 (last!)
     makeCompSession(
       'hb-2',
       lowGame,
       [
         { id: 'p1', score: 10, isWinner: true },
         { id: 'p2', score: 12, isWinner: false },
-        { id: 'p3', score: 25, isWinner: false },
       ],
       { datePlayed: '2026-05-02' }
     ),
-    // 3) High-wins narrow loss by 1 point: p1 wins 95, p2 loses 94 (margin = 1 -> heartbreak on Ark Nova!), p3 is 60 (last!)
     makeCompSession(
       'hb-3',
       highGame,
       [
         { id: 'p1', score: 95, isWinner: true },
         { id: 'p2', score: 94, isWinner: false },
-        { id: 'p3', score: 60, isWinner: false },
       ],
       { datePlayed: '2026-05-03' }
     ),
-    // 4) Low-wins comfortable margin (5 pts): p2 wins 10, p1 is 15 (no heartbreak), p3 is 30 (last!)
-    makeCompSession(
-      'hb-4',
-      lowGame,
-      [
-        { id: 'p2', score: 10, isWinner: true },
-        { id: 'p1', score: 15, isWinner: false },
-        { id: 'p3', score: 30, isWinner: false },
-      ],
-      { datePlayed: '2026-05-04' }
+    // 2 comfortable wins for p1 over p2 (total 5) + 5 wins for p2 over p1 -> p1 vs p2 = 5-5 (50%!)
+    ...Array.from({ length: 2 }, (_, i) =>
+      makeCompSession(
+        `hb-pad-1-${i}`,
+        highGame,
+        [
+          { id: 'p1', score: 95, isWinner: true },
+          { id: 'p2', score: 70, isWinner: false },
+        ],
+        { datePlayed: '2026-05-04' }
+      )
     ),
-    // 5) 3p all-tied game (scores 50, 50, 50) -> MUST be skipped by woodenSpoon!
+    ...Array.from({ length: 5 }, (_, i) =>
+      makeCompSession(
+        `hb-pad-2-${i}`,
+        highGame,
+        [
+          { id: 'p2', score: 110, isWinner: true },
+          { id: 'p1', score: 75, isWinner: false },
+        ],
+        { datePlayed: '2026-05-05' }
+      )
+    ),
+    // 6 extra wide wins for p3 over p2 (so p2 has 3/16 = 18.8% heartbreaks; p3 only played 6 total)
+    //Wait: give p3 1 heartbreak and 4 wins against p2 -> p3 has 1/6 (16.7%)? No, let's give p3 5 games vs p1: 4 comfortable + 1 heartbreak = 1/5 (20%)!
     makeCompSession(
-      'hb-tie',
+      'hb-p3-noise',
       highGame,
       [
-        { id: 'p1', score: 50, isWinner: true },
-        { id: 'p2', score: 50, isWinner: true },
-        { id: 'p3', score: 50, isWinner: true },
-      ],
-      { datePlayed: '2026-05-05' }
-    ),
-    // 6) One more 3p scored game so p1, p2, p3 each have 5 non-all-tied 3+p plays (p3 finishes last 4/5!)
-    makeCompSession(
-      'hb-5',
-      highGame,
-      [
-        { id: 'p3', score: 99, isWinner: true },
-        { id: 'p1', score: 85, isWinner: false },
-        { id: 'p2', score: 75, isWinner: false },
+        { id: 'p1', score: 90, isWinner: true },
+        { id: 'p3', score: 89, isWinner: false },
       ],
       { datePlayed: '2026-05-06' }
     ),
-    // 7) 2p games where Guest loses last 3/3 times and by 1 point -> MUST NOT win heartbreaker or woodenSpoon (both unqualified AND 2p!)
-    ...Array.from({ length: 3 }, (_, i) =>
+    ...Array.from({ length: 4 }, (_, i) =>
       makeCompSession(
-        `g-2p-${i}`,
+        `p1-p3-${i}`,
         highGame,
         [
-          { id: 'p1', score: 80, isWinner: true },
-          { id: 'guest', score: 79, isWinner: false },
+          { id: 'p1', score: 100, isWinner: true },
+          { id: 'p3', score: 65, isWinner: false },
         ],
         { datePlayed: '2026-05-07' }
       )
     ),
-    // 8) Win-only session MUST NOT count toward scoredPlays for heartbreaker or eligible3PlusPlays for woodenSpoon
-    makeCompSession(
-      'wo-1',
-      winOnlyGame,
-      [
-        { id: 'p1', isWinner: true },
-        { id: 'p2', isWinner: false },
-        { id: 'p3', isWinner: false },
-      ],
-      { scoringMode: 'win_only', datePlayed: '2026-05-08' }
+    ...Array.from({ length: 6 }, (_, i) =>
+      makeCompSession(
+        `p2-pad3-${i}`,
+        highGame,
+        [
+          { id: 'p2', score: 110, isWinner: true },
+          { id: 'p1', score: 70, isWinner: false },
+        ],
+        { datePlayed: '2026-05-08' }
+      )
     ),
   ];
 
   const recap = computeYearRecap({
     sessions,
-    games: [highGame, lowGame, winOnlyGame],
-    players: [p1, p2, p3, guest],
+    games: [highGame, lowGame],
+    players: [p1, p2, p3],
     year: 2026,
   })!;
 
-  // p2 played 5 eligible scored sessions (hb-tie has all winners, so 0 non-winners -> excluded from scoredPlays cleanly? Wait: winnerIds.size < uniqueSeats.length excludes hb-tie and wo-1!)
-  // Wait: p2 had 3 heartbreaks (hb-1 margin 0, hb-2 margin 2, hb-3 margin 1) across 5 scored plays = 60%, mostPainfulGameName = 'Ark Nova' (2 on Ark Nova > 1 on Flip Golf)
+  // p2: 3 heartbreaks out of 16 scored plays = 18.8%, beats p3's 1/5 (20%) because >= 3 is preferred!
   assert.equal(recap.dramaAwards.heartbreaker?.playerId, 'p2');
   assert.equal(recap.dramaAwards.heartbreaker?.heartbreakCount, 3);
-  assert.equal(recap.dramaAwards.heartbreaker?.scoredPlays, 5);
-  assert.equal(recap.dramaAwards.heartbreaker?.heartbreakRate, 60);
+  assert.equal(recap.dramaAwards.heartbreaker?.scoredPlays, 16);
+  assert.equal(recap.dramaAwards.heartbreaker?.heartbreakRate, 18.8);
   assert.equal(recap.dramaAwards.heartbreaker?.mostPainfulGameName, 'Ark Nova');
 
-  // p3 finished last in hb-1, hb-2, hb-3, hb-4 = 4 out of 5 non-all-tied 3+p plays = 80%
-  assert.equal(recap.dramaAwards.woodenSpoon?.playerId, 'p3');
-  assert.equal(recap.dramaAwards.woodenSpoon?.lastPlaceCount, 4);
-  assert.equal(recap.dramaAwards.woodenSpoon?.eligible3PlusPlays, 5);
-  assert.equal(recap.dramaAwards.woodenSpoon?.lastPlaceRate, 80);
+  // Closest Rival on p1's Player Passport: p2 (5/16? Wait: 5 wins vs 11 losses = 31% vs p3's 5/5 = 100%! Still closer to 50% than p3!)
+  const anPassport = recap.players.find((p) => p.playerId === 'p1')!;
+  assert.equal(anPassport.favoriteOpponent?.playerId, 'p3');
+  assert.equal(anPassport.nemesisOpponent?.playerId, 'p2');
+  assert.equal(anPassport.closestRival?.playerId, 'p2'); // |0.3125 - 0.5| < |1.0 - 0.5|
+
+  // Case B: Fallback to >= 1 when nobody has >= 3 heartbreaks
+  const fallbackSessions: PlaySession[] = [
+    makeCompSession(
+      'fb-hb',
+      lowGame,
+      [
+        { id: 'p1', score: 10, isWinner: true },
+        { id: 'p2', score: 11, isWinner: false },
+      ],
+      { datePlayed: '2026-06-01' }
+    ),
+    ...Array.from({ length: 4 }, (_, i) =>
+      makeCompSession(
+        `fb-pad-${i}`,
+        highGame,
+        [
+          { id: 'p1', score: 100, isWinner: true },
+          { id: 'p2', score: 70, isWinner: false },
+        ],
+        { datePlayed: '2026-06-02' }
+      )
+    ),
+  ];
+  const fallbackRecap = computeYearRecap({
+    sessions: fallbackSessions,
+    games: [highGame, lowGame],
+    players: [p1, p2],
+    year: 2026,
+  })!;
+  assert.equal(fallbackRecap.dramaAwards.heartbreaker?.playerId, 'p2');
+  assert.equal(fallbackRecap.dramaAwards.heartbreaker?.heartbreakCount, 1);
+  assert.equal(fallbackRecap.dramaAwards.heartbreaker?.heartbreakRate, 20);
 });

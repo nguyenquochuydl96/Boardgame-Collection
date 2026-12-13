@@ -185,11 +185,11 @@ test('buildPublicSnapshotPayload strips private/heavy fields, locations, and inc
     'images',
     'location',
     'locationId',
-    'firstPlayerId',
     'scoringSheetSnapshot',
   ]) {
     assert.equal(outSession[forbidden], undefined, `session.${forbidden} must be stripped`);
   }
+  assert.equal(payload.sessions[0].firstPlayerId, 'p1');
   assert.equal(
     (payload.sessions[0].players[0] as unknown as Record<string, unknown>).scoreBreakdown,
     undefined

@@ -255,34 +255,30 @@ export interface YearRecapMvpAward {
 }
 
 /**
- * Giant Slayer award payload: non-MVP player with highest H2H score rate against the MVP.
+ * Rising Star award payload: largest relative year-over-year Table Rating surge among non-MVP players qualified in both years.
  */
-export interface YearRecapGiantSlayerAward {
+export interface YearRecapRisingStarAward {
   playerId: string;
   name: string;
   avatar?: string;
-  /** Primary headline metric: H2H win/score rate (%) vs the year's MVP. */
+  /** Primary headline metric: relative Table Rating gain (%) vs previous year (1 decimal). */
   value: number;
-  /** Total competitive meetings against the MVP in the target year. */
   plays: number;
-  mvpPlayerId: string;
-  mvpName: string;
-  winsVsMvp: number;
-  lossesVsMvp: number;
-  tiesVsMvp: number;
-  totalVsMvp: number;
-  winRateVsMvp: number;
-  tableRating: number;
+  previousYear: number;
+  previousRating: number;
+  currentRating: number;
+  delta: number;
+  percentGain: number;
 }
 
 /**
- * Game Specialist award payload: top player/game win rate across >= 5 competitive plays.
+ * Secret Weapon award payload: qualified player/game pair with largest Table Rating surge over own yearly average.
  */
-export interface YearRecapGameSpecialistAward {
+export interface YearRecapSecretWeaponAward {
   playerId: string;
   name: string;
   avatar?: string;
-  /** Primary headline metric: Win Rate (%) on the specialist game. */
+  /** Primary headline metric: surge ratio (`gameTableRating / ownTableRating`, 2 decimals). */
   value: number;
   gameId: string;
   gameName: string;
@@ -291,60 +287,55 @@ export interface YearRecapGameSpecialistAward {
   wins: number;
   plays: number;
   winRate: number;
+  gameTableRating: number;
+  ownTableRating: number;
+  surgeRatio: number;
 }
 
 /**
- * Rising Star award payload: largest year-over-year Table Rating gain among players qualified in both years.
+ * Boss Hunter award payload: qualified player with highest win-streak-break rate (`bossKills / competitivePlays`).
  */
-export interface YearRecapRisingStarAward {
+export interface YearRecapBossHunterAward {
   playerId: string;
   name: string;
   avatar?: string;
-  /** Primary headline metric: Table Rating gain vs previous year (rounded to 2 decimals). */
+  /** Primary headline metric: streak-break rate (%) per competitive play (1 decimal). */
   value: number;
+  bossKills: number;
   plays: number;
-  previousYear: number;
-  previousRating: number;
-  currentRating: number;
-  delta: number;
+  killRate: number;
 }
 
 /**
- * Runner-Up Rate award payload: highest 2nd-place percentage among qualified players (>= 2 runner-ups).
+ * Big-Table Ace award payload: qualified player with highest Table-Adjusted Rating on 5+ player tables.
  */
-export interface YearRecapRunnerUpRateAward {
+export interface YearRecapBigTableAceAward {
   playerId: string;
   name: string;
   avatar?: string;
-  /** Primary headline metric: Runner-up rate (%) across scored competitive plays. */
+  /** Primary headline metric: 5+ player Table-Adjusted Rating (2 decimals). */
   value: number;
-  /** Rounded runner-up percentage (`0..100`). */
-  runnerUpRate: number;
-  /** Total 2nd-place finishes in the target year. */
-  runnerUpCount: number;
-  /** Scored competitive plays used as denominator for `runnerUpRate`. */
+  bigTableRating: number;
+  wins: number;
   plays: number;
+  winRate: number;
 }
 
 /**
- * 5 Fair Yearly Awards across the group (`1 MVP Spotlight + 4 specialist/rate honors`).
+ * 5 Balanced Standout Performers awards (`1 MVP Spotlight + 2x2`).
  * Each field is nullable when qualification or minimum sample criteria are not met.
  */
 export interface YearRecapAwards {
   /** Highest Table-Adjusted Rating among qualified players in the target year (includes Win Rate context). */
   mvpTableRating: YearRecapMvpAward | null;
-  /** Non-MVP player with highest H2H score rate against the MVP (>= 5 meetings, winsVsMvp > 0). */
-  giantSlayer: YearRecapGiantSlayerAward | null;
-  /** Player/game pair with highest competitive Win Rate on a single game (>= 5 plays, wins > 0). */
-  gameSpecialist: YearRecapGameSpecialistAward | null;
-  /** Qualified player in both `year` and `year - 1` with largest positive Table Rating gain (>= +0.01). */
+  /** Non-MVP qualified player in both `year` and `year - 1` with highest relative Table Rating % gain. */
   risingStar: YearRecapRisingStarAward | null;
-  /**
-   * Qualified player (>= 2 runner-ups) with highest 2nd-place finish rate.
-   * Denominator is `scoredCompetitivePlays`: competitive non-win-only sessions with >= 2 players
-   * where every seat carries a valid positive rank or finite score (consistent with `getRunnerUpPlayerIds`).
-   */
-  runnerUpRate: YearRecapRunnerUpRateAward | null;
+  /** Qualified player/game pair with highest surgeRatio (`gameTableRating / ownTableRating`, >= 5 plays, >= 2 wins, >= 1.0x). */
+  secretWeapon: YearRecapSecretWeaponAward | null;
+  /** Qualified player with highest rate of snapping opponents' >= 2-game win streaks (`bossKills / plays`). */
+  bossHunter: YearRecapBossHunterAward | null;
+  /** Qualified player with highest Table-Adjusted Rating across 5+ player competitive tables (>= 5 plays, >= 1 win). */
+  bigTableAce: YearRecapBigTableAceAward | null;
 }
 
 /**
@@ -515,6 +506,7 @@ export interface PlayerYearRecap {
   nemesisGame: YearRecapGameHighlight | null;
   favoriteOpponent: YearRecapOpponentHighlight | null;
   nemesisOpponent: YearRecapOpponentHighlight | null;
+  closestRival: YearRecapOpponentHighlight | null;
 }
 
 /**
@@ -535,9 +527,9 @@ export interface YearRecapIceAgeAward {
 }
 
 /**
- * Cursed Title drama award payload: lowest competitive win rate on a single game (>= 5 plays, wins < plays).
+ * Kryptonite Title drama award payload: deepest negative Table Rating gap on a single title vs own average.
  */
-export interface YearRecapCursedTitleAward {
+export interface YearRecapKryptoniteTitleAward {
   playerId: string;
   name: string;
   avatar?: string;
@@ -548,6 +540,9 @@ export interface YearRecapCursedTitleAward {
   wins: number;
   plays: number;
   winRate: number;
+  gameTableRating: number;
+  ownTableRating: number;
+  ratingDrop: number;
 }
 
 /**
@@ -564,44 +559,58 @@ export interface YearRecapHeartbreakerAward {
 }
 
 /**
- * First-Player Curse drama award payload: highest non-win rate when chosen as first player (>= 5 starts).
+ * First-Player Curse drama award payload: deepest relative rating drop when starting first vs going later.
  */
 export interface YearRecapFirstPlayerCurseAward {
   playerId: string;
   name: string;
   avatar?: string;
-  lossRate: number;
-  lossesWhenFirst: number;
   firstPlayerStarts: number;
+  winsWhenFirst: number;
+  lossesWhenFirst: number;
+  firstPlayerRating: number;
+  nonFirstRating: number;
+  percentDrop: number;
 }
 
 /**
- * Wooden Spoon drama award payload: highest last-place rate across 3+ player competitive tables.
+ * Always the Bridesmaid drama award payload: highest 2nd-place finish rate among qualified players (>= 2 runner-ups).
  */
-export interface YearRecapWoodenSpoonAward {
+export interface YearRecapAlwaysBridesmaidAward {
   playerId: string;
   name: string;
   avatar?: string;
-  lastPlaceRate: number;
-  lastPlaceCount: number;
-  eligible3PlusPlays: number;
+  runnerUpRate: number;
+  runnerUpCount: number;
+  plays: number;
 }
 
 /**
- * 5 Fair Drama & Plot Twist awards (`1 Featured Spotlight + 2x2`).
+ * 5 Balanced Drama & Plot Twist awards (`1 Featured Spotlight + 2x2`).
  * Each field is nullable when qualification or minimum sample criteria are not met.
  */
 export interface YearRecapDramaAwards {
   /** Longest consecutive competitive winless streak in the target year (>= 3 games). */
   iceAge: YearRecapIceAgeAward | null;
-  /** Player/game pair with the lowest competitive Win Rate across >= 5 plays (wins < plays). */
-  cursedTitle: YearRecapCursedTitleAward | null;
-  /** Qualified player with highest narrow-loss rate (0 <= margin <= 2 pts, >= 5 scored plays). */
+  /** Qualified player/game pair with deepest negative ratingDrop (`gameTableRating - ownTableRating`, >= 5 plays, wins < plays). */
+  kryptoniteTitle: YearRecapKryptoniteTitleAward | null;
+  /** Qualified player with highest narrow-loss rate (0 <= margin <= 2 pts, >= 5 scored plays, prefers >= 3 heartbreaks). */
   heartbreaker: YearRecapHeartbreakerAward | null;
-  /** Player with highest non-win rate when starting first (`session.firstPlayerId`, >= 5 starts). */
+  /** Qualified player with deepest relative rating drop when going 1st vs going later (>= 5 starts & >= 5 later seats). */
   firstPlayerCurse: YearRecapFirstPlayerCurseAward | null;
-  /** Qualified player with highest last-place finish rate on 3+ player scored/ranked tables (>= 5 plays). */
-  woodenSpoon: YearRecapWoodenSpoonAward | null;
+  /** Qualified player (>= 2 runner-ups) with highest 2nd-place finish rate across scored competitive plays. */
+  alwaysBridesmaid: YearRecapAlwaysBridesmaidAward | null;
+}
+
+/**
+ * Group-wide First-Player Reality Check summary (`null` when < 10 competitive sessions record a valid `firstPlayerId`).
+ */
+export interface YearRecapFirstPlayerInsight {
+  trackedSessions: number;
+  firstPlayerWins: number;
+  firstPlayerWinRate: number;
+  expectedWinRate: number;
+  firstPlayerIndex: number;
 }
 
 /**
@@ -613,6 +622,7 @@ export interface YearRecapData {
   rhythm: YearRecapRhythm;
   awards: YearRecapAwards;
   dramaAwards: YearRecapDramaAwards;
+  firstPlayerInsight: YearRecapFirstPlayerInsight | null;
   gameSpotlight: YearRecapGameSpotlight;
   rivalryOfTheYear: YearRecapRivalry | null;
   players: PlayerYearRecap[];
@@ -623,13 +633,18 @@ const YEAR_RIVALRY_MIN_MEETINGS = 5;
 const YEAR_RIVALRY_PREFERRED_MEETINGS = 10;
 const YEAR_GAME_HIGHLIGHT_MIN_PLAYS = 3;
 const YEAR_NEMESIS_MAX_WIN_RATE = 40;
-const YEAR_GIANT_SLAYER_MIN_MEETINGS = 5;
-const YEAR_GAME_SPECIALIST_MIN_PLAYS = 5;
+const YEAR_SECRET_WEAPON_MIN_PLAYS = 5;
+const YEAR_SECRET_WEAPON_MIN_WINS = 2;
+const YEAR_SECRET_WEAPON_MIN_RATING = 1.0;
+const YEAR_BIG_TABLE_MIN_PLAYERS = 5;
+const YEAR_BIG_TABLE_MIN_PLAYS = 5;
 const YEAR_RISING_STAR_MIN_DELTA = 0.01;
 const YEAR_RUNNER_UP_MIN_COUNT = 2;
 const YEAR_ICE_AGE_MIN_STREAK = 3;
 const YEAR_DRAMA_MIN_SAMPLE = 5;
 const YEAR_HEARTBREAK_MAX_MARGIN = 2;
+const YEAR_HEARTBREAK_PREFERRED_COUNT = 3;
+const YEAR_FIRST_PLAYER_INSIGHT_MIN_PLAYS = 10;
 const DEFAULT_GAME_THUMBNAIL = '';
 
 function adaptGame(game: RecapGameInput): BoardGame {
@@ -860,7 +875,10 @@ interface PlayerAccumulator {
   runnerUps: number;
   coopWins: number;
   uniqueGames: Set<string>;
-  perGameComp: Map<string, { gameId: string; plays: number; wins: number }>;
+  perGameComp: Map<
+    string,
+    { gameId: string; plays: number; wins: number; actualWinShares: number; expectedWins: number }
+  >;
 }
 
 /**
@@ -1080,9 +1098,19 @@ export function computeYearRecap({
         if (coopWon) acc.coopWins += 1;
       }
     } else {
-      const winnerIds = new Set(getSessionWinners(session, game).map((w) => w.playerId));
+      const seatIds = new Set(uniqueSeats.map((s) => s.playerId));
+      const rawWinners = getSessionWinners(session, game);
+      const winnerIds = new Set<string>();
+      for (const w of rawWinners) {
+        if (w?.playerId && seatIds.has(w.playerId)) {
+          winnerIds.add(w.playerId);
+        }
+      }
       const isScoredSession = isScoredCompetitiveSession(session, game);
       const runnerUpIds = isScoredSession ? getRunnerUpPlayerIds(session, game) : new Set<string>();
+      const canShare = uniqueSeats.length >= 2 && winnerIds.size > 0;
+      const expectedShare = canShare ? 1 / uniqueSeats.length : 0;
+      const winShare = canShare ? 1 / winnerIds.size : 0;
 
       for (const seat of uniqueSeats) {
         activePlayerIdsSet.add(seat.playerId);
@@ -1101,9 +1129,15 @@ export function computeYearRecap({
           gameId: session.gameId,
           plays: 0,
           wins: 0,
+          actualWinShares: 0,
+          expectedWins: 0,
         };
         perGame.plays += 1;
         if (won) perGame.wins += 1;
+        if (canShare) {
+          perGame.expectedWins += expectedShare;
+          if (won) perGame.actualWinShares += winShare;
+        }
         acc.perGameComp.set(session.gameId, perGame);
 
         const gPlayer = gameAgg.compWinnerMap.get(seat.playerId) || { wins: 0, plays: 0 };
@@ -1535,6 +1569,39 @@ export function computeYearRecap({
         }
       : null;
 
+    const closestOppCandidates = oppRecords
+      .map((r) => {
+        const opp = ensurePlayerAcc(r.opponentId);
+        const scoreRate = (r.wins + 0.5 * r.ties) / r.totalMeetings;
+        return {
+          ...r,
+          name: opp.name,
+          avatar: opp.avatar,
+          scoreRate,
+          distFromEven: Math.abs(scoreRate - 0.5),
+        };
+      })
+      .sort((a, b) => {
+        if (Math.abs(a.distFromEven - b.distFromEven) > 1e-9) {
+          return a.distFromEven - b.distFromEven;
+        }
+        if (b.totalMeetings !== a.totalMeetings) return b.totalMeetings - a.totalMeetings;
+        return compareNames(a.name, a.opponentId, b.name, b.opponentId);
+      });
+
+    const closestRival: YearRecapOpponentHighlight | null = closestOppCandidates[0]
+      ? {
+          playerId: closestOppCandidates[0].opponentId,
+          name: closestOppCandidates[0].name,
+          ...(closestOppCandidates[0].avatar ? { avatar: closestOppCandidates[0].avatar } : {}),
+          wins: closestOppCandidates[0].wins,
+          losses: closestOppCandidates[0].losses,
+          ties: closestOppCandidates[0].ties,
+          totalMeetings: closestOppCandidates[0].totalMeetings,
+          winRate: Math.round(closestOppCandidates[0].scoreRate * 100),
+        }
+      : null;
+
     return {
       playerId: acc.playerId,
       name: acc.name,
@@ -1560,6 +1627,7 @@ export function computeYearRecap({
       nemesisGame,
       favoriteOpponent,
       nemesisOpponent,
+      closestRival,
     };
   });
 
@@ -1603,7 +1671,13 @@ export function computeYearRecap({
       return compareNames(a.name, a.playerId, b.name, b.playerId);
     });
 
-  // 5 Fair Yearly Awards (1 MVP Spotlight + 4 specialist/rate honors)
+  // 5 Balanced Standout Performers awards (1 MVP Spotlight + 2x2)
+  const qualifiedPlayerIdSet = new Set(qualifiedPlayers.map((p) => p.playerId));
+  const ownRatingByPlayerId = new Map<string, number>();
+  for (const p of playersPreRank) {
+    ownRatingByPlayerId.set(p.playerId, p.tableRating);
+  }
+
   const mvpPlayer = byTableRating[0] ?? null;
   const mvpTableRating: YearRecapMvpAward | null = mvpPlayer
     ? {
@@ -1618,104 +1692,7 @@ export function computeYearRecap({
       }
     : null;
 
-  let giantSlayer: YearRecapGiantSlayerAward | null = null;
-  if (mvpTableRating) {
-    const giantSlayerCandidates = finalPlayers
-      .filter((p) => p.playerId !== mvpTableRating.playerId)
-      .map((p) => {
-        const rec = perPlayerH2H.get(p.playerId)?.get(mvpTableRating.playerId);
-        if (!rec || rec.totalMeetings < YEAR_GIANT_SLAYER_MIN_MEETINGS || rec.wins <= 0) {
-          return null;
-        }
-        const scoreRate = (rec.wins + 0.5 * rec.ties) / rec.totalMeetings;
-        return {
-          player: p,
-          winsVsMvp: rec.wins,
-          lossesVsMvp: rec.losses,
-          tiesVsMvp: rec.ties,
-          totalVsMvp: rec.totalMeetings,
-          scoreRate,
-          winRateVsMvp: Math.round(scoreRate * 100),
-        };
-      })
-      .filter((item): item is NonNullable<typeof item> => item !== null)
-      .sort((a, b) => {
-        if (Math.abs(b.scoreRate - a.scoreRate) > 1e-9) return b.scoreRate - a.scoreRate;
-        if (b.winsVsMvp !== a.winsVsMvp) return b.winsVsMvp - a.winsVsMvp;
-        if (b.totalVsMvp !== a.totalVsMvp) return b.totalVsMvp - a.totalVsMvp;
-        if (Math.abs(b.player.tableRating - a.player.tableRating) > 1e-9) {
-          return b.player.tableRating - a.player.tableRating;
-        }
-        return compareNames(a.player.name, a.player.playerId, b.player.name, b.player.playerId);
-      });
-
-    if (giantSlayerCandidates[0]) {
-      const top = giantSlayerCandidates[0];
-      giantSlayer = {
-        playerId: top.player.playerId,
-        name: top.player.name,
-        ...(top.player.avatar ? { avatar: top.player.avatar } : {}),
-        value: top.winRateVsMvp,
-        plays: top.totalVsMvp,
-        mvpPlayerId: mvpTableRating.playerId,
-        mvpName: mvpTableRating.name,
-        winsVsMvp: top.winsVsMvp,
-        lossesVsMvp: top.lossesVsMvp,
-        tiesVsMvp: top.tiesVsMvp,
-        totalVsMvp: top.totalVsMvp,
-        winRateVsMvp: top.winRateVsMvp,
-        tableRating: top.player.tableRating,
-      };
-    }
-  }
-
-  const specialistCandidates = playerAccList
-    .flatMap((acc) =>
-      Array.from(acc.perGameComp.values())
-        .filter((g) => g.plays >= YEAR_GAME_SPECIALIST_MIN_PLAYS && g.wins > 0)
-        .map((g) => {
-          const exactWinRate = g.wins / g.plays;
-          const gameMeta = gamesById.get(g.gameId);
-          const gameAgg = gameAggMap.get(g.gameId);
-          const gameName = gameMeta?.name || gameAgg?.name || 'Board Game';
-          return {
-            acc,
-            gameId: g.gameId,
-            gameName,
-            thumbnail: gameMeta?.thumbnail || gameAgg?.thumbnail,
-            image: gameMeta?.image || gameAgg?.image,
-            wins: g.wins,
-            plays: g.plays,
-            exactWinRate,
-            winRate: Math.round(exactWinRate * 100),
-          };
-        })
-    )
-    .sort((a, b) => {
-      if (Math.abs(b.exactWinRate - a.exactWinRate) > 1e-9) return b.exactWinRate - a.exactWinRate;
-      if (b.plays !== a.plays) return b.plays - a.plays;
-      if (b.wins !== a.wins) return b.wins - a.wins;
-      const gameCmp = compareNames(a.gameName, a.gameId, b.gameName, b.gameId);
-      if (gameCmp !== 0) return gameCmp;
-      return compareNames(a.acc.name, a.acc.playerId, b.acc.name, b.acc.playerId);
-    });
-
-  const gameSpecialist: YearRecapGameSpecialistAward | null = specialistCandidates[0]
-    ? {
-        playerId: specialistCandidates[0].acc.playerId,
-        name: specialistCandidates[0].acc.name,
-        ...(specialistCandidates[0].acc.avatar ? { avatar: specialistCandidates[0].acc.avatar } : {}),
-        value: specialistCandidates[0].winRate,
-        gameId: specialistCandidates[0].gameId,
-        gameName: specialistCandidates[0].gameName,
-        ...(specialistCandidates[0].thumbnail ? { thumbnail: specialistCandidates[0].thumbnail } : {}),
-        ...(specialistCandidates[0].image ? { image: specialistCandidates[0].image } : {}),
-        wins: specialistCandidates[0].wins,
-        plays: specialistCandidates[0].plays,
-        winRate: specialistCandidates[0].winRate,
-      }
-    : null;
-
+  // 2) Rising Star: excludes MVP, relative Table Rating surge (%) vs previous year
   let risingStar: YearRecapRisingStarAward | null = null;
   if (prevYearParsed.length > 0) {
     const prevYearCompetitiveSessions = prevYearParsed
@@ -1745,22 +1722,28 @@ export function computeYearRecap({
       });
 
       const risingCandidates = qualifiedPlayers
+        .filter((p) => p.playerId !== mvpTableRating?.playerId)
         .map((p) => {
           const prevPlays = prevCompPlaysByPlayer.get(p.playerId) ?? 0;
           if (prevPlays < prevMinPlaysRequired) return null;
           const prevEntry = prevTableRatingSummary.byPlayerId.get(p.playerId);
-          if (!prevEntry) return null;
+          if (!prevEntry || prevEntry.rating <= 0) return null;
           const delta = p.tableRating - prevEntry.rating;
           if (delta < YEAR_RISING_STAR_MIN_DELTA - 1e-9) return null;
+          const percentGain = ((p.tableRating - prevEntry.rating) / prevEntry.rating) * 100;
           return {
             player: p,
             previousRating: prevEntry.rating,
             currentRating: p.tableRating,
             delta,
+            percentGain,
           };
         })
         .filter((item): item is NonNullable<typeof item> => item !== null)
         .sort((a, b) => {
+          if (Math.abs(b.percentGain - a.percentGain) > 1e-9) {
+            return b.percentGain - a.percentGain;
+          }
           if (Math.abs(b.delta - a.delta) > 1e-9) return b.delta - a.delta;
           if (Math.abs(b.currentRating - a.currentRating) > 1e-9) {
             return b.currentRating - a.currentRating;
@@ -1773,72 +1756,118 @@ export function computeYearRecap({
 
       if (risingCandidates[0]) {
         const top = risingCandidates[0];
-        const roundedDelta = Number(top.delta.toFixed(2));
+        const roundedPct = Number(top.percentGain.toFixed(1));
         risingStar = {
           playerId: top.player.playerId,
           name: top.player.name,
           ...(top.player.avatar ? { avatar: top.player.avatar } : {}),
-          value: roundedDelta,
+          value: roundedPct,
           plays: top.player.competitivePlays,
           previousYear: year - 1,
           previousRating: Number(top.previousRating.toFixed(2)),
           currentRating: Number(top.currentRating.toFixed(2)),
-          delta: roundedDelta,
+          delta: Number(top.delta.toFixed(2)),
+          percentGain: roundedPct,
         };
       }
     }
   }
 
-  const runnerUpRateCandidates = qualifiedPlayers
-    .map((p) => {
-      const scoredPlays = playerAccMap.get(p.playerId)?.scoredCompetitivePlays ?? 0;
-      if (p.runnerUps < YEAR_RUNNER_UP_MIN_COUNT || scoredPlays <= 0) return null;
-      const exactRate = p.runnerUps / scoredPlays;
-      return {
-        player: p,
-        scoredPlays,
-        exactRate,
-        runnerUpRate: Math.round(exactRate * 100),
-      };
+  // 3) Secret Weapon: highest surgeRatio = gameTableRating / ownTableRating (>= 5 plays, >= 2 wins, gameRating >= 1.0)
+  const secretWeaponCandidates = playerAccList
+    .filter((acc) => qualifiedPlayerIdSet.has(acc.playerId))
+    .flatMap((acc) => {
+      const ownRating = ownRatingByPlayerId.get(acc.playerId) ?? 0;
+      if (ownRating <= 0) return [];
+      return Array.from(acc.perGameComp.values())
+        .filter(
+          (g) =>
+            g.plays >= YEAR_SECRET_WEAPON_MIN_PLAYS &&
+            g.wins >= YEAR_SECRET_WEAPON_MIN_WINS &&
+            g.expectedWins > 0
+        )
+        .map((g) => {
+          const gameRating = g.actualWinShares / g.expectedWins;
+          if (gameRating < YEAR_SECRET_WEAPON_MIN_RATING - 1e-9) return null;
+          const surgeRatio = gameRating / ownRating;
+          const gameMeta = gamesById.get(g.gameId);
+          const gameAgg = gameAggMap.get(g.gameId);
+          const gameName = gameMeta?.name || gameAgg?.name || 'Board Game';
+          return {
+            acc,
+            gameId: g.gameId,
+            gameName,
+            thumbnail: gameMeta?.thumbnail || gameAgg?.thumbnail,
+            image: gameMeta?.image || gameAgg?.image,
+            wins: g.wins,
+            plays: g.plays,
+            winRate: Math.round((g.wins / g.plays) * 100),
+            gameRating,
+            ownRating,
+            surgeRatio,
+          };
+        })
+        .filter((item): item is NonNullable<typeof item> => item !== null);
     })
-    .filter((item): item is NonNullable<typeof item> => item !== null)
     .sort((a, b) => {
-      if (Math.abs(b.exactRate - a.exactRate) > 1e-9) return b.exactRate - a.exactRate;
-      if (b.player.runnerUps !== a.player.runnerUps) return b.player.runnerUps - a.player.runnerUps;
-      if (b.player.competitivePlays !== a.player.competitivePlays) {
-        return b.player.competitivePlays - a.player.competitivePlays;
-      }
-      return compareNames(a.player.name, a.player.playerId, b.player.name, b.player.playerId);
+      if (Math.abs(b.surgeRatio - a.surgeRatio) > 1e-9) return b.surgeRatio - a.surgeRatio;
+      if (Math.abs(b.gameRating - a.gameRating) > 1e-9) return b.gameRating - a.gameRating;
+      if (b.plays !== a.plays) return b.plays - a.plays;
+      if (b.wins !== a.wins) return b.wins - a.wins;
+      const gameCmp = compareNames(a.gameName, a.gameId, b.gameName, b.gameId);
+      if (gameCmp !== 0) return gameCmp;
+      return compareNames(a.acc.name, a.acc.playerId, b.acc.name, b.acc.playerId);
     });
 
-  const runnerUpRate: YearRecapRunnerUpRateAward | null = runnerUpRateCandidates[0]
+  const secretWeapon: YearRecapSecretWeaponAward | null = secretWeaponCandidates[0]
     ? {
-        playerId: runnerUpRateCandidates[0].player.playerId,
-        name: runnerUpRateCandidates[0].player.name,
-        ...(runnerUpRateCandidates[0].player.avatar
-          ? { avatar: runnerUpRateCandidates[0].player.avatar }
-          : {}),
-        value: runnerUpRateCandidates[0].runnerUpRate,
-        runnerUpRate: runnerUpRateCandidates[0].runnerUpRate,
-        runnerUpCount: runnerUpRateCandidates[0].player.runnerUps,
-        plays: runnerUpRateCandidates[0].scoredPlays,
+        playerId: secretWeaponCandidates[0].acc.playerId,
+        name: secretWeaponCandidates[0].acc.name,
+        ...(secretWeaponCandidates[0].acc.avatar ? { avatar: secretWeaponCandidates[0].acc.avatar } : {}),
+        value: Number(secretWeaponCandidates[0].surgeRatio.toFixed(2)),
+        gameId: secretWeaponCandidates[0].gameId,
+        gameName: secretWeaponCandidates[0].gameName,
+        ...(secretWeaponCandidates[0].thumbnail ? { thumbnail: secretWeaponCandidates[0].thumbnail } : {}),
+        ...(secretWeaponCandidates[0].image ? { image: secretWeaponCandidates[0].image } : {}),
+        wins: secretWeaponCandidates[0].wins,
+        plays: secretWeaponCandidates[0].plays,
+        winRate: secretWeaponCandidates[0].winRate,
+        gameTableRating: Number(secretWeaponCandidates[0].gameRating.toFixed(2)),
+        ownTableRating: Number(secretWeaponCandidates[0].ownRating.toFixed(2)),
+        surgeRatio: Number(secretWeaponCandidates[0].surgeRatio.toFixed(2)),
       }
     : null;
 
-  // 5 Fair Drama & Plot Twist awards (Ice Age, Cursed Title, Heartbreaker, First-Player Curse, Wooden Spoon)
-  const qualifiedPlayerIdSet = new Set(qualifiedPlayers.map((p) => p.playerId));
-
-  // 1) Ice Age: longest consecutive competitive winless streak (>= 3 games, chronological order)
+  // Chronological pass across sortedYearCompAsc for Boss Hunter, Big-Table Ace, Ice Age, Heartbreaker, First-Player Curse & Reality Check
+  const bhActiveStreak = new Map<string, number>();
+  const bossKillsByPlayer = new Map<string, number>();
+  const bigTableStats = new Map<
+    string,
+    { plays: number; wins: number; actualWinShares: number; expectedWins: number }
+  >();
   const iceAgeCurr = new Map<string, { length: number; startDate: string; endDate: string }>();
   const iceAgeBest = new Map<string, { length: number; startDate: string; endDate: string }>();
-
-  // Also accumulate Heartbreaker, First-Player Curse, and Wooden Spoon in chronological pass
   const heartbreakStats = new Map<
     string,
     { scoredPlays: number; heartbreakCount: number; byGame: Map<string, { name: string; count: number }> }
   >();
-  const firstPlayerStats = new Map<string, { starts: number; losses: number }>();
-  const woodenSpoonStats = new Map<string, { eligible3PlusPlays: number; lastPlaceCount: number }>();
+  const fpComparisonStats = new Map<
+    string,
+    {
+      starts: number;
+      winsWhenFirst: number;
+      lossesWhenFirst: number;
+      firstWinShares: number;
+      firstExpected: number;
+      nonFirstPlays: number;
+      nonFirstWinShares: number;
+      nonFirstExpected: number;
+    }
+  >();
+  let insightTrackedSessions = 0;
+  let insightFirstWins = 0;
+  let insightActualWinShares = 0;
+  let insightExpectedWins = 0;
 
   for (const session of sortedYearCompAsc) {
     const game = gamesById.get(session.gameId);
@@ -1846,10 +1875,65 @@ export function computeYearRecap({
     if (uniqueSeats.length < 2) continue;
 
     const sessionLocalDate = toLocalCalendarDate(session.datePlayed || session.createdAt) || '';
-    const winners = getSessionWinners(session, game);
-    const winnerIds = new Set(winners.map((w) => w.playerId));
+    const seatIds = new Set(uniqueSeats.map((s) => s.playerId));
+    const rawWinners = getSessionWinners(session, game);
+    const winnerIds = new Set<string>();
+    for (const w of rawWinners) {
+      if (w?.playerId && seatIds.has(w.playerId)) {
+        winnerIds.add(w.playerId);
+      }
+    }
     const lowestWins = resolveSessionLowestScoreWins(session, game);
     const isWinOnly = isWinOnlySession(session, game);
+    const canShare = winnerIds.size > 0;
+    const expectedShare = canShare ? 1 / uniqueSeats.length : 0;
+    const winShare = canShare ? 1 / winnerIds.size : 0;
+
+    // Boss Hunter streak breaks
+    if (canShare) {
+      let hotLosersCount = 0;
+      for (const seat of uniqueSeats) {
+        if (!winnerIds.has(seat.playerId) && (bhActiveStreak.get(seat.playerId) ?? 0) >= 2) {
+          hotLosersCount += 1;
+        }
+      }
+      if (hotLosersCount > 0) {
+        for (const seat of uniqueSeats) {
+          if (winnerIds.has(seat.playerId)) {
+            bossKillsByPlayer.set(
+              seat.playerId,
+              (bossKillsByPlayer.get(seat.playerId) ?? 0) + hotLosersCount
+            );
+          }
+        }
+      }
+    }
+    for (const seat of uniqueSeats) {
+      if (winnerIds.has(seat.playerId)) {
+        bhActiveStreak.set(seat.playerId, (bhActiveStreak.get(seat.playerId) ?? 0) + 1);
+      } else {
+        bhActiveStreak.set(seat.playerId, 0);
+      }
+    }
+
+    // Big-Table Ace tracking (5+ players)
+    if (uniqueSeats.length >= YEAR_BIG_TABLE_MIN_PLAYERS && canShare) {
+      for (const seat of uniqueSeats) {
+        const bt = bigTableStats.get(seat.playerId) || {
+          plays: 0,
+          wins: 0,
+          actualWinShares: 0,
+          expectedWins: 0,
+        };
+        bt.plays += 1;
+        bt.expectedWins += expectedShare;
+        if (winnerIds.has(seat.playerId)) {
+          bt.wins += 1;
+          bt.actualWinShares += winShare;
+        }
+        bigTableStats.set(seat.playerId, bt);
+      }
+    }
 
     // Ice Age tracking
     for (const seat of uniqueSeats) {
@@ -1870,21 +1954,46 @@ export function computeYearRecap({
       }
     }
 
-    // First-Player Curse tracking (only when firstPlayerId matches a seated player)
-    if (session.firstPlayerId) {
+    // First-Player Curse & Reality Check (only when firstPlayerId matches a seated player and table has winner(s))
+    if (canShare && session.firstPlayerId) {
       const leadSeat = uniqueSeats.find((s) => s.playerId === session.firstPlayerId);
       if (leadSeat) {
-        const fp = firstPlayerStats.get(leadSeat.playerId) || { starts: 0, losses: 0 };
-        fp.starts += 1;
-        if (!winnerIds.has(leadSeat.playerId)) {
-          fp.losses += 1;
+        const firstWon = winnerIds.has(leadSeat.playerId);
+        insightTrackedSessions += 1;
+        if (firstWon) insightFirstWins += 1;
+        insightActualWinShares += firstWon ? winShare : 0;
+        insightExpectedWins += expectedShare;
+
+        for (const seat of uniqueSeats) {
+          const fp = fpComparisonStats.get(seat.playerId) || {
+            starts: 0,
+            winsWhenFirst: 0,
+            lossesWhenFirst: 0,
+            firstWinShares: 0,
+            firstExpected: 0,
+            nonFirstPlays: 0,
+            nonFirstWinShares: 0,
+            nonFirstExpected: 0,
+          };
+          const seatWon = winnerIds.has(seat.playerId);
+          if (seat.playerId === leadSeat.playerId) {
+            fp.starts += 1;
+            if (seatWon) fp.winsWhenFirst += 1;
+            else fp.lossesWhenFirst += 1;
+            fp.firstExpected += expectedShare;
+            if (seatWon) fp.firstWinShares += winShare;
+          } else {
+            fp.nonFirstPlays += 1;
+            fp.nonFirstExpected += expectedShare;
+            if (seatWon) fp.nonFirstWinShares += winShare;
+          }
+          fpComparisonStats.set(seat.playerId, fp);
         }
-        firstPlayerStats.set(leadSeat.playerId, fp);
       }
     }
 
     // Heartbreaker tracking (scored competitive non-win-only sessions with finite score for every seat)
-    if (!isWinOnly && winnerIds.size > 0 && winnerIds.size < uniqueSeats.length) {
+    if (!isWinOnly && canShare && winnerIds.size < uniqueSeats.length) {
       const allSeatsScored = uniqueSeats.every(
         (s) => typeof s.score === 'number' && Number.isFinite(s.score)
       );
@@ -1923,60 +2032,88 @@ export function computeYearRecap({
         }
       }
     }
-
-    // Wooden Spoon tracking (3+ player competitive non-win-only with clear non-all-tied ordering)
-    if (uniqueSeats.length >= 3 && !isWinOnly) {
-      const allRanked = uniqueSeats.every(
-        (s) => typeof s.rank === 'number' && Number.isFinite(s.rank) && s.rank > 0
-      );
-      let lastPlaceIds: Set<string> | null = null;
-
-      if (allRanked) {
-        const ranks = uniqueSeats.map((s) => s.rank as number);
-        const minRank = Math.min(...ranks);
-        const maxRank = Math.max(...ranks);
-        if (minRank !== maxRank) {
-          lastPlaceIds = new Set(
-            uniqueSeats
-              .filter((s) => s.rank === maxRank && !winnerIds.has(s.playerId))
-              .map((s) => s.playerId)
-          );
-        }
-      } else {
-        const allScored = uniqueSeats.every(
-          (s) => typeof s.score === 'number' && Number.isFinite(s.score)
-        );
-        if (allScored) {
-          const scores = uniqueSeats.map((s) => s.score as number);
-          const minScore = Math.min(...scores);
-          const maxScore = Math.max(...scores);
-          if (minScore !== maxScore) {
-            const worstScore = lowestWins ? maxScore : minScore;
-            lastPlaceIds = new Set(
-              uniqueSeats
-                .filter((s) => s.score === worstScore && !winnerIds.has(s.playerId))
-                .map((s) => s.playerId)
-            );
-          }
-        }
-      }
-
-      if (lastPlaceIds !== null) {
-        for (const seat of uniqueSeats) {
-          const ws = woodenSpoonStats.get(seat.playerId) || {
-            eligible3PlusPlays: 0,
-            lastPlaceCount: 0,
-          };
-          ws.eligible3PlusPlays += 1;
-          if (lastPlaceIds.has(seat.playerId)) {
-            ws.lastPlaceCount += 1;
-          }
-          woodenSpoonStats.set(seat.playerId, ws);
-        }
-      }
-    }
   }
 
+  // 4) Boss Hunter: qualified player with highest killRate = (bossKills / competitivePlays) * 100
+  const bossHunterCandidates = qualifiedPlayers
+    .map((p) => {
+      const bossKills = bossKillsByPlayer.get(p.playerId) ?? 0;
+      if (bossKills < 1 || p.competitivePlays <= 0) return null;
+      const exactRate = (bossKills / p.competitivePlays) * 100;
+      return {
+        player: p,
+        bossKills,
+        exactRate,
+        killRate: Number(exactRate.toFixed(1)),
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null)
+    .sort((a, b) => {
+      if (Math.abs(b.exactRate - a.exactRate) > 1e-9) return b.exactRate - a.exactRate;
+      if (b.bossKills !== a.bossKills) return b.bossKills - a.bossKills;
+      if (b.player.competitivePlays !== a.player.competitivePlays) {
+        return b.player.competitivePlays - a.player.competitivePlays;
+      }
+      return compareNames(a.player.name, a.player.playerId, b.player.name, b.player.playerId);
+    });
+
+  const bossHunter: YearRecapBossHunterAward | null = bossHunterCandidates[0]
+    ? {
+        playerId: bossHunterCandidates[0].player.playerId,
+        name: bossHunterCandidates[0].player.name,
+        ...(bossHunterCandidates[0].player.avatar ? { avatar: bossHunterCandidates[0].player.avatar } : {}),
+        value: bossHunterCandidates[0].killRate,
+        bossKills: bossHunterCandidates[0].bossKills,
+        plays: bossHunterCandidates[0].player.competitivePlays,
+        killRate: bossHunterCandidates[0].killRate,
+      }
+    : null;
+
+  // 5) Big-Table Ace: qualified player with highest 5+ player Table Rating (>= 5 plays, >= 1 win)
+  const bigTableCandidates = qualifiedPlayers
+    .map((p) => {
+      const bt = bigTableStats.get(p.playerId);
+      if (!bt || bt.plays < YEAR_BIG_TABLE_MIN_PLAYS || bt.wins < 1 || bt.expectedWins <= 0) {
+        return null;
+      }
+      const bigTableRating = bt.actualWinShares / bt.expectedWins;
+      return {
+        player: p,
+        plays: bt.plays,
+        wins: bt.wins,
+        winRate: Math.round((bt.wins / bt.plays) * 100),
+        bigTableRating,
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null)
+    .sort((a, b) => {
+      if (Math.abs(b.bigTableRating - a.bigTableRating) > 1e-9) {
+        return b.bigTableRating - a.bigTableRating;
+      }
+      if (b.wins !== a.wins) return b.wins - a.wins;
+      if (b.plays !== a.plays) return b.plays - a.plays;
+      if (Math.abs(b.player.tableRating - a.player.tableRating) > 1e-9) {
+        return b.player.tableRating - a.player.tableRating;
+      }
+      return compareNames(a.player.name, a.player.playerId, b.player.name, b.player.playerId);
+    });
+
+  const bigTableAce: YearRecapBigTableAceAward | null = bigTableCandidates[0]
+    ? {
+        playerId: bigTableCandidates[0].player.playerId,
+        name: bigTableCandidates[0].player.name,
+        ...(bigTableCandidates[0].player.avatar ? { avatar: bigTableCandidates[0].player.avatar } : {}),
+        value: Number(bigTableCandidates[0].bigTableRating.toFixed(2)),
+        bigTableRating: Number(bigTableCandidates[0].bigTableRating.toFixed(2)),
+        wins: bigTableCandidates[0].wins,
+        plays: bigTableCandidates[0].plays,
+        winRate: bigTableCandidates[0].winRate,
+      }
+    : null;
+
+  // 5 Balanced Drama & Plot Twist awards (Ice Age, Kryptonite Title, Heartbreaker, First-Player Curse, Always the Bridesmaid)
+
+  // 1) Ice Age
   const iceAgeCandidates = finalPlayers
     .map((p) => {
       const best = iceAgeBest.get(p.playerId);
@@ -2004,13 +2141,17 @@ export function computeYearRecap({
       }
     : null;
 
-  // 2) Cursed Title: lowest win rate on a single game (>= 5 competitive plays, wins < plays)
-  const cursedCandidates = playerAccList
-    .flatMap((acc) =>
-      Array.from(acc.perGameComp.values())
-        .filter((g) => g.plays >= YEAR_DRAMA_MIN_SAMPLE && g.wins < g.plays)
+  // 2) Kryptonite Title: deepest negative ratingDrop = gameTableRating - ownTableRating (qualified players, >= 5 plays, wins < plays)
+  const kryptoniteCandidates = playerAccList
+    .filter((acc) => qualifiedPlayerIdSet.has(acc.playerId))
+    .flatMap((acc) => {
+      const ownRating = ownRatingByPlayerId.get(acc.playerId) ?? 0;
+      return Array.from(acc.perGameComp.values())
+        .filter((g) => g.plays >= YEAR_DRAMA_MIN_SAMPLE && g.wins < g.plays && g.expectedWins > 0)
         .map((g) => {
-          const exactWinRate = g.wins / g.plays;
+          const gameRating = g.actualWinShares / g.expectedWins;
+          const ratingDrop = gameRating - ownRating;
+          if (ratingDrop >= -1e-9) return null;
           const gameMeta = gamesById.get(g.gameId);
           const gameAgg = gameAggMap.get(g.gameId);
           const gameName = gameMeta?.name || gameAgg?.name || 'Board Game';
@@ -2023,13 +2164,16 @@ export function computeYearRecap({
             wins: g.wins,
             plays: g.plays,
             losses: g.plays - g.wins,
-            exactWinRate,
-            winRate: Math.round(exactWinRate * 100),
+            winRate: Math.round((g.wins / g.plays) * 100),
+            gameRating,
+            ownRating,
+            ratingDrop,
           };
         })
-    )
+        .filter((item): item is NonNullable<typeof item> => item !== null);
+    })
     .sort((a, b) => {
-      if (Math.abs(a.exactWinRate - b.exactWinRate) > 1e-9) return a.exactWinRate - b.exactWinRate;
+      if (Math.abs(a.ratingDrop - b.ratingDrop) > 1e-9) return a.ratingDrop - b.ratingDrop;
       if (b.plays !== a.plays) return b.plays - a.plays;
       if (b.losses !== a.losses) return b.losses - a.losses;
       const gameCmp = compareNames(a.gameName, a.gameId, b.gameName, b.gameId);
@@ -2037,23 +2181,26 @@ export function computeYearRecap({
       return compareNames(a.acc.name, a.acc.playerId, b.acc.name, b.acc.playerId);
     });
 
-  const cursedTitle: YearRecapCursedTitleAward | null = cursedCandidates[0]
+  const kryptoniteTitle: YearRecapKryptoniteTitleAward | null = kryptoniteCandidates[0]
     ? {
-        playerId: cursedCandidates[0].acc.playerId,
-        name: cursedCandidates[0].acc.name,
-        ...(cursedCandidates[0].acc.avatar ? { avatar: cursedCandidates[0].acc.avatar } : {}),
-        gameId: cursedCandidates[0].gameId,
-        gameName: cursedCandidates[0].gameName,
-        ...(cursedCandidates[0].thumbnail ? { thumbnail: cursedCandidates[0].thumbnail } : {}),
-        ...(cursedCandidates[0].image ? { image: cursedCandidates[0].image } : {}),
-        wins: cursedCandidates[0].wins,
-        plays: cursedCandidates[0].plays,
-        winRate: cursedCandidates[0].winRate,
+        playerId: kryptoniteCandidates[0].acc.playerId,
+        name: kryptoniteCandidates[0].acc.name,
+        ...(kryptoniteCandidates[0].acc.avatar ? { avatar: kryptoniteCandidates[0].acc.avatar } : {}),
+        gameId: kryptoniteCandidates[0].gameId,
+        gameName: kryptoniteCandidates[0].gameName,
+        ...(kryptoniteCandidates[0].thumbnail ? { thumbnail: kryptoniteCandidates[0].thumbnail } : {}),
+        ...(kryptoniteCandidates[0].image ? { image: kryptoniteCandidates[0].image } : {}),
+        wins: kryptoniteCandidates[0].wins,
+        plays: kryptoniteCandidates[0].plays,
+        winRate: kryptoniteCandidates[0].winRate,
+        gameTableRating: Number(kryptoniteCandidates[0].gameRating.toFixed(2)),
+        ownTableRating: Number(kryptoniteCandidates[0].ownRating.toFixed(2)),
+        ratingDrop: Number(kryptoniteCandidates[0].ratingDrop.toFixed(2)),
       }
     : null;
 
-  // 3) Heartbreaker: qualified player with highest narrow-loss rate (0..2 pts behind winner, >= 5 scored plays)
-  const heartbreakerCandidates = finalPlayers
+  // 3) Heartbreaker: qualified player with highest narrow-loss rate (prefers >= 3 heartbreaks; falls back to >= 1)
+  const heartbreakerRaw = finalPlayers
     .filter((p) => qualifiedPlayerIdSet.has(p.playerId))
     .map((p) => {
       const hb = heartbreakStats.get(p.playerId);
@@ -2068,17 +2215,24 @@ export function computeYearRecap({
         scoredPlays: hb.scoredPlays,
         heartbreakCount: hb.heartbreakCount,
         exactRate,
-        heartbreakRate: Math.round(exactRate * 100),
+        heartbreakRate: Number((exactRate * 100).toFixed(1)),
         mostPainfulGameName: topGame?.name,
       };
     })
-    .filter((item): item is NonNullable<typeof item> => item !== null)
-    .sort((a, b) => {
-      if (Math.abs(b.exactRate - a.exactRate) > 1e-9) return b.exactRate - a.exactRate;
-      if (b.heartbreakCount !== a.heartbreakCount) return b.heartbreakCount - a.heartbreakCount;
-      if (b.scoredPlays !== a.scoredPlays) return b.scoredPlays - a.scoredPlays;
-      return compareNames(a.player.name, a.player.playerId, b.player.name, b.player.playerId);
-    });
+    .filter((item): item is NonNullable<typeof item> => item !== null);
+
+  const preferredHeartbreakers = heartbreakerRaw.filter(
+    (item) => item.heartbreakCount >= YEAR_HEARTBREAK_PREFERRED_COUNT
+  );
+  const heartbreakerPool =
+    preferredHeartbreakers.length > 0 ? preferredHeartbreakers : heartbreakerRaw;
+
+  const heartbreakerCandidates = [...heartbreakerPool].sort((a, b) => {
+    if (Math.abs(b.exactRate - a.exactRate) > 1e-9) return b.exactRate - a.exactRate;
+    if (b.heartbreakCount !== a.heartbreakCount) return b.heartbreakCount - a.heartbreakCount;
+    if (b.scoredPlays !== a.scoredPlays) return b.scoredPlays - a.scoredPlays;
+    return compareNames(a.player.name, a.player.playerId, b.player.name, b.player.playerId);
+  });
 
   const heartbreaker: YearRecapHeartbreakerAward | null = heartbreakerCandidates[0]
     ? {
@@ -2096,23 +2250,39 @@ export function computeYearRecap({
       }
     : null;
 
-  // 4) First-Player Curse: highest non-win rate when starting first (>= 5 starts)
-  const firstPlayerCandidates = finalPlayers
+  // 4) First-Player Curse: qualified player with deepest relative rating drop when starting first vs going later
+  const firstPlayerCandidates = qualifiedPlayers
     .map((p) => {
-      const fp = firstPlayerStats.get(p.playerId);
-      if (!fp || fp.starts < YEAR_DRAMA_MIN_SAMPLE || fp.losses < 1) return null;
-      const exactRate = fp.losses / fp.starts;
+      const fp = fpComparisonStats.get(p.playerId);
+      if (
+        !fp ||
+        fp.starts < YEAR_DRAMA_MIN_SAMPLE ||
+        fp.nonFirstPlays < YEAR_DRAMA_MIN_SAMPLE ||
+        fp.firstExpected <= 0 ||
+        fp.nonFirstExpected <= 0
+      ) {
+        return null;
+      }
+      const firstPlayerRating = fp.firstWinShares / fp.firstExpected;
+      const nonFirstRating = fp.nonFirstWinShares / fp.nonFirstExpected;
+      if (nonFirstRating <= 0) return null;
+      const percentDrop = ((firstPlayerRating - nonFirstRating) / nonFirstRating) * 100;
+      if (percentDrop >= -1e-9) return null;
       return {
         player: p,
         firstPlayerStarts: fp.starts,
-        lossesWhenFirst: fp.losses,
-        exactRate,
-        lossRate: Math.round(exactRate * 100),
+        winsWhenFirst: fp.winsWhenFirst,
+        lossesWhenFirst: fp.lossesWhenFirst,
+        firstPlayerRating,
+        nonFirstRating,
+        ratingDiff: firstPlayerRating - nonFirstRating,
+        percentDrop,
       };
     })
     .filter((item): item is NonNullable<typeof item> => item !== null)
     .sort((a, b) => {
-      if (Math.abs(b.exactRate - a.exactRate) > 1e-9) return b.exactRate - a.exactRate;
+      if (Math.abs(a.percentDrop - b.percentDrop) > 1e-9) return a.percentDrop - b.percentDrop;
+      if (Math.abs(a.ratingDiff - b.ratingDiff) > 1e-9) return a.ratingDiff - b.ratingDiff;
       if (b.firstPlayerStarts !== a.firstPlayerStarts) return b.firstPlayerStarts - a.firstPlayerStarts;
       if (b.lossesWhenFirst !== a.lossesWhenFirst) return b.lossesWhenFirst - a.lossesWhenFirst;
       return compareNames(a.player.name, a.player.playerId, b.player.name, b.player.playerId);
@@ -2125,49 +2295,63 @@ export function computeYearRecap({
         ...(firstPlayerCandidates[0].player.avatar
           ? { avatar: firstPlayerCandidates[0].player.avatar }
           : {}),
-        lossRate: firstPlayerCandidates[0].lossRate,
-        lossesWhenFirst: firstPlayerCandidates[0].lossesWhenFirst,
         firstPlayerStarts: firstPlayerCandidates[0].firstPlayerStarts,
+        winsWhenFirst: firstPlayerCandidates[0].winsWhenFirst,
+        lossesWhenFirst: firstPlayerCandidates[0].lossesWhenFirst,
+        firstPlayerRating: Number(firstPlayerCandidates[0].firstPlayerRating.toFixed(2)),
+        nonFirstRating: Number(firstPlayerCandidates[0].nonFirstRating.toFixed(2)),
+        percentDrop: Number(firstPlayerCandidates[0].percentDrop.toFixed(1)),
       }
     : null;
 
-  // 5) Wooden Spoon: qualified player with highest last-place rate on 3+p tables (>= 5 eligible plays)
-  const woodenSpoonCandidates = finalPlayers
-    .filter((p) => qualifiedPlayerIdSet.has(p.playerId))
+  // 5) Always the Bridesmaid: qualified player (>= 2 runner-ups) with highest 2nd-place finish rate
+  const alwaysBridesmaidCandidates = qualifiedPlayers
     .map((p) => {
-      const ws = woodenSpoonStats.get(p.playerId);
-      if (!ws || ws.eligible3PlusPlays < YEAR_DRAMA_MIN_SAMPLE || ws.lastPlaceCount < 1) return null;
-      const exactRate = ws.lastPlaceCount / ws.eligible3PlusPlays;
+      const scoredPlays = playerAccMap.get(p.playerId)?.scoredCompetitivePlays ?? 0;
+      if (p.runnerUps < YEAR_RUNNER_UP_MIN_COUNT || scoredPlays <= 0) return null;
+      const exactRate = p.runnerUps / scoredPlays;
       return {
         player: p,
-        eligible3PlusPlays: ws.eligible3PlusPlays,
-        lastPlaceCount: ws.lastPlaceCount,
+        scoredPlays,
         exactRate,
-        lastPlaceRate: Math.round(exactRate * 100),
+        runnerUpRate: Math.round(exactRate * 100),
       };
     })
     .filter((item): item is NonNullable<typeof item> => item !== null)
     .sort((a, b) => {
       if (Math.abs(b.exactRate - a.exactRate) > 1e-9) return b.exactRate - a.exactRate;
-      if (b.lastPlaceCount !== a.lastPlaceCount) return b.lastPlaceCount - a.lastPlaceCount;
-      if (b.eligible3PlusPlays !== a.eligible3PlusPlays) {
-        return b.eligible3PlusPlays - a.eligible3PlusPlays;
+      if (b.player.runnerUps !== a.player.runnerUps) return b.player.runnerUps - a.player.runnerUps;
+      if (b.scoredPlays !== a.scoredPlays) return b.scoredPlays - a.scoredPlays;
+      if (b.player.competitivePlays !== a.player.competitivePlays) {
+        return b.player.competitivePlays - a.player.competitivePlays;
       }
       return compareNames(a.player.name, a.player.playerId, b.player.name, b.player.playerId);
     });
 
-  const woodenSpoon: YearRecapWoodenSpoonAward | null = woodenSpoonCandidates[0]
+  const alwaysBridesmaid: YearRecapAlwaysBridesmaidAward | null = alwaysBridesmaidCandidates[0]
     ? {
-        playerId: woodenSpoonCandidates[0].player.playerId,
-        name: woodenSpoonCandidates[0].player.name,
-        ...(woodenSpoonCandidates[0].player.avatar
-          ? { avatar: woodenSpoonCandidates[0].player.avatar }
+        playerId: alwaysBridesmaidCandidates[0].player.playerId,
+        name: alwaysBridesmaidCandidates[0].player.name,
+        ...(alwaysBridesmaidCandidates[0].player.avatar
+          ? { avatar: alwaysBridesmaidCandidates[0].player.avatar }
           : {}),
-        lastPlaceRate: woodenSpoonCandidates[0].lastPlaceRate,
-        lastPlaceCount: woodenSpoonCandidates[0].lastPlaceCount,
-        eligible3PlusPlays: woodenSpoonCandidates[0].eligible3PlusPlays,
+        runnerUpRate: alwaysBridesmaidCandidates[0].runnerUpRate,
+        runnerUpCount: alwaysBridesmaidCandidates[0].player.runnerUps,
+        plays: alwaysBridesmaidCandidates[0].scoredPlays,
       }
     : null;
+
+  // Group-wide First-Player Reality Check (>= 10 tracked competitive sessions)
+  const firstPlayerInsight: YearRecapFirstPlayerInsight | null =
+    insightTrackedSessions >= YEAR_FIRST_PLAYER_INSIGHT_MIN_PLAYS && insightExpectedWins > 0
+      ? {
+          trackedSessions: insightTrackedSessions,
+          firstPlayerWins: insightFirstWins,
+          firstPlayerWinRate: Math.round((insightFirstWins / insightTrackedSessions) * 100),
+          expectedWinRate: Math.round((insightExpectedWins / insightTrackedSessions) * 100),
+          firstPlayerIndex: Number((insightActualWinShares / insightExpectedWins).toFixed(2)),
+        }
+      : null;
 
   // Game Spotlight: Top Games, Game of the Year, Breakout New Game, Co-op Front
   const sortedGames = Array.from(gameAggMap.values()).sort((a, b) => {
@@ -2326,18 +2510,19 @@ export function computeYearRecap({
     },
     awards: {
       mvpTableRating,
-      giantSlayer,
-      gameSpecialist,
       risingStar,
-      runnerUpRate,
+      secretWeapon,
+      bossHunter,
+      bigTableAce,
     },
     dramaAwards: {
       iceAge,
-      cursedTitle,
+      kryptoniteTitle,
       heartbreaker,
       firstPlayerCurse,
-      woodenSpoon,
+      alwaysBridesmaid,
     },
+    firstPlayerInsight,
     gameSpotlight: {
       gameOfTheYear,
       breakoutNewGame,

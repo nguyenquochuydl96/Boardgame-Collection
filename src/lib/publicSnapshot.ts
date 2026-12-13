@@ -227,6 +227,9 @@ function sanitizePlayerScoreForPublic(entry: PlayerScore): PlayerScore {
 }
 
 function sanitizeSessionForPublic(session: PlaySession): PlaySession {
+  const cleanFirstPlayerId =
+    typeof session.firstPlayerId === 'string' ? session.firstPlayerId.trim() : '';
+
   return {
     id: session.id,
     status: 'completed',
@@ -252,6 +255,7 @@ function sanitizeSessionForPublic(session: PlaySession): PlaySession {
     ...(session.scoringMode ? { scoringMode: session.scoringMode } : {}),
     ...(session.coopOutcome ? { coopOutcome: session.coopOutcome } : {}),
     firstPlayerMethod: session.firstPlayerMethod || 'manual',
+    ...(cleanFirstPlayerId ? { firstPlayerId: cleanFirstPlayerId } : {}),
     createdAt: session.createdAt,
   };
 }
