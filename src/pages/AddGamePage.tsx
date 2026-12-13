@@ -17,6 +17,7 @@ import { Input } from '../components/ui/Input';
 import { Skeleton } from '../components/ui/Skeleton';
 import { cn } from '../components/ui/cn';
 import { useBGGSearch } from '../hooks/useBGGSearch';
+import { useSmartBack } from '../hooks/useSmartBack';
 import { useGameStore } from '../store/useGameStore';
 import { createGameCoverDataUri, STATUS_CONFIG, formatNumberInput, parseNumberInput, getLocalDateString, getGameThumbnail } from '../lib/utils';
 import { BGGGameDetail, GameStatus } from '../types';
@@ -27,6 +28,7 @@ import { PoweredByBGG } from '../components/ui/PoweredByBGG';
 
 export const AddGamePage: React.FC = () => {
   const navigate = useNavigate();
+  const { goBack, canGoBack } = useSmartBack();
   const addGame = useGameStore((s) => s.addGame);
 
   const [activeTab, setActiveTab] = useState<'bgg' | 'manual'>('bgg');
@@ -128,13 +130,14 @@ export const AddGamePage: React.FC = () => {
     <PageTransition>
       <div className="max-w-4xl mx-auto space-y-6">
         <div className="flex items-center justify-between">
-          <Link
-            to="/collection"
-            className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--muted)] hover:text-[var(--ink)] transition-colors"
+          <button
+            type="button"
+            onClick={() => goBack('/collection')}
+            className="inline-flex items-center gap-2 min-h-[36px] text-sm font-semibold text-[var(--muted)] hover:text-[var(--ink)] transition-colors cursor-pointer"
           >
-            <ArrowLeft className="w-4 h-4" />
-            Back to Collection
-          </Link>
+            <ArrowLeft className="w-4 h-4 shrink-0" />
+            <span>{canGoBack ? 'Back' : 'Back to Collection'}</span>
+          </button>
         </div>
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">

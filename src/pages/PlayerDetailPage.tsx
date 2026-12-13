@@ -60,6 +60,7 @@ import {
   resolvePlayerGameSpotlights,
 } from '../lib/playerMetrics';
 import { buildStatsPlayersUrl } from '../lib/statsNavigation';
+import { useSmartBack } from '../hooks/useSmartBack';
 import { getCachedAchievementsSnapshot } from '../lib/achievementsCache';
 import { getPlayStyleInfo } from '../lib/boardgameAvatars';
 import { cn } from '../components/ui/cn';
@@ -67,6 +68,7 @@ import { cn } from '../components/ui/cn';
 export const PlayerDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { goBack, canGoBack } = useSmartBack();
 
   const player = usePlayerStore((s) => s.players.find((p) => p.id === id));
   const allPlayers = usePlayerStore((s) => s.players);
@@ -335,13 +337,14 @@ export const PlayerDetailPage: React.FC = () => {
       <div className="space-y-6">
         {/* Navigation & Actions Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <Link
-            to="/players"
-            className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-[var(--muted)] hover:text-[var(--ink)] transition-colors"
+          <button
+            type="button"
+            onClick={() => goBack('/players')}
+            className="inline-flex items-center gap-2 min-h-[36px] text-xs sm:text-sm font-semibold text-[var(--muted)] hover:text-[var(--ink)] transition-colors cursor-pointer"
           >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Players Roster</span>
-          </Link>
+            <ArrowLeft className="w-4 h-4 shrink-0" />
+            <span>{canGoBack ? 'Back' : 'Players Roster'}</span>
+          </button>
 
           <div className="flex flex-wrap items-center gap-2">
             <button

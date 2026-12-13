@@ -707,6 +707,7 @@ export const PublicPlayerPage: React.FC = () => {
               {otherPlayersSorted.map((other) => (
                 <Link
                   key={other.id}
+                  replace
                   to={buildPublicSpectatorRoute(slug, { playerId: other.id })}
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[var(--card-2)] hover:bg-[var(--card-3)] border border-[var(--line)] text-xs font-bold text-[var(--ink)] shrink-0 transition-colors"
                 >

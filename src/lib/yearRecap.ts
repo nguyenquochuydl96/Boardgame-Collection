@@ -54,6 +54,7 @@ export interface RecapSessionInput {
   scoringMode?: GameScoringMode;
   coopOutcome?: 'won' | 'lost';
   firstPlayerMethod?: FirstPlayerMethod;
+  firstPlayerId?: string;
   createdAt?: string;
 }
 
@@ -285,6 +286,8 @@ export interface YearRecapGameSpecialistAward {
   value: number;
   gameId: string;
   gameName: string;
+  thumbnail?: string;
+  image?: string;
   wins: number;
   plays: number;
   winRate: number;
@@ -515,6 +518,93 @@ export interface PlayerYearRecap {
 }
 
 /**
+ * Ice Age drama award payload: longest consecutive competitive winless streak (>= 3 games).
+ */
+export interface YearRecapIceAgeAward {
+  playerId: string;
+  name: string;
+  avatar?: string;
+  /** Consecutive competitive games without a win. */
+  streakLength: number;
+  /** Total competitive plays in the target year. */
+  plays: number;
+  /** Local calendar date (`YYYY-MM-DD`) when the streak began. */
+  startDate: string;
+  /** Local calendar date (`YYYY-MM-DD`) when the streak reached its final loss. */
+  endDate: string;
+}
+
+/**
+ * Cursed Title drama award payload: lowest competitive win rate on a single game (>= 5 plays, wins < plays).
+ */
+export interface YearRecapCursedTitleAward {
+  playerId: string;
+  name: string;
+  avatar?: string;
+  gameId: string;
+  gameName: string;
+  thumbnail?: string;
+  image?: string;
+  wins: number;
+  plays: number;
+  winRate: number;
+}
+
+/**
+ * Heartbreaker drama award payload: highest rate of narrow defeats (0 <= margin <= 2 pts) in scored competitive plays.
+ */
+export interface YearRecapHeartbreakerAward {
+  playerId: string;
+  name: string;
+  avatar?: string;
+  heartbreakRate: number;
+  heartbreakCount: number;
+  scoredPlays: number;
+  mostPainfulGameName?: string;
+}
+
+/**
+ * First-Player Curse drama award payload: highest non-win rate when chosen as first player (>= 5 starts).
+ */
+export interface YearRecapFirstPlayerCurseAward {
+  playerId: string;
+  name: string;
+  avatar?: string;
+  lossRate: number;
+  lossesWhenFirst: number;
+  firstPlayerStarts: number;
+}
+
+/**
+ * Wooden Spoon drama award payload: highest last-place rate across 3+ player competitive tables.
+ */
+export interface YearRecapWoodenSpoonAward {
+  playerId: string;
+  name: string;
+  avatar?: string;
+  lastPlaceRate: number;
+  lastPlaceCount: number;
+  eligible3PlusPlays: number;
+}
+
+/**
+ * 5 Fair Drama & Plot Twist awards (`1 Featured Spotlight + 2x2`).
+ * Each field is nullable when qualification or minimum sample criteria are not met.
+ */
+export interface YearRecapDramaAwards {
+  /** Longest consecutive competitive winless streak in the target year (>= 3 games). */
+  iceAge: YearRecapIceAgeAward | null;
+  /** Player/game pair with the lowest competitive Win Rate across >= 5 plays (wins < plays). */
+  cursedTitle: YearRecapCursedTitleAward | null;
+  /** Qualified player with highest narrow-loss rate (0 <= margin <= 2 pts, >= 5 scored plays). */
+  heartbreaker: YearRecapHeartbreakerAward | null;
+  /** Player with highest non-win rate when starting first (`session.firstPlayerId`, >= 5 starts). */
+  firstPlayerCurse: YearRecapFirstPlayerCurseAward | null;
+  /** Qualified player with highest last-place finish rate on 3+ player scored/ranked tables (>= 5 plays). */
+  woodenSpoon: YearRecapWoodenSpoonAward | null;
+}
+
+/**
  * Complete computed payload for the BoardGame Vault Year-in-Review feature.
  */
 export interface YearRecapData {
@@ -522,6 +612,7 @@ export interface YearRecapData {
   hero: YearRecapHero;
   rhythm: YearRecapRhythm;
   awards: YearRecapAwards;
+  dramaAwards: YearRecapDramaAwards;
   gameSpotlight: YearRecapGameSpotlight;
   rivalryOfTheYear: YearRecapRivalry | null;
   players: PlayerYearRecap[];
@@ -536,6 +627,9 @@ const YEAR_GIANT_SLAYER_MIN_MEETINGS = 5;
 const YEAR_GAME_SPECIALIST_MIN_PLAYS = 5;
 const YEAR_RISING_STAR_MIN_DELTA = 0.01;
 const YEAR_RUNNER_UP_MIN_COUNT = 2;
+const YEAR_ICE_AGE_MIN_STREAK = 3;
+const YEAR_DRAMA_MIN_SAMPLE = 5;
+const YEAR_HEARTBREAK_MAX_MARGIN = 2;
 const DEFAULT_GAME_THUMBNAIL = '';
 
 function adaptGame(game: RecapGameInput): BoardGame {
@@ -612,6 +706,7 @@ function adaptSession(session: RecapSessionInput): PlaySession {
     ...(session.scoringMode ? { scoringMode: session.scoringMode } : {}),
     ...(session.coopOutcome ? { coopOutcome: session.coopOutcome } : {}),
     firstPlayerMethod: session.firstPlayerMethod ?? 'manual',
+    ...(session.firstPlayerId ? { firstPlayerId: session.firstPlayerId } : {}),
     createdAt: session.createdAt ?? session.datePlayed ?? '',
   };
 }
@@ -1580,11 +1675,15 @@ export function computeYearRecap({
         .filter((g) => g.plays >= YEAR_GAME_SPECIALIST_MIN_PLAYS && g.wins > 0)
         .map((g) => {
           const exactWinRate = g.wins / g.plays;
-          const gameName = gamesById.get(g.gameId)?.name || gameAggMap.get(g.gameId)?.name || 'Board Game';
+          const gameMeta = gamesById.get(g.gameId);
+          const gameAgg = gameAggMap.get(g.gameId);
+          const gameName = gameMeta?.name || gameAgg?.name || 'Board Game';
           return {
             acc,
             gameId: g.gameId,
             gameName,
+            thumbnail: gameMeta?.thumbnail || gameAgg?.thumbnail,
+            image: gameMeta?.image || gameAgg?.image,
             wins: g.wins,
             plays: g.plays,
             exactWinRate,
@@ -1609,6 +1708,8 @@ export function computeYearRecap({
         value: specialistCandidates[0].winRate,
         gameId: specialistCandidates[0].gameId,
         gameName: specialistCandidates[0].gameName,
+        ...(specialistCandidates[0].thumbnail ? { thumbnail: specialistCandidates[0].thumbnail } : {}),
+        ...(specialistCandidates[0].image ? { image: specialistCandidates[0].image } : {}),
         wins: specialistCandidates[0].wins,
         plays: specialistCandidates[0].plays,
         winRate: specialistCandidates[0].winRate,
@@ -1721,6 +1822,350 @@ export function computeYearRecap({
         runnerUpRate: runnerUpRateCandidates[0].runnerUpRate,
         runnerUpCount: runnerUpRateCandidates[0].player.runnerUps,
         plays: runnerUpRateCandidates[0].scoredPlays,
+      }
+    : null;
+
+  // 5 Fair Drama & Plot Twist awards (Ice Age, Cursed Title, Heartbreaker, First-Player Curse, Wooden Spoon)
+  const qualifiedPlayerIdSet = new Set(qualifiedPlayers.map((p) => p.playerId));
+
+  // 1) Ice Age: longest consecutive competitive winless streak (>= 3 games, chronological order)
+  const iceAgeCurr = new Map<string, { length: number; startDate: string; endDate: string }>();
+  const iceAgeBest = new Map<string, { length: number; startDate: string; endDate: string }>();
+
+  // Also accumulate Heartbreaker, First-Player Curse, and Wooden Spoon in chronological pass
+  const heartbreakStats = new Map<
+    string,
+    { scoredPlays: number; heartbreakCount: number; byGame: Map<string, { name: string; count: number }> }
+  >();
+  const firstPlayerStats = new Map<string, { starts: number; losses: number }>();
+  const woodenSpoonStats = new Map<string, { eligible3PlusPlays: number; lastPlaceCount: number }>();
+
+  for (const session of sortedYearCompAsc) {
+    const game = gamesById.get(session.gameId);
+    const uniqueSeats = getUniqueSeatPlayers(session);
+    if (uniqueSeats.length < 2) continue;
+
+    const sessionLocalDate = toLocalCalendarDate(session.datePlayed || session.createdAt) || '';
+    const winners = getSessionWinners(session, game);
+    const winnerIds = new Set(winners.map((w) => w.playerId));
+    const lowestWins = resolveSessionLowestScoreWins(session, game);
+    const isWinOnly = isWinOnlySession(session, game);
+
+    // Ice Age tracking
+    for (const seat of uniqueSeats) {
+      if (winnerIds.has(seat.playerId)) {
+        iceAgeCurr.set(seat.playerId, { length: 0, startDate: '', endDate: '' });
+      } else {
+        const prev = iceAgeCurr.get(seat.playerId);
+        const nextLen = (prev?.length ?? 0) + 1;
+        const startDate = prev && prev.length > 0 && prev.startDate ? prev.startDate : sessionLocalDate;
+        const endDate = sessionLocalDate || prev?.endDate || startDate;
+        const nextRun = { length: nextLen, startDate, endDate };
+        iceAgeCurr.set(seat.playerId, nextRun);
+
+        const existingBest = iceAgeBest.get(seat.playerId);
+        if (!existingBest || nextLen > existingBest.length) {
+          iceAgeBest.set(seat.playerId, nextRun);
+        }
+      }
+    }
+
+    // First-Player Curse tracking (only when firstPlayerId matches a seated player)
+    if (session.firstPlayerId) {
+      const leadSeat = uniqueSeats.find((s) => s.playerId === session.firstPlayerId);
+      if (leadSeat) {
+        const fp = firstPlayerStats.get(leadSeat.playerId) || { starts: 0, losses: 0 };
+        fp.starts += 1;
+        if (!winnerIds.has(leadSeat.playerId)) {
+          fp.losses += 1;
+        }
+        firstPlayerStats.set(leadSeat.playerId, fp);
+      }
+    }
+
+    // Heartbreaker tracking (scored competitive non-win-only sessions with finite score for every seat)
+    if (!isWinOnly && winnerIds.size > 0 && winnerIds.size < uniqueSeats.length) {
+      const allSeatsScored = uniqueSeats.every(
+        (s) => typeof s.score === 'number' && Number.isFinite(s.score)
+      );
+      if (allSeatsScored) {
+        const winnerScores = uniqueSeats
+          .filter((s) => winnerIds.has(s.playerId))
+          .map((s) => s.score as number);
+        const winningScore = lowestWins
+          ? Math.min(...winnerScores)
+          : Math.max(...winnerScores);
+        const resolvedGameName =
+          game?.name || gameAggMap.get(session.gameId)?.name || session.gameName || 'Board Game';
+
+        for (const seat of uniqueSeats) {
+          const hb = heartbreakStats.get(seat.playerId) || {
+            scoredPlays: 0,
+            heartbreakCount: 0,
+            byGame: new Map(),
+          };
+          hb.scoredPlays += 1;
+
+          if (!winnerIds.has(seat.playerId)) {
+            const seatScore = seat.score as number;
+            const margin = lowestWins ? seatScore - winningScore : winningScore - seatScore;
+            if (margin >= 0 && margin <= YEAR_HEARTBREAK_MAX_MARGIN) {
+              hb.heartbreakCount += 1;
+              const gameEntry = hb.byGame.get(session.gameId) || {
+                name: resolvedGameName,
+                count: 0,
+              };
+              gameEntry.count += 1;
+              hb.byGame.set(session.gameId, gameEntry);
+            }
+          }
+          heartbreakStats.set(seat.playerId, hb);
+        }
+      }
+    }
+
+    // Wooden Spoon tracking (3+ player competitive non-win-only with clear non-all-tied ordering)
+    if (uniqueSeats.length >= 3 && !isWinOnly) {
+      const allRanked = uniqueSeats.every(
+        (s) => typeof s.rank === 'number' && Number.isFinite(s.rank) && s.rank > 0
+      );
+      let lastPlaceIds: Set<string> | null = null;
+
+      if (allRanked) {
+        const ranks = uniqueSeats.map((s) => s.rank as number);
+        const minRank = Math.min(...ranks);
+        const maxRank = Math.max(...ranks);
+        if (minRank !== maxRank) {
+          lastPlaceIds = new Set(
+            uniqueSeats
+              .filter((s) => s.rank === maxRank && !winnerIds.has(s.playerId))
+              .map((s) => s.playerId)
+          );
+        }
+      } else {
+        const allScored = uniqueSeats.every(
+          (s) => typeof s.score === 'number' && Number.isFinite(s.score)
+        );
+        if (allScored) {
+          const scores = uniqueSeats.map((s) => s.score as number);
+          const minScore = Math.min(...scores);
+          const maxScore = Math.max(...scores);
+          if (minScore !== maxScore) {
+            const worstScore = lowestWins ? maxScore : minScore;
+            lastPlaceIds = new Set(
+              uniqueSeats
+                .filter((s) => s.score === worstScore && !winnerIds.has(s.playerId))
+                .map((s) => s.playerId)
+            );
+          }
+        }
+      }
+
+      if (lastPlaceIds !== null) {
+        for (const seat of uniqueSeats) {
+          const ws = woodenSpoonStats.get(seat.playerId) || {
+            eligible3PlusPlays: 0,
+            lastPlaceCount: 0,
+          };
+          ws.eligible3PlusPlays += 1;
+          if (lastPlaceIds.has(seat.playerId)) {
+            ws.lastPlaceCount += 1;
+          }
+          woodenSpoonStats.set(seat.playerId, ws);
+        }
+      }
+    }
+  }
+
+  const iceAgeCandidates = finalPlayers
+    .map((p) => {
+      const best = iceAgeBest.get(p.playerId);
+      if (!best || best.length < YEAR_ICE_AGE_MIN_STREAK) return null;
+      return { player: p, ...best };
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null)
+    .sort((a, b) => {
+      if (b.length !== a.length) return b.length - a.length;
+      if (b.player.competitivePlays !== a.player.competitivePlays) {
+        return b.player.competitivePlays - a.player.competitivePlays;
+      }
+      return compareNames(a.player.name, a.player.playerId, b.player.name, b.player.playerId);
+    });
+
+  const iceAge: YearRecapIceAgeAward | null = iceAgeCandidates[0]
+    ? {
+        playerId: iceAgeCandidates[0].player.playerId,
+        name: iceAgeCandidates[0].player.name,
+        ...(iceAgeCandidates[0].player.avatar ? { avatar: iceAgeCandidates[0].player.avatar } : {}),
+        streakLength: iceAgeCandidates[0].length,
+        plays: iceAgeCandidates[0].player.competitivePlays,
+        startDate: iceAgeCandidates[0].startDate,
+        endDate: iceAgeCandidates[0].endDate,
+      }
+    : null;
+
+  // 2) Cursed Title: lowest win rate on a single game (>= 5 competitive plays, wins < plays)
+  const cursedCandidates = playerAccList
+    .flatMap((acc) =>
+      Array.from(acc.perGameComp.values())
+        .filter((g) => g.plays >= YEAR_DRAMA_MIN_SAMPLE && g.wins < g.plays)
+        .map((g) => {
+          const exactWinRate = g.wins / g.plays;
+          const gameMeta = gamesById.get(g.gameId);
+          const gameAgg = gameAggMap.get(g.gameId);
+          const gameName = gameMeta?.name || gameAgg?.name || 'Board Game';
+          return {
+            acc,
+            gameId: g.gameId,
+            gameName,
+            thumbnail: gameMeta?.thumbnail || gameAgg?.thumbnail,
+            image: gameMeta?.image || gameAgg?.image,
+            wins: g.wins,
+            plays: g.plays,
+            losses: g.plays - g.wins,
+            exactWinRate,
+            winRate: Math.round(exactWinRate * 100),
+          };
+        })
+    )
+    .sort((a, b) => {
+      if (Math.abs(a.exactWinRate - b.exactWinRate) > 1e-9) return a.exactWinRate - b.exactWinRate;
+      if (b.plays !== a.plays) return b.plays - a.plays;
+      if (b.losses !== a.losses) return b.losses - a.losses;
+      const gameCmp = compareNames(a.gameName, a.gameId, b.gameName, b.gameId);
+      if (gameCmp !== 0) return gameCmp;
+      return compareNames(a.acc.name, a.acc.playerId, b.acc.name, b.acc.playerId);
+    });
+
+  const cursedTitle: YearRecapCursedTitleAward | null = cursedCandidates[0]
+    ? {
+        playerId: cursedCandidates[0].acc.playerId,
+        name: cursedCandidates[0].acc.name,
+        ...(cursedCandidates[0].acc.avatar ? { avatar: cursedCandidates[0].acc.avatar } : {}),
+        gameId: cursedCandidates[0].gameId,
+        gameName: cursedCandidates[0].gameName,
+        ...(cursedCandidates[0].thumbnail ? { thumbnail: cursedCandidates[0].thumbnail } : {}),
+        ...(cursedCandidates[0].image ? { image: cursedCandidates[0].image } : {}),
+        wins: cursedCandidates[0].wins,
+        plays: cursedCandidates[0].plays,
+        winRate: cursedCandidates[0].winRate,
+      }
+    : null;
+
+  // 3) Heartbreaker: qualified player with highest narrow-loss rate (0..2 pts behind winner, >= 5 scored plays)
+  const heartbreakerCandidates = finalPlayers
+    .filter((p) => qualifiedPlayerIdSet.has(p.playerId))
+    .map((p) => {
+      const hb = heartbreakStats.get(p.playerId);
+      if (!hb || hb.scoredPlays < YEAR_DRAMA_MIN_SAMPLE || hb.heartbreakCount < 1) return null;
+      const exactRate = hb.heartbreakCount / hb.scoredPlays;
+      const topGame = Array.from(hb.byGame.entries()).sort((a, b) => {
+        if (b[1].count !== a[1].count) return b[1].count - a[1].count;
+        return compareNames(a[1].name, a[0], b[1].name, b[0]);
+      })[0]?.[1];
+      return {
+        player: p,
+        scoredPlays: hb.scoredPlays,
+        heartbreakCount: hb.heartbreakCount,
+        exactRate,
+        heartbreakRate: Math.round(exactRate * 100),
+        mostPainfulGameName: topGame?.name,
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null)
+    .sort((a, b) => {
+      if (Math.abs(b.exactRate - a.exactRate) > 1e-9) return b.exactRate - a.exactRate;
+      if (b.heartbreakCount !== a.heartbreakCount) return b.heartbreakCount - a.heartbreakCount;
+      if (b.scoredPlays !== a.scoredPlays) return b.scoredPlays - a.scoredPlays;
+      return compareNames(a.player.name, a.player.playerId, b.player.name, b.player.playerId);
+    });
+
+  const heartbreaker: YearRecapHeartbreakerAward | null = heartbreakerCandidates[0]
+    ? {
+        playerId: heartbreakerCandidates[0].player.playerId,
+        name: heartbreakerCandidates[0].player.name,
+        ...(heartbreakerCandidates[0].player.avatar
+          ? { avatar: heartbreakerCandidates[0].player.avatar }
+          : {}),
+        heartbreakRate: heartbreakerCandidates[0].heartbreakRate,
+        heartbreakCount: heartbreakerCandidates[0].heartbreakCount,
+        scoredPlays: heartbreakerCandidates[0].scoredPlays,
+        ...(heartbreakerCandidates[0].mostPainfulGameName
+          ? { mostPainfulGameName: heartbreakerCandidates[0].mostPainfulGameName }
+          : {}),
+      }
+    : null;
+
+  // 4) First-Player Curse: highest non-win rate when starting first (>= 5 starts)
+  const firstPlayerCandidates = finalPlayers
+    .map((p) => {
+      const fp = firstPlayerStats.get(p.playerId);
+      if (!fp || fp.starts < YEAR_DRAMA_MIN_SAMPLE || fp.losses < 1) return null;
+      const exactRate = fp.losses / fp.starts;
+      return {
+        player: p,
+        firstPlayerStarts: fp.starts,
+        lossesWhenFirst: fp.losses,
+        exactRate,
+        lossRate: Math.round(exactRate * 100),
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null)
+    .sort((a, b) => {
+      if (Math.abs(b.exactRate - a.exactRate) > 1e-9) return b.exactRate - a.exactRate;
+      if (b.firstPlayerStarts !== a.firstPlayerStarts) return b.firstPlayerStarts - a.firstPlayerStarts;
+      if (b.lossesWhenFirst !== a.lossesWhenFirst) return b.lossesWhenFirst - a.lossesWhenFirst;
+      return compareNames(a.player.name, a.player.playerId, b.player.name, b.player.playerId);
+    });
+
+  const firstPlayerCurse: YearRecapFirstPlayerCurseAward | null = firstPlayerCandidates[0]
+    ? {
+        playerId: firstPlayerCandidates[0].player.playerId,
+        name: firstPlayerCandidates[0].player.name,
+        ...(firstPlayerCandidates[0].player.avatar
+          ? { avatar: firstPlayerCandidates[0].player.avatar }
+          : {}),
+        lossRate: firstPlayerCandidates[0].lossRate,
+        lossesWhenFirst: firstPlayerCandidates[0].lossesWhenFirst,
+        firstPlayerStarts: firstPlayerCandidates[0].firstPlayerStarts,
+      }
+    : null;
+
+  // 5) Wooden Spoon: qualified player with highest last-place rate on 3+p tables (>= 5 eligible plays)
+  const woodenSpoonCandidates = finalPlayers
+    .filter((p) => qualifiedPlayerIdSet.has(p.playerId))
+    .map((p) => {
+      const ws = woodenSpoonStats.get(p.playerId);
+      if (!ws || ws.eligible3PlusPlays < YEAR_DRAMA_MIN_SAMPLE || ws.lastPlaceCount < 1) return null;
+      const exactRate = ws.lastPlaceCount / ws.eligible3PlusPlays;
+      return {
+        player: p,
+        eligible3PlusPlays: ws.eligible3PlusPlays,
+        lastPlaceCount: ws.lastPlaceCount,
+        exactRate,
+        lastPlaceRate: Math.round(exactRate * 100),
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null)
+    .sort((a, b) => {
+      if (Math.abs(b.exactRate - a.exactRate) > 1e-9) return b.exactRate - a.exactRate;
+      if (b.lastPlaceCount !== a.lastPlaceCount) return b.lastPlaceCount - a.lastPlaceCount;
+      if (b.eligible3PlusPlays !== a.eligible3PlusPlays) {
+        return b.eligible3PlusPlays - a.eligible3PlusPlays;
+      }
+      return compareNames(a.player.name, a.player.playerId, b.player.name, b.player.playerId);
+    });
+
+  const woodenSpoon: YearRecapWoodenSpoonAward | null = woodenSpoonCandidates[0]
+    ? {
+        playerId: woodenSpoonCandidates[0].player.playerId,
+        name: woodenSpoonCandidates[0].player.name,
+        ...(woodenSpoonCandidates[0].player.avatar
+          ? { avatar: woodenSpoonCandidates[0].player.avatar }
+          : {}),
+        lastPlaceRate: woodenSpoonCandidates[0].lastPlaceRate,
+        lastPlaceCount: woodenSpoonCandidates[0].lastPlaceCount,
+        eligible3PlusPlays: woodenSpoonCandidates[0].eligible3PlusPlays,
       }
     : null;
 
@@ -1885,6 +2330,13 @@ export function computeYearRecap({
       gameSpecialist,
       risingStar,
       runnerUpRate,
+    },
+    dramaAwards: {
+      iceAge,
+      cursedTitle,
+      heartbreaker,
+      firstPlayerCurse,
+      woodenSpoon,
     },
     gameSpotlight: {
       gameOfTheYear,

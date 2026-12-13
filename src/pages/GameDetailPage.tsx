@@ -45,10 +45,12 @@ import {
   resolveGameScoringMode,
 } from '../lib/utils';
 import { GameStatus, GameScoringMode } from '../types';
+import { useSmartBack } from '../hooks/useSmartBack';
 
 export const GameDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { goBack, canGoBack } = useSmartBack();
 
   const game = useGameStore((s) => s.games.find((g) => g.id === id));
   const updateGame = useGameStore((s) => s.updateGame);
@@ -211,13 +213,14 @@ export const GameDetailPage: React.FC = () => {
       <div className="space-y-6">
         {/* Back button */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <Link
-            to="/collection"
-            className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--muted)] hover:text-[var(--ink)] transition-colors"
+          <button
+            type="button"
+            onClick={() => goBack('/collection')}
+            className="inline-flex items-center gap-2 min-h-[36px] text-sm font-semibold text-[var(--muted)] hover:text-[var(--ink)] transition-colors cursor-pointer w-fit"
           >
-            <ArrowLeft className="w-4 h-4" />
-            Back to Collection
-          </Link>
+            <ArrowLeft className="w-4 h-4 shrink-0" />
+            <span>{canGoBack ? 'Back' : 'Back to Collection'}</span>
+          </button>
 
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <Button

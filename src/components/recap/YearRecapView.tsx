@@ -12,10 +12,12 @@ import {
   Dices,
   Flame,
   Handshake,
+  HeartCrack,
   Link2,
   Medal,
   Shield,
   Skull,
+  Snowflake,
   Sparkles,
   Swords,
   TrendingDown,
@@ -59,8 +61,9 @@ export interface YearRecapViewProps {
   publicSlug?: string | null;
   referenceDate?: Date;
   onBack: () => void;
+  onBackFromPassport?: () => void;
   onSelectYear: (year: number) => void;
-  onSelectPlayerChange: (playerId: string | null) => void;
+  onSelectPlayerChange: (playerId: string | null, options?: { pushHistory?: boolean }) => void;
   onOpenH2H: (h2hParam: string) => void;
   getShareUrl: (year: number, playerId: string | null) => string;
 }
@@ -68,9 +71,10 @@ export interface YearRecapViewProps {
 type RecapTab = 'group' | 'player';
 
 type AwardAccentTone = 'rose' | 'violet' | 'emerald' | 'sky';
+type DramaAccentTone = 'crimson' | 'coral' | 'violet' | 'plum';
 
 interface SecondaryAwardCardItem {
-  key: 'giantSlayer' | 'gameSpecialist' | 'risingStar' | 'runnerUpRate';
+  key: 'giantSlayer' | 'gameSpecialist' | 'risingStar' | 'runnerUpRate' | 'cursedTitle' | 'heartbreaker' | 'firstPlayerCurse' | 'woodenSpoon';
   playerId: string;
   playerName: string;
   playerAvatar?: string;
@@ -78,13 +82,15 @@ interface SecondaryAwardCardItem {
   subtitle: string;
   headlineValue: string;
   headlineUnit: string;
-  detailText: string;
-  accentTone: AwardAccentTone;
+  contextAnchor: React.ReactNode;
+  contextTitle: string;
+  contextSubtitle: string;
+  accentTone: AwardAccentTone | DramaAccentTone;
   icon: React.ReactNode;
 }
 
-const SECONDARY_AWARD_STYLES: Record<
-  AwardAccentTone,
+const SECONDARY_CARD_STYLES: Record<
+  AwardAccentTone | DramaAccentTone,
   {
     cardClass: string;
     topBarClass: string;
@@ -128,6 +134,33 @@ const SECONDARY_AWARD_STYLES: Record<
       'bg-sky-500/12 dark:bg-sky-500/18 text-sky-700 dark:text-sky-300 border border-sky-500/30 dark:border-sky-400/35',
     valueTextClass: 'text-sky-700 dark:text-sky-300',
     chevronHoverClass: 'group-hover:text-sky-600 dark:group-hover:text-sky-300',
+  },
+  crimson: {
+    cardClass:
+      'bg-gradient-to-br from-rose-50/90 via-[#FDF7F7] to-white hover:to-rose-50/60 border-rose-300/85 hover:border-rose-400 dark:from-[#361E24] dark:via-[#2B2223] dark:to-[#251E1F] dark:hover:from-[#3E2229] dark:border-rose-400/50 dark:hover:border-rose-300/70 shadow-xs dark:shadow-[0_8px_22px_-12px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.05)]',
+    topBarClass: 'bg-gradient-to-r from-rose-600 via-rose-400 to-rose-400/20',
+    iconBoxClass:
+      'bg-rose-500/12 dark:bg-rose-500/18 text-rose-700 dark:text-rose-300 border border-rose-500/30 dark:border-rose-400/35',
+    valueTextClass: 'text-rose-700 dark:text-rose-300',
+    chevronHoverClass: 'group-hover:text-rose-600 dark:group-hover:text-rose-300',
+  },
+  coral: {
+    cardClass:
+      'bg-gradient-to-br from-orange-50/90 via-[#FFF9F4] to-white hover:to-orange-50/60 border-orange-300/85 hover:border-orange-400 dark:from-[#36241B] dark:via-[#2C221D] dark:to-[#261E1A] dark:hover:from-[#3E291E] dark:border-orange-400/48 dark:hover:border-orange-300/70 shadow-xs dark:shadow-[0_8px_22px_-12px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.05)]',
+    topBarClass: 'bg-gradient-to-r from-orange-500 via-amber-400 to-orange-400/20',
+    iconBoxClass:
+      'bg-orange-500/14 dark:bg-orange-500/18 text-orange-700 dark:text-orange-300 border border-orange-500/35 dark:border-orange-400/35',
+    valueTextClass: 'text-orange-700 dark:text-orange-300',
+    chevronHoverClass: 'group-hover:text-orange-600 dark:group-hover:text-orange-300',
+  },
+  plum: {
+    cardClass:
+      'bg-gradient-to-br from-fuchsia-50/85 via-[#FCF8FC] to-white hover:to-fuchsia-50/55 border-fuchsia-300/80 hover:border-fuchsia-400 dark:from-[#332032] dark:via-[#2A2029] dark:to-[#241C24] dark:hover:from-[#3A2439] dark:border-fuchsia-400/45 dark:hover:border-fuchsia-300/68 shadow-xs dark:shadow-[0_8px_22px_-12px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.05)]',
+    topBarClass: 'bg-gradient-to-r from-fuchsia-500 via-pink-400 to-fuchsia-400/20',
+    iconBoxClass:
+      'bg-fuchsia-500/12 dark:bg-fuchsia-500/18 text-fuchsia-700 dark:text-fuchsia-300 border border-fuchsia-500/30 dark:border-fuchsia-400/35',
+    valueTextClass: 'text-fuchsia-700 dark:text-fuchsia-300',
+    chevronHoverClass: 'group-hover:text-fuchsia-600 dark:group-hover:text-fuchsia-300',
   },
 };
 
@@ -200,6 +233,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
   publicSlug: _publicSlug,
   referenceDate,
   onBack,
+  onBackFromPassport,
   onSelectYear,
   onSelectPlayerChange,
   onOpenH2H,
@@ -233,6 +267,14 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
     return map;
   }, [players]);
 
+  const playerAvatarMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const p of players) {
+      if (p?.id && p.avatar) map.set(p.id, p.avatar);
+    }
+    return map;
+  }, [players]);
+
   const [activeTab, setActiveTab] = useState<RecapTab>(() =>
     initialPlayerId ? 'player' : 'group'
   );
@@ -246,6 +288,8 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
 
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const contentTopRef = useRef<HTMLDivElement | null>(null);
+  const savedGroupScrollYRef = useRef<number | null>(null);
+  const prevInitialPlayerIdRef = useRef<string | null | undefined>(initialPlayerId);
 
   useEffect(() => {
     return () => {
@@ -253,13 +297,23 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
     };
   }, []);
 
-  // Sync external initialPlayerId prop changes (e.g. URL query navigation or browser history)
+  // Sync external initialPlayerId changes (URL query / browser Back) and restore Group scrollY
   useEffect(() => {
+    const prevPlayerId = prevInitialPlayerIdRef.current;
+    prevInitialPlayerIdRef.current = initialPlayerId;
+
     if (initialPlayerId) {
       setActiveTab('player');
       setSelectedPlayerId(initialPlayerId);
     } else {
       setActiveTab('group');
+      if (prevPlayerId && savedGroupScrollYRef.current !== null && typeof window !== 'undefined') {
+        const restoreY = savedGroupScrollYRef.current;
+        savedGroupScrollYRef.current = null;
+        requestAnimationFrame(() => {
+          window.scrollTo({ top: restoreY, behavior: 'auto' });
+        });
+      }
     }
   }, [initialPlayerId]);
 
@@ -305,30 +359,47 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
 
   const handleTabSwitch = useCallback(
     (nextTab: RecapTab) => {
-      setActiveTab(nextTab);
       if (nextTab === 'group') {
-        onSelectPlayerChange(null);
+        setActiveTab('group');
+        if (onBackFromPassport) {
+          onBackFromPassport();
+        } else {
+          onSelectPlayerChange(null);
+        }
       } else {
+        const wasOnGroup = activeTab === 'group';
+        if (wasOnGroup && typeof window !== 'undefined') {
+          savedGroupScrollYRef.current = window.scrollY;
+        }
         const nextId = effectivePlayerId ?? recap?.players[0]?.playerId ?? null;
         if (nextId) {
           setSelectedPlayerId(nextId);
         }
-        onSelectPlayerChange(nextId);
+        setActiveTab('player');
+        onSelectPlayerChange(nextId, { pushHistory: wasOnGroup });
       }
     },
-    [effectivePlayerId, onSelectPlayerChange, recap]
+    [activeTab, effectivePlayerId, onBackFromPassport, onSelectPlayerChange, recap]
   );
 
   const handleSelectPlayer = useCallback(
     (playerId: string, scrollToTop = false) => {
+      const shouldPushHistory = Boolean(scrollToTop && activeTab === 'group');
+      if (shouldPushHistory && typeof window !== 'undefined') {
+        savedGroupScrollYRef.current = window.scrollY;
+      }
       setSelectedPlayerId(playerId);
       setActiveTab('player');
-      onSelectPlayerChange(playerId);
-      if (scrollToTop && contentTopRef.current) {
-        contentTopRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      onSelectPlayerChange(playerId, { pushHistory: shouldPushHistory });
+      if (scrollToTop) {
+        if (typeof window !== 'undefined') {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        } else if (contentTopRef.current) {
+          contentTopRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
       }
     },
-    [onSelectPlayerChange]
+    [activeTab, onSelectPlayerChange]
   );
 
   // Build filtered 2x2 secondary awards (MVP is rendered as a dedicated full-width Spotlight card above)
@@ -348,9 +419,19 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
         subtitle: 'Best H2H record vs the MVP',
         headlineValue: `${formatNumber(gs.winRateVsMvp)}%`,
         headlineUnit: 'vs MVP',
-        detailText: `${formatNumber(gs.winsVsMvp)}W – ${formatNumber(gs.lossesVsMvp)}L${
+        contextAnchor: (
+          <PlayerAvatar
+            name={gs.mvpName}
+            avatar={playerAvatarMap.get(gs.mvpPlayerId)}
+            color={playerColorMap.get(gs.mvpPlayerId)}
+            size="sm"
+            className="w-9 h-9 shrink-0 ring-2 ring-amber-400/55 dark:ring-amber-400/45"
+          />
+        ),
+        contextTitle: `vs ${gs.mvpName}`,
+        contextSubtitle: `${formatNumber(gs.winsVsMvp)}W – ${formatNumber(gs.lossesVsMvp)}L${
           gs.tiesVsMvp > 0 ? ` – ${formatNumber(gs.tiesVsMvp)}T` : ''
-        } against ${gs.mvpName} · ${formatNumber(gs.totalVsMvp)} meetings`,
+        } · ${formatNumber(gs.totalVsMvp)} meetings`,
         accentTone: 'rose',
         icon: <Swords className="w-4 h-4" />,
       });
@@ -367,9 +448,16 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
         subtitle: 'Highest win rate on one title',
         headlineValue: `${formatNumber(sp.winRate)}%`,
         headlineUnit: 'win rate',
-        detailText: `In ${sp.gameName} · ${formatNumber(sp.wins)}/${formatNumber(
-          sp.plays
-        )} competitive wins`,
+        contextAnchor: (
+          <GameCoverImage
+            game={{ name: sp.gameName, image: sp.image, thumbnail: sp.thumbnail }}
+            fit="cover"
+            className="w-9 h-9 rounded-lg border border-violet-500/30 dark:border-violet-400/35 shrink-0 bg-black/5 dark:bg-black/30"
+            fallbackIconSize="w-4 h-4"
+          />
+        ),
+        contextTitle: sp.gameName,
+        contextSubtitle: `${formatNumber(sp.wins)}/${formatNumber(sp.plays)} competitive wins`,
         accentTone: 'violet',
         icon: <Crosshair className="w-4 h-4" />,
       });
@@ -386,9 +474,13 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
         subtitle: `Biggest rating surge vs ${rs.previousYear}`,
         headlineValue: `+${rs.delta.toFixed(2)}x`,
         headlineUnit: 'rating gain',
-        detailText: `${formatTableRating(rs.previousRating)} (${rs.previousYear}) → ${formatTableRating(
-          rs.currentRating
-        )} (${recap.meta.year})`,
+        contextAnchor: (
+          <span className="w-9 h-9 rounded-lg bg-emerald-500/14 dark:bg-emerald-500/20 border border-emerald-500/30 dark:border-emerald-400/35 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+            <TrendingUp className="w-4 h-4" />
+          </span>
+        ),
+        contextTitle: `${formatTableRating(rs.previousRating)} → ${formatTableRating(rs.currentRating)}`,
+        contextSubtitle: `${rs.previousYear} vs ${recap.meta.year} rating`,
         accentTone: 'emerald',
         icon: <TrendingUp className="w-4 h-4" />,
       });
@@ -405,16 +497,138 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
         subtitle: 'Highest 2nd-place finish rate',
         headlineValue: `${formatNumber(ru.runnerUpRate)}%`,
         headlineUnit: '2nd place',
-        detailText: `${formatNumber(ru.runnerUpCount)} runner-ups across ${formatNumber(
-          ru.plays
-        )} scored ${ru.plays === 1 ? 'play' : 'plays'}`,
+        contextAnchor: (
+          <span className="w-9 h-9 rounded-lg bg-sky-500/14 dark:bg-sky-500/20 border border-sky-500/30 dark:border-sky-400/35 text-sky-700 dark:text-sky-300 flex items-center justify-center shrink-0">
+            <Medal className="w-4 h-4" />
+          </span>
+        ),
+        contextTitle: `${formatNumber(ru.runnerUpCount)}× 2nd place`,
+        contextSubtitle: `across ${formatNumber(ru.plays)} scored ${ru.plays === 1 ? 'play' : 'plays'}`,
         accentTone: 'sky',
         icon: <Medal className="w-4 h-4" />,
       });
     }
 
     return list;
+  }, [playerAvatarMap, playerColorMap, recap]);
+
+  // Build filtered 2x2 secondary Drama awards (Ice Age renders as full-width Spotlight above)
+  const secondaryDramaCards: SecondaryAwardCardItem[] = useMemo(() => {
+    if (!recap) return [];
+    const { dramaAwards } = recap;
+    const list: SecondaryAwardCardItem[] = [];
+
+    if (dramaAwards.cursedTitle) {
+      const ct = dramaAwards.cursedTitle;
+      list.push({
+        key: 'cursedTitle',
+        playerId: ct.playerId,
+        playerName: ct.name,
+        playerAvatar: ct.avatar,
+        title: 'Cursed Title',
+        subtitle: 'Lowest win rate on one title',
+        headlineValue: `${formatNumber(ct.winRate)}%`,
+        headlineUnit: 'win rate',
+        contextAnchor: (
+          <GameCoverImage
+            game={{ name: ct.gameName, image: ct.image, thumbnail: ct.thumbnail }}
+            fit="cover"
+            className="w-9 h-9 rounded-lg border border-rose-500/30 dark:border-rose-400/35 shrink-0 bg-black/5 dark:bg-black/30"
+            fallbackIconSize="w-4 h-4"
+          />
+        ),
+        contextTitle: ct.gameName,
+        contextSubtitle: `${formatNumber(ct.wins)}/${formatNumber(ct.plays)} competitive ${
+          ct.wins === 1 ? 'win' : 'wins'
+        }`,
+        accentTone: 'crimson',
+        icon: <Flame className="w-4 h-4" />,
+      });
+    }
+
+    if (dramaAwards.heartbreaker) {
+      const hb = dramaAwards.heartbreaker;
+      list.push({
+        key: 'heartbreaker',
+        playerId: hb.playerId,
+        playerName: hb.name,
+        playerAvatar: hb.avatar,
+        title: 'Heartbreaker',
+        subtitle: 'Highest narrow-loss rate (≤ 2 pts)',
+        headlineValue: `${formatNumber(hb.heartbreakRate)}%`,
+        headlineUnit: 'narrow loss',
+        contextAnchor: (
+          <span className="w-9 h-9 rounded-lg bg-orange-500/14 dark:bg-orange-500/20 border border-orange-500/35 dark:border-orange-400/35 text-orange-700 dark:text-orange-300 flex items-center justify-center shrink-0">
+            <HeartCrack className="w-4 h-4" />
+          </span>
+        ),
+        contextTitle:
+          hb.mostPainfulGameName ||
+          `${formatNumber(hb.heartbreakCount)} narrow ${
+            hb.heartbreakCount === 1 ? 'loss' : 'losses'
+          }`,
+        contextSubtitle: `${formatNumber(hb.heartbreakCount)}/${formatNumber(
+          hb.scoredPlays
+        )} lost within 2 pts`,
+        accentTone: 'coral',
+        icon: <HeartCrack className="w-4 h-4" />,
+      });
+    }
+
+    if (dramaAwards.firstPlayerCurse) {
+      const fp = dramaAwards.firstPlayerCurse;
+      list.push({
+        key: 'firstPlayerCurse',
+        playerId: fp.playerId,
+        playerName: fp.name,
+        playerAvatar: fp.avatar,
+        title: 'First-Player Curse',
+        subtitle: 'Highest non-win rate going first',
+        headlineValue: `${formatNumber(fp.lossRate)}%`,
+        headlineUnit: 'non-win rate',
+        contextAnchor: (
+          <span className="w-9 h-9 rounded-lg bg-violet-500/14 dark:bg-violet-500/20 border border-violet-500/30 dark:border-violet-400/35 text-violet-700 dark:text-violet-300 flex items-center justify-center shrink-0">
+            <Dices className="w-4 h-4" />
+          </span>
+        ),
+        contextTitle: `${formatNumber(fp.lossesWhenFirst)}/${formatNumber(
+          fp.firstPlayerStarts
+        )} winless`,
+        contextSubtitle: 'when starting first',
+        accentTone: 'violet',
+        icon: <Dices className="w-4 h-4" />,
+      });
+    }
+
+    if (dramaAwards.woodenSpoon) {
+      const ws = dramaAwards.woodenSpoon;
+      list.push({
+        key: 'woodenSpoon',
+        playerId: ws.playerId,
+        playerName: ws.name,
+        playerAvatar: ws.avatar,
+        title: 'Wooden Spoon',
+        subtitle: 'Highest last-place rate (3+p tables)',
+        headlineValue: `${formatNumber(ws.lastPlaceRate)}%`,
+        headlineUnit: 'last place',
+        contextAnchor: (
+          <span className="w-9 h-9 rounded-lg bg-fuchsia-500/14 dark:bg-fuchsia-500/20 border border-fuchsia-500/30 dark:border-fuchsia-400/35 text-fuchsia-700 dark:text-fuchsia-300 flex items-center justify-center shrink-0">
+            <Skull className="w-4 h-4" />
+          </span>
+        ),
+        contextTitle: `${formatNumber(ws.lastPlaceCount)}× last place`,
+        contextSubtitle: `in ${formatNumber(ws.eligible3PlusPlays)} 3+p plays`,
+        accentTone: 'plum',
+        icon: <Skull className="w-4 h-4" />,
+      });
+    }
+
+    return list;
   }, [recap]);
+
+  const hasDramaSection = Boolean(
+    recap && (recap.dramaAwards.iceAge || secondaryDramaCards.length > 0)
+  );
 
   // Build filtered Player Game Identity cards
   const playerGameIdentities: GameIdentityCardItem[] = useMemo(() => {
@@ -502,16 +716,41 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
           stickyTopClass
         )}
       >
-        <div className="flex items-center justify-between gap-2">
-          {/* Back button */}
-          <button
-            type="button"
-            onClick={onBack}
-            className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-xl bg-[var(--card)] hover:bg-[var(--card-2)] border border-[var(--line)] text-xs sm:text-sm font-bold text-[var(--ink)] transition-colors cursor-pointer whitespace-nowrap shrink-0 active:scale-95"
-          >
-            <ArrowLeft className="w-4 h-4 shrink-0" />
-            <span>Back</span>
-          </button>
+        <div
+          className={cn(
+            'flex items-center gap-2',
+            mode === 'spectator' && availableYears.length < 2
+              ? 'justify-end'
+              : 'justify-between'
+          )}
+        >
+          {/* Context-aware Back button (Spectator mode uses SpectatorShell's single header Back button) */}
+          {mode === 'app' && (
+            <button
+              type="button"
+              onClick={() => {
+                if (activeTab === 'player') {
+                  if (onBackFromPassport) {
+                    onBackFromPassport();
+                  } else {
+                    handleTabSwitch('group');
+                  }
+                } else {
+                  onBack();
+                }
+              }}
+              className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-xl bg-[var(--card)] hover:bg-[var(--card-2)] border border-[var(--line)] text-xs sm:text-sm font-bold text-[var(--ink)] transition-colors cursor-pointer whitespace-nowrap shrink-0 active:scale-95"
+            >
+              <ArrowLeft className="w-4 h-4 shrink-0" />
+              <span>
+                {activeTab === 'player'
+                  ? resolvedYear
+                    ? `${resolvedYear} Recap`
+                    : 'Recap'
+                  : 'Back'}
+              </span>
+            </button>
+          )}
 
           {/* Year selector pills (only when >= 2 years available) */}
           {availableYears.length >= 2 && (
@@ -947,11 +1186,11 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                 </div>
               </section>
 
-              {/* 3. YEARLY AWARDS (1 MVP Spotlight + 2x2 Grid) */}
+              {/* 3. STANDOUT PERFORMERS (1 MVP Spotlight + 2x2 Grid) */}
               {(recap.awards.mvpTableRating || secondaryAwardCards.length > 0) && (
                 <section className="rounded-3xl p-5 sm:p-7 bg-[var(--card)] border border-[var(--line)] shadow-xs space-y-5">
                   <SectionHeading
-                    chapter="02 · YEARLY AWARDS"
+                    chapter="02 · STANDOUT PERFORMERS"
                     title="Standout Performers of the Year"
                     subtitle="Five rate- and skill-based honors. Tap any card to open that player's annual passport."
                   />
@@ -1024,12 +1263,12 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                       );
                     })()}
 
-                    {/* 2x2 Secondary Specialist / Rate Awards */}
+                    {/* 2x2 Secondary Specialist / Rate Awards with unified 36x36px Context Strip */}
                     {secondaryAwardCards.length > 0 && (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         {secondaryAwardCards.map((item, idx) => {
                           const spanFull = isOddLeadFullWidth(idx, secondaryAwardCards.length);
-                          const style = SECONDARY_AWARD_STYLES[item.accentTone];
+                          const style = SECONDARY_CARD_STYLES[item.accentTone];
 
                           return (
                             <button
@@ -1102,9 +1341,17 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                                 </div>
                               </div>
 
-                              {/* Bottom Full-Width Detail Strip (wraps cleanly, never truncated) */}
-                              <div className="px-3 py-2 rounded-xl bg-black/[0.04] dark:bg-black/28 border border-[var(--line)]/80 dark:border-white/[0.08] text-xs font-medium text-[var(--ink-2)] leading-snug tabular-nums">
-                                {item.detailText}
+                              {/* Unified 36x36px Context Strip */}
+                              <div className="min-h-[56px] px-3 py-2 rounded-xl bg-black/[0.04] dark:bg-black/28 border border-[var(--line)]/80 dark:border-white/[0.08] flex items-center gap-3 min-w-0">
+                                {item.contextAnchor}
+                                <div className="min-w-0 flex-1 leading-tight">
+                                  <p className="text-xs font-display font-bold text-[var(--ink)] truncate">
+                                    {item.contextTitle}
+                                  </p>
+                                  <p className="text-[11px] font-mono text-[var(--muted)] truncate mt-0.5 tabular-nums">
+                                    {item.contextSubtitle}
+                                  </p>
+                                </div>
                               </div>
                             </button>
                           );
@@ -1130,10 +1377,196 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                 </section>
               )}
 
-              {/* 4. GAME SPOTLIGHT */}
+              {/* 4. TABLE DRAMA & PLOT TWISTS (1 Ice Age Spotlight + 2x2) */}
+              {hasDramaSection && (
+                <section className="rounded-3xl p-5 sm:p-7 bg-[var(--card)] border border-[var(--line)] shadow-xs space-y-5">
+                  <SectionHeading
+                    chapter="03 · TABLE DRAMA & PLOT TWISTS"
+                    title="Heartbreaks, Curses & Cold Streaks"
+                    subtitle="The funniest twists, narrowest defeats, and roughest runs around the table. Tap any card to view that player's passport."
+                  />
+
+                  <div className="space-y-4">
+                    {/* Ice Age Full-Width Spotlight Card */}
+                    {recap.dramaAwards.iceAge && (() => {
+                      const ice = recap.dramaAwards.iceAge;
+                      const dateRange =
+                        ice.startDate && ice.endDate
+                          ? ice.startDate === ice.endDate
+                            ? formatRecapDate(ice.startDate)
+                            : `${formatRecapDate(ice.startDate)} – ${formatRecapDate(ice.endDate)}`
+                          : null;
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => handleSelectPlayer(ice.playerId, true)}
+                          className="relative overflow-hidden w-full text-left rounded-2xl p-5 sm:p-6 bg-gradient-to-br from-sky-50/95 via-[#F7FBFF] to-slate-100/85 hover:to-sky-50 border border-sky-400/70 hover:border-sky-500 dark:from-[#1B2B38] dark:via-[#222931] dark:to-[#1E232A] dark:hover:from-[#203342] dark:border-sky-400/50 dark:hover:border-sky-300/75 shadow-sm dark:shadow-[0_12px_30px_-14px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(125,211,252,0.16)] transition-all cursor-pointer group active:scale-[0.995]"
+                        >
+                          <div className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-sky-400 via-cyan-300 to-sky-400/20" />
+
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <span className="w-9 h-9 rounded-xl bg-sky-500/14 dark:bg-sky-400/18 border border-sky-500/35 dark:border-sky-400/40 text-sky-700 dark:text-sky-300 flex items-center justify-center shrink-0">
+                                <Snowflake className="w-4.5 h-4.5" />
+                              </span>
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-[10px] font-mono font-extrabold uppercase tracking-[0.14em] px-2 py-0.5 rounded-md bg-sky-500/14 dark:bg-sky-400/18 text-sky-800 dark:text-sky-200 border border-sky-500/35 dark:border-sky-400/40">
+                                    The Ice Age · Winless Streak
+                                  </span>
+                                </div>
+                                <p className="text-xs text-[var(--muted)] mt-1">
+                                  Longest consecutive winless run across competitive tables in {recap.meta.year}
+                                </p>
+                              </div>
+                            </div>
+                            <ChevronRight className="w-4 h-4 text-[var(--muted)] group-hover:text-sky-600 dark:group-hover:text-sky-300 group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
+                          </div>
+
+                          <div className="mt-4 pt-4 border-t border-sky-500/20 dark:border-sky-400/18 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                            <div className="flex items-center gap-3.5 min-w-0">
+                              <PlayerAvatar
+                                name={ice.name}
+                                avatar={ice.avatar}
+                                color={playerColorMap.get(ice.playerId)}
+                                size="lg"
+                                className="shrink-0 ring-2 ring-sky-400/50 dark:ring-sky-400/40 shadow-sm"
+                              />
+                              <div className="min-w-0 space-y-1">
+                                <p className="font-display font-extrabold text-xl sm:text-2xl text-[var(--ink)] group-hover:text-sky-700 dark:group-hover:text-sky-300 transition-colors truncate">
+                                  {ice.name}
+                                </p>
+                                <p className="text-xs font-mono text-[var(--ink-2)] tabular-nums">
+                                  Out of {formatNumber(ice.plays)} competitive{' '}
+                                  {ice.plays === 1 ? 'play' : 'plays'}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-2 shrink-0 tabular-nums">
+                              <span className="font-mono font-black text-3xl sm:text-4xl text-sky-700 dark:text-sky-300 leading-none">
+                                {formatNumber(ice.streakLength)} games
+                              </span>
+                              {dateRange && (
+                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-500/12 dark:bg-black/30 border border-sky-500/30 dark:border-sky-400/28 text-xs font-mono font-bold text-sky-800 dark:text-sky-200 whitespace-nowrap">
+                                  <Calendar className="w-3.5 h-3.5 shrink-0" />
+                                  <span>{dateRange}</span>
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })()}
+
+                    {/* 2x2 Secondary Drama Grid */}
+                    {secondaryDramaCards.length > 0 && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        {secondaryDramaCards.map((item, idx) => {
+                          const spanFull = isOddLeadFullWidth(idx, secondaryDramaCards.length);
+                          const style = SECONDARY_CARD_STYLES[item.accentTone];
+
+                          return (
+                            <button
+                              key={item.key}
+                              type="button"
+                              onClick={() => handleSelectPlayer(item.playerId, true)}
+                              className={cn(
+                                'relative overflow-hidden text-left rounded-2xl p-4 sm:p-5 border transition-all cursor-pointer group flex flex-col justify-between gap-4 active:scale-[0.99]',
+                                style.cardClass,
+                                spanFull && 'sm:col-span-2'
+                              )}
+                            >
+                              <div className={cn('absolute inset-x-0 top-0 h-[3px]', style.topBarClass)} />
+
+                              {/* Header */}
+                              <div className="flex items-start justify-between gap-3">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <span
+                                    className={cn(
+                                      'w-8 h-8 rounded-xl flex items-center justify-center shrink-0',
+                                      style.iconBoxClass
+                                    )}
+                                  >
+                                    {item.icon}
+                                  </span>
+                                  <div className="min-w-0">
+                                    <h3 className="font-display font-bold text-sm sm:text-base text-[var(--ink)] leading-tight">
+                                      {item.title}
+                                    </h3>
+                                    <p className="text-[11px] text-[var(--muted)] leading-snug mt-0.5">
+                                      {item.subtitle}
+                                    </p>
+                                  </div>
+                                </div>
+                                <ChevronRight
+                                  className={cn(
+                                    'w-4 h-4 text-[var(--muted)] group-hover:translate-x-0.5 transition-all shrink-0 mt-0.5',
+                                    style.chevronHoverClass
+                                  )}
+                                />
+                              </div>
+
+                              {/* Middle Row */}
+                              <div className="flex items-center justify-between gap-3 pt-3 border-t border-[var(--line)]/85 dark:border-white/[0.10] min-w-0">
+                                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                  <PlayerAvatar
+                                    name={item.playerName}
+                                    avatar={item.playerAvatar}
+                                    color={playerColorMap.get(item.playerId)}
+                                    size="md"
+                                    className="shrink-0"
+                                  />
+                                  <p className="font-display font-extrabold text-base sm:text-lg text-[var(--ink)] truncate">
+                                    {item.playerName}
+                                  </p>
+                                </div>
+
+                                <div className="text-right shrink-0 tabular-nums">
+                                  <span
+                                    className={cn(
+                                      'font-mono font-black text-xl sm:text-2xl block leading-none',
+                                      style.valueTextClass
+                                    )}
+                                  >
+                                    {item.headlineValue}
+                                  </span>
+                                  <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-[var(--muted)] block mt-1">
+                                    {item.headlineUnit}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {/* Unified 36x36px Context Strip */}
+                              <div className="min-h-[56px] px-3 py-2 rounded-xl bg-black/[0.04] dark:bg-black/28 border border-[var(--line)]/80 dark:border-white/[0.08] flex items-center gap-3 min-w-0">
+                                {item.contextAnchor}
+                                <div className="min-w-0 flex-1 leading-tight">
+                                  <p className="text-xs font-display font-bold text-[var(--ink)] truncate">
+                                    {item.contextTitle}
+                                  </p>
+                                  <p className="text-[11px] font-mono text-[var(--muted)] truncate mt-0.5 tabular-nums">
+                                    {item.contextSubtitle}
+                                  </p>
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Drama Qualification Footnote */}
+                  <p className="text-[11px] sm:text-xs text-[var(--muted)] leading-relaxed pt-2 border-t border-[var(--line)] tabular-nums">
+                    Eligibility: Ice Age (≥ 3 winless games), Cursed Title &amp; First-Player Curse (≥ 5 plays); Heartbreaker &amp; Wooden Spoon require leaderboard qualification (≥ {formatNumber(recap.meta.qualification.minPlaysRequired)} competitive plays) and ≥ 5 eligible plays.
+                  </p>
+                </section>
+              )}
+
+              {/* 5. GAME SPOTLIGHT */}
               <section className="rounded-3xl p-5 sm:p-7 bg-[var(--card)] border border-[var(--line)] shadow-xs space-y-6">
                 <SectionHeading
-                  chapter="03 · GAME SPOTLIGHT"
+                  chapter={hasDramaSection ? '04 · GAME SPOTLIGHT' : '03 · GAME SPOTLIGHT'}
                   title="Most Played Boxes on the Table"
                 />
 
@@ -1415,7 +1848,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                 return (
                   <section className="rounded-3xl p-5 sm:p-7 bg-[var(--card)] border border-[var(--line)] shadow-xs space-y-5">
                     <SectionHeading
-                      chapter="04 · RIVALRY OF THE YEAR"
+                      chapter={hasDramaSection ? '05 · RIVALRY OF THE YEAR' : '04 · RIVALRY OF THE YEAR'}
                       title="Closest Head-to-Head Matchup"
                       subtitle={`${formatNumber(
                         riv.totalMeetings

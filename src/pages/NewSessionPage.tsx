@@ -58,6 +58,7 @@ import { getCachedAchievementsSnapshot } from '../lib/achievementsCache';
 import { enqueueAchievementToast } from '../lib/achievementNotifications';
 import { pushVaultToCloud } from '../lib/supabaseSync';
 import { saveMediaImage } from '../lib/mediaStorage';
+import { useSmartBack } from '../hooks/useSmartBack';
 import { PickerItem } from '../components/picker/MysteryCardShuffle';
 import { GameCoverImage } from '../components/game/GameCoverImage';
 
@@ -82,6 +83,7 @@ const ONE_OFF_COLORS = ['#f97316', '#22d3ee', '#a855f7', '#10b981', '#ec4899'];
 
 export const NewSessionPage: React.FC = () => {
   const navigate = useNavigate();
+  const { goBack, canGoBack } = useSmartBack();
   const routerLocation = useLocation();
   const [searchParams] = useSearchParams();
   const locationState = routerLocation.state as { rematchSession?: PlaySession } | null | undefined;
@@ -1059,13 +1061,14 @@ export const NewSessionPage: React.FC = () => {
     <PageTransition>
       <div className="max-w-4xl mx-auto space-y-6 overflow-x-hidden max-w-full">
         <div className="flex items-center justify-between">
-          <Link
-            to="/sessions"
-            className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--muted)] hover:text-[var(--ink)] transition-colors"
+          <button
+            type="button"
+            onClick={() => goBack('/sessions')}
+            className="inline-flex items-center gap-2 min-h-[36px] text-sm font-semibold text-[var(--muted)] hover:text-[var(--ink)] transition-colors cursor-pointer"
           >
-            <ArrowLeft className="w-4 h-4" />
-            Back to Sessions
-          </Link>
+            <ArrowLeft className="w-4 h-4 shrink-0" />
+            <span>{canGoBack ? 'Back' : 'Back to Sessions'}</span>
+          </button>
           <span className="text-xs font-mono text-[var(--accent)] font-bold tabular-nums">
             Step {currentStep} of 6
           </span>

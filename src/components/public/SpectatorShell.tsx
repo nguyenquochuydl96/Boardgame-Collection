@@ -1,10 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { Link, Outlet, useMatch, useParams } from 'react-router-dom';
+import { Outlet, useLocation, useMatch, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Dices, Eye, Moon, RefreshCw, Sun } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { PoweredByBGG } from '../ui/PoweredByBGG';
 import { cn } from '../ui/cn';
+import { hasInternalHistory, useSmartBack } from '../../hooks/useSmartBack';
 import {
   DEFAULT_PUBLIC_SLUG,
   type PublicSnapshotPayload,
@@ -79,10 +80,44 @@ const SpectatorLoadingSkeleton: React.FC = () => (
 export const SpectatorShell: React.FC = () => {
   const { slug: rawSlug } = useParams<{ slug: string }>();
   const slug = normalizePublicSlug(rawSlug || '') || DEFAULT_PUBLIC_SLUG;
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { goBack } = useSmartBack();
   const isPlayerRoute = Boolean(useMatch('/view/:slug/players/:playerId'));
-  const isRecapRoute =
-    Boolean(useMatch('/view/:slug/recap')) || Boolean(useMatch('/view/:slug/recap/:year'));
+  const recapYearMatch = useMatch('/view/:slug/recap/:year');
+  const recapBaseMatch = useMatch('/view/:slug/recap');
+  const isRecapRoute = Boolean(recapYearMatch) || Boolean(recapBaseMatch);
+  const isRecapPassport = isRecapRoute && Boolean(searchParams.get('player'));
   const isSubRoute = isPlayerRoute || isRecapRoute;
+
+  const handleSpectatorBack = useCallback(() => {
+    if (isRecapPassport) {
+      const fromGroup = Boolean(
+        (location.state as { fromRecapGroup?: boolean } | null)?.fromRecapGroup
+      );
+      if (fromGroup && hasInternalHistory()) {
+        navigate(-1);
+        return;
+      }
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete('player');
+          return next;
+        },
+        { replace: true }
+      );
+      return;
+    }
+    goBack(buildPublicSpectatorRoute(slug));
+  }, [goBack, isRecapPassport, location.state, navigate, setSearchParams, slug]);
+
+  const spectatorBackLabel = isRecapPassport
+    ? recapYearMatch?.params.year
+      ? `${recapYearMatch.params.year} Recap`
+      : 'Recap'
+    : 'Group Board';
 
   const [entry, setEntry] = useState<CachedSnapshotEntry | null>(
     () => snapshotMemoryCache.get(slug) ?? null
@@ -171,13 +206,14 @@ export const SpectatorShell: React.FC = () => {
           <div className="max-w-6xl mx-auto px-3.5 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-2.5">
             <div className="flex items-center gap-2 min-w-0">
               {isSubRoute ? (
-                <Link
-                  to={buildPublicSpectatorRoute(slug)}
-                  className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1.5 rounded-xl bg-[var(--card)] hover:bg-[var(--card-2)] border border-[var(--line)] text-xs font-bold text-[var(--ink)] transition-colors shrink-0"
+                <button
+                  type="button"
+                  onClick={handleSpectatorBack}
+                  className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1.5 rounded-xl bg-[var(--card)] hover:bg-[var(--card-2)] border border-[var(--line)] text-xs font-bold text-[var(--ink)] transition-colors shrink-0 cursor-pointer active:scale-95"
                 >
                   <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
-                  <span>Group Board</span>
-                </Link>
+                  <span>{spectatorBackLabel}</span>
+                </button>
               ) : (
                 <div className="flex items-center gap-2 min-w-0">
                   <div className="w-8 h-8 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] flex items-center justify-center shrink-0 shadow-xs">

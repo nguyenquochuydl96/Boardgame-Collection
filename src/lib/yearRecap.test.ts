@@ -982,6 +982,8 @@ test('11. computes Giant Slayer (H2H vs MVP >= 5) and Game Specialist (>= 5 play
   assert.equal(fullRecap.awards.gameSpecialist?.playerId, 'loc');
   assert.equal(fullRecap.awards.gameSpecialist?.gameId, 'ark');
   assert.equal(fullRecap.awards.gameSpecialist?.gameName, 'Ark Nova');
+  assert.equal(fullRecap.awards.gameSpecialist?.thumbnail, 'https://example.invalid/ark-thumb.jpg');
+  assert.equal(fullRecap.awards.gameSpecialist?.image, 'https://example.invalid/ark.jpg');
   assert.equal(fullRecap.awards.gameSpecialist?.wins, 5);
   assert.equal(fullRecap.awards.gameSpecialist?.plays, 5);
   assert.equal(fullRecap.awards.gameSpecialist?.winRate, 100);
@@ -1211,4 +1213,248 @@ test('13. runnerUpRate uses scoredCompetitivePlays (ignores win-only games) and 
   assert.equal(recap.awards.runnerUpRate?.plays, 10); // excludes the 10 win-only plays
   assert.equal(recap.awards.runnerUpRate?.runnerUpRate, 50);
   assert.equal(recap.awards.runnerUpRate?.value, 50);
+});
+
+test('14. computes dramaAwards (iceAge, cursedTitle tie-break, firstPlayerCurse) and returns nulls when absent', () => {
+  const gA = makeGame({ id: 'cursed-a', name: 'Brass: Birmingham' });
+  const gB = makeGame({ id: 'cursed-b', name: 'Scythe' });
+  const gCoop = makeGame({ id: 'coop-g', name: 'Pandemic', scoringMode: 'coop' });
+  const p1 = makePlayer({ id: 'p1', name: 'Huy' });
+  const p2 = makePlayer({ id: 'p2', name: 'Hằng' });
+  const p3 = makePlayer({ id: 'p3', name: 'Lộc' });
+
+  // Under minimum thresholds (max winless streak = 2, max per-game plays = 4, no firstPlayerId)
+  const tinySessions: PlaySession[] = [
+    ...Array.from({ length: 2 }, (_, i) =>
+      makeCompSession(
+        `tiny-${i}`,
+        gA,
+        [
+          { id: 'p1', score: 80, isWinner: true },
+          { id: 'p2', score: 60, isWinner: false },
+          { id: 'p3', score: 40, isWinner: false },
+        ],
+        { datePlayed: `2026-01-0${i + 1}` }
+      )
+    ),
+    makeCoopSession('tiny-coop', gCoop, [{ id: 'p2' }, { id: 'p3' }], false, {
+      datePlayed: '2026-01-05',
+    }),
+  ];
+  const tinyRecap = computeYearRecap({
+    sessions: tinySessions,
+    games: [gA, gB, gCoop],
+    players: [p1, p2, p3],
+    year: 2026,
+  })!;
+  assert.equal(tinyRecap.dramaAwards.iceAge, null);
+  assert.equal(tinyRecap.dramaAwards.cursedTitle, null);
+  assert.equal(tinyRecap.dramaAwards.heartbreaker, null);
+  assert.equal(tinyRecap.dramaAwards.firstPlayerCurse, null);
+  assert.equal(tinyRecap.dramaAwards.woodenSpoon, null);
+
+  // Full drama scenario:
+  // - p3 has 0/11 on Brass (0%) and p2 has 0/5 on Scythe (0%) -> cursedTitle MUST pick p3 0/11 over p2 0/5!
+  // - p3 loses 6 straight games from 2026-02-01..2026-02-11 (plus 5 more = 11 straight!) -> Ice Age
+  // - Absent firstPlayerId when PublicSnapshot strips it vs present when provided:
+  const dramaSessions: PlaySession[] = [
+    // 6 Brass 3p plays: p1 starts first 6 times and loses 5 of them to p2 (so p1 has 5/6 = 83% loss when first!)
+    // p3 loses all 6 (and 5 more against p2 = 0/11 on Brass!)
+    ...Array.from({ length: 6 }, (_, i) => {
+      const p1Wins = i === 5;
+      return makeCompSession(
+        `dr-b-${i}`,
+        gA,
+        [
+          { id: 'p1', score: p1Wins ? 140 : 120, isWinner: p1Wins },
+          { id: 'p2', score: p1Wins ? 110 : 135, isWinner: !p1Wins },
+          { id: 'p3', score: 90, isWinner: false },
+        ],
+        {
+          datePlayed: `2026-02-0${i + 1}`,
+          firstPlayerId: 'p1',
+        }
+      );
+    }),
+    // 5 more 2p Brass plays where p1 beats p3 (gives p3 0/11 on Brass, and 11-game Ice Age!)
+    ...Array.from({ length: 5 }, (_, i) =>
+      makeCompSession(
+        `dr-b2-${i}`,
+        gA,
+        [
+          { id: 'p1', score: 130, isWinner: true },
+          { id: 'p3', score: 95, isWinner: false },
+        ],
+        {
+          datePlayed: `2026-02-${String(10 + i).padStart(2, '0')}`,
+          firstPlayerId: 'p3', // p3 goes first 5 times and loses all 5 -> 5/5 = 100% > p1's 5/6 (83%)!
+        }
+      )
+    ),
+    // p2 goes 0/5 on Scythe vs p1
+    ...Array.from({ length: 5 }, (_, i) =>
+      makeCompSession(
+        `dr-s-${i}`,
+        gB,
+        [
+          { id: 'p1', score: 85, isWinner: true },
+          { id: 'p2', score: 65, isWinner: false },
+        ],
+        {
+          datePlayed: `2026-03-0${i + 1}`,
+        }
+      )
+    ),
+  ];
+
+  const dramaRecap = computeYearRecap({
+    sessions: dramaSessions,
+    games: [gA, gB, gCoop],
+    players: [p1, p2, p3],
+    year: 2026,
+  })!;
+
+  assert.equal(dramaRecap.dramaAwards.iceAge?.playerId, 'p3');
+  assert.equal(dramaRecap.dramaAwards.iceAge?.streakLength, 11);
+  assert.equal(dramaRecap.dramaAwards.iceAge?.startDate, '2026-02-01');
+  assert.equal(dramaRecap.dramaAwards.iceAge?.endDate, '2026-02-14');
+
+  assert.equal(dramaRecap.dramaAwards.cursedTitle?.playerId, 'p3');
+  assert.equal(dramaRecap.dramaAwards.cursedTitle?.gameId, 'cursed-a');
+  assert.equal(dramaRecap.dramaAwards.cursedTitle?.wins, 0);
+  assert.equal(dramaRecap.dramaAwards.cursedTitle?.plays, 11);
+  assert.equal(dramaRecap.dramaAwards.cursedTitle?.winRate, 0);
+  assert.equal(
+    dramaRecap.dramaAwards.cursedTitle?.thumbnail,
+    'https://example.invalid/cursed-a-thumb.jpg'
+  );
+
+  assert.equal(dramaRecap.dramaAwards.firstPlayerCurse?.playerId, 'p3');
+  assert.equal(dramaRecap.dramaAwards.firstPlayerCurse?.lossesWhenFirst, 5);
+  assert.equal(dramaRecap.dramaAwards.firstPlayerCurse?.firstPlayerStarts, 5);
+  assert.equal(dramaRecap.dramaAwards.firstPlayerCurse?.lossRate, 100);
+});
+
+test('15. computes heartbreaker (lowestScoreWins + 0-pt tie-break loss) and woodenSpoon (3+p only, skips all-tied & 2p)', () => {
+  const highGame = makeGame({ id: 'high', name: 'Ark Nova', lowestScoreWins: false });
+  const lowGame = makeGame({ id: 'low', name: 'Flip Golf', lowestScoreWins: true });
+  const winOnlyGame = makeGame({ id: 'wo', name: 'Secret Hitler', scoringMode: 'win_only' });
+  const p1 = makePlayer({ id: 'p1', name: 'An' });
+  const p2 = makePlayer({ id: 'p2', name: 'Bình' });
+  const p3 = makePlayer({ id: 'p3', name: 'Chi' });
+  const guest = makePlayer({ id: 'guest', name: 'Guest' });
+
+  const sessions: PlaySession[] = [
+    // Five 3p scored games (plus 1 low-score + 1 all-tied 3p + 2p games + win-only):
+    // 1) High-wins tie-break 0-pt loss: p1 wins 100, p2 loses tie-break with 100 (margin 0 -> heartbreak!), p3 is 70 (last)
+    makeCompSession(
+      'hb-1',
+      highGame,
+      [
+        { id: 'p1', score: 100, isWinner: true },
+        { id: 'p2', score: 100, isWinner: false },
+        { id: 'p3', score: 70, isWinner: false },
+      ],
+      { datePlayed: '2026-05-01' }
+    ),
+    // 2) Low-wins narrow loss by 2 points: p1 wins with 10, p2 loses with 12 (margin = 2 -> heartbreak!), p3 is 25 (last!)
+    makeCompSession(
+      'hb-2',
+      lowGame,
+      [
+        { id: 'p1', score: 10, isWinner: true },
+        { id: 'p2', score: 12, isWinner: false },
+        { id: 'p3', score: 25, isWinner: false },
+      ],
+      { datePlayed: '2026-05-02' }
+    ),
+    // 3) High-wins narrow loss by 1 point: p1 wins 95, p2 loses 94 (margin = 1 -> heartbreak on Ark Nova!), p3 is 60 (last!)
+    makeCompSession(
+      'hb-3',
+      highGame,
+      [
+        { id: 'p1', score: 95, isWinner: true },
+        { id: 'p2', score: 94, isWinner: false },
+        { id: 'p3', score: 60, isWinner: false },
+      ],
+      { datePlayed: '2026-05-03' }
+    ),
+    // 4) Low-wins comfortable margin (5 pts): p2 wins 10, p1 is 15 (no heartbreak), p3 is 30 (last!)
+    makeCompSession(
+      'hb-4',
+      lowGame,
+      [
+        { id: 'p2', score: 10, isWinner: true },
+        { id: 'p1', score: 15, isWinner: false },
+        { id: 'p3', score: 30, isWinner: false },
+      ],
+      { datePlayed: '2026-05-04' }
+    ),
+    // 5) 3p all-tied game (scores 50, 50, 50) -> MUST be skipped by woodenSpoon!
+    makeCompSession(
+      'hb-tie',
+      highGame,
+      [
+        { id: 'p1', score: 50, isWinner: true },
+        { id: 'p2', score: 50, isWinner: true },
+        { id: 'p3', score: 50, isWinner: true },
+      ],
+      { datePlayed: '2026-05-05' }
+    ),
+    // 6) One more 3p scored game so p1, p2, p3 each have 5 non-all-tied 3+p plays (p3 finishes last 4/5!)
+    makeCompSession(
+      'hb-5',
+      highGame,
+      [
+        { id: 'p3', score: 99, isWinner: true },
+        { id: 'p1', score: 85, isWinner: false },
+        { id: 'p2', score: 75, isWinner: false },
+      ],
+      { datePlayed: '2026-05-06' }
+    ),
+    // 7) 2p games where Guest loses last 3/3 times and by 1 point -> MUST NOT win heartbreaker or woodenSpoon (both unqualified AND 2p!)
+    ...Array.from({ length: 3 }, (_, i) =>
+      makeCompSession(
+        `g-2p-${i}`,
+        highGame,
+        [
+          { id: 'p1', score: 80, isWinner: true },
+          { id: 'guest', score: 79, isWinner: false },
+        ],
+        { datePlayed: '2026-05-07' }
+      )
+    ),
+    // 8) Win-only session MUST NOT count toward scoredPlays for heartbreaker or eligible3PlusPlays for woodenSpoon
+    makeCompSession(
+      'wo-1',
+      winOnlyGame,
+      [
+        { id: 'p1', isWinner: true },
+        { id: 'p2', isWinner: false },
+        { id: 'p3', isWinner: false },
+      ],
+      { scoringMode: 'win_only', datePlayed: '2026-05-08' }
+    ),
+  ];
+
+  const recap = computeYearRecap({
+    sessions,
+    games: [highGame, lowGame, winOnlyGame],
+    players: [p1, p2, p3, guest],
+    year: 2026,
+  })!;
+
+  // p2 played 5 eligible scored sessions (hb-tie has all winners, so 0 non-winners -> excluded from scoredPlays cleanly? Wait: winnerIds.size < uniqueSeats.length excludes hb-tie and wo-1!)
+  // Wait: p2 had 3 heartbreaks (hb-1 margin 0, hb-2 margin 2, hb-3 margin 1) across 5 scored plays = 60%, mostPainfulGameName = 'Ark Nova' (2 on Ark Nova > 1 on Flip Golf)
+  assert.equal(recap.dramaAwards.heartbreaker?.playerId, 'p2');
+  assert.equal(recap.dramaAwards.heartbreaker?.heartbreakCount, 3);
+  assert.equal(recap.dramaAwards.heartbreaker?.scoredPlays, 5);
+  assert.equal(recap.dramaAwards.heartbreaker?.heartbreakRate, 60);
+  assert.equal(recap.dramaAwards.heartbreaker?.mostPainfulGameName, 'Ark Nova');
+
+  // p3 finished last in hb-1, hb-2, hb-3, hb-4 = 4 out of 5 non-all-tied 3+p plays = 80%
+  assert.equal(recap.dramaAwards.woodenSpoon?.playerId, 'p3');
+  assert.equal(recap.dramaAwards.woodenSpoon?.lastPlaceCount, 4);
+  assert.equal(recap.dramaAwards.woodenSpoon?.eligible3PlusPlays, 5);
+  assert.equal(recap.dramaAwards.woodenSpoon?.lastPlaceRate, 80);
 });

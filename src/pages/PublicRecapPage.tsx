@@ -1,8 +1,9 @@
 import React, { useCallback, useMemo } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { PageTransition } from '../components/layout/PageTransition';
 import { YearRecapView } from '../components/recap/YearRecapView';
 import { useSpectatorSnapshot } from '../components/public/SpectatorShell';
+import { hasInternalHistory, useSmartBack } from '../hooks/useSmartBack';
 
 function parseYearParam(raw?: string): number | undefined {
   if (!raw) return undefined;
@@ -14,6 +15,8 @@ function parseYearParam(raw?: string): number | undefined {
 
 export const PublicRecapPage: React.FC = () => {
   const navigate = useNavigate();
+  const location = useLocation();
+  const { goBack } = useSmartBack();
   const { year: rawYear } = useParams<{ year?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const { slug, payload } = useSpectatorSnapshot();
@@ -24,20 +27,39 @@ export const PublicRecapPage: React.FC = () => {
   const encodedSlug = useMemo(() => encodeURIComponent(slug), [slug]);
 
   const handleBack = useCallback(() => {
-    navigate(`/view/${encodedSlug}`);
-  }, [navigate, encodedSlug]);
+    goBack(`/view/${encodedSlug}`);
+  }, [goBack, encodedSlug]);
+
+  const handleBackFromPassport = useCallback(() => {
+    const fromGroup = Boolean(
+      (location.state as { fromRecapGroup?: boolean } | null)?.fromRecapGroup
+    );
+    if (fromGroup && hasInternalHistory()) {
+      navigate(-1);
+      return;
+    }
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('player');
+        return next;
+      },
+      { replace: true }
+    );
+  }, [location.state, navigate, setSearchParams]);
 
   const handleSelectYear = useCallback(
     (nextYear: number) => {
       const currentPlayer = searchParams.get('player');
       const query = currentPlayer ? `?player=${encodeURIComponent(currentPlayer)}` : '';
-      navigate(`/view/${encodedSlug}/recap/${nextYear}${query}`);
+      navigate(`/view/${encodedSlug}/recap/${nextYear}${query}`, { replace: true });
     },
     [navigate, encodedSlug, searchParams]
   );
 
   const handleSelectPlayerChange = useCallback(
-    (playerId: string | null) => {
+    (playerId: string | null, options?: { pushHistory?: boolean }) => {
+      const shouldPush = Boolean(playerId && options?.pushHistory);
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev);
@@ -48,10 +70,12 @@ export const PublicRecapPage: React.FC = () => {
           }
           return next;
         },
-        { replace: true }
+        shouldPush
+          ? { replace: false, state: { fromRecapGroup: true } }
+          : { replace: true, state: playerId ? location.state : null }
       );
     },
-    [setSearchParams]
+    [location.state, setSearchParams]
   );
 
   const handleOpenH2H = useCallback(
@@ -91,6 +115,7 @@ export const PublicRecapPage: React.FC = () => {
         mode="spectator"
         publicSlug={slug}
         onBack={handleBack}
+        onBackFromPassport={handleBackFromPassport}
         onSelectYear={handleSelectYear}
         onSelectPlayerChange={handleSelectPlayerChange}
         onOpenH2H={handleOpenH2H}
