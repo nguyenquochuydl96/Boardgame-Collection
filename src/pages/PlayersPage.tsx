@@ -31,7 +31,7 @@ import { useGameStore } from '../store/useGameStore';
 import { getPlayStyleInfo } from '../lib/boardgameAvatars';
 import { formatNumber, formatCount, normalizeLocationKey, sortVenuesByPlayCount, sortPlayersByPlayCount, getSessionWinners, filterSessionsByRecordScope } from '../lib/utils';
 import { buildStatsPlayersUrl } from '../lib/statsNavigation';
-import { computeAchievementsSnapshot } from '../lib/achievements';
+import { getCachedAchievementsSnapshot } from '../lib/achievementsCache';
 import { Player, GameLocation } from '../types';
 
 export const PlayersPage: React.FC = () => {
@@ -121,9 +121,9 @@ export const PlayersPage: React.FC = () => {
     [players, playerStatsMap]
   );
 
-  // 1c. Precompute achievements snapshot once for per-card crown & badge summaries
+  // 1c. Precompute achievements snapshot once (via shared ref cache) for per-card crown & badge summaries
   const achievementsSnapshot = useMemo(
-    () => computeAchievementsSnapshot(sessions, games, players),
+    () => getCachedAchievementsSnapshot(sessions, games, players),
     [sessions, games, players]
   );
 

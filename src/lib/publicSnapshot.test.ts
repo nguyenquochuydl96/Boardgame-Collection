@@ -9,6 +9,7 @@ import {
   buildPublicSnapshotPayload,
   compressAvatarForPublic,
   fetchPublicSnapshot,
+  measurePublicSnapshotSize,
   normalizePublicSlug,
   publishPublicSnapshot,
   validatePublicSlug,
@@ -398,6 +399,20 @@ test('publishPublicSnapshot & fetchPublicSnapshot handle RPC errors gracefully a
     compressAvatar: async () => 'data:image/webp;base64,TINY',
   });
   assert.equal(okRes.success, true);
+  if (okRes.success) {
+    assert.ok(okRes.sizeInfo && okRes.sizeInfo.jsonBytes > 0);
+  }
+  const directSize = await measurePublicSnapshotSize({
+    schemaVersion: PUBLIC_SNAPSHOT_SCHEMA_VERSION,
+    generatedAt: '2026-12-10T10:05:00.000Z',
+    games: [game],
+    players: [player],
+    sessions: [session],
+  });
+  assert.ok(directSize.jsonBytes > 50);
+  assert.ok(
+    directSize.gzipBytes === null || (typeof directSize.gzipBytes === 'number' && directSize.gzipBytes > 0)
+  );
   assert.equal(capturedParams?.['p_slug'], 'bg-crew');
   assert.equal(capturedParams?.['p_vault_id'], 'huy-vault-2026');
   const sentPayload = capturedParams?.['p_payload'] as Record<string, unknown>;

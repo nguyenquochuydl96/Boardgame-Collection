@@ -22,8 +22,13 @@ export interface SlugValidationResult {
   error?: string;
 }
 
+export interface PublicSnapshotSizeInfo {
+  jsonBytes: number;
+  gzipBytes: number | null;
+}
+
 export type PublishPublicSnapshotResult =
-  | { success: true; slug: string; updatedAt: string }
+  | { success: true; slug: string; updatedAt: string; sizeInfo?: PublicSnapshotSizeInfo }
   | { success: false; error: string };
 
 export type FetchPublicSnapshotResult =
@@ -278,6 +283,36 @@ export function buildPublicSnapshotPayload({
 }
 
 /**
+ * Measures UTF-8 JSON size of a public snapshot payload and, when supported by the
+ * runtime, its compressed gzip size. Zero network calls.
+ */
+export async function measurePublicSnapshotSize(
+  payload: PublicSnapshotPayload
+): Promise<PublicSnapshotSizeInfo> {
+  const jsonText = JSON.stringify(payload);
+  const bytes = new TextEncoder().encode(jsonText);
+  const jsonBytes = bytes.byteLength;
+
+  try {
+    if (typeof CompressionStream === 'function') {
+      const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'));
+      const reader = stream.getReader();
+      let gzipBytes = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) gzipBytes += value.byteLength;
+      }
+      return { jsonBytes, gzipBytes };
+    }
+  } catch {
+    // Fallback cleanly to JSON size only when CompressionStream is unavailable or throws
+  }
+
+  return { jsonBytes, gzipBytes: null };
+}
+
+/**
  * Compresses base64 `data:image/...` player avatars into a 96x96 WebP (JPEG fallback)
  * thumbnail when running in a browser DOM; returns URLs/emojis/strings safely unchanged.
  */
@@ -463,11 +498,13 @@ export async function publishPublicSnapshot({
       (row && typeof row === 'object' && 'updated_at' in row && typeof row.updated_at === 'string'
         ? row.updated_at
         : null) || payload.generatedAt;
+    const sizeInfo = await measurePublicSnapshotSize(payload);
 
     return {
       success: true,
       slug: validation.normalized,
       updatedAt,
+      sizeInfo,
     };
   } catch (err) {
     return {

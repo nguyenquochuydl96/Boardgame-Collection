@@ -60,7 +60,7 @@ import {
   resolvePlayerGameSpotlights,
 } from '../lib/playerMetrics';
 import { buildStatsPlayersUrl } from '../lib/statsNavigation';
-import { computeAchievementsSnapshot } from '../lib/achievements';
+import { getCachedAchievementsSnapshot } from '../lib/achievementsCache';
 import { getPlayStyleInfo } from '../lib/boardgameAvatars';
 import { cn } from '../components/ui/cn';
 
@@ -121,10 +121,10 @@ export const PlayerDetailPage: React.FC = () => {
     () => filterSessionsByRecordScope(playerSessions, 'competitive', gamesById),
     [playerSessions, gamesById]
   );
-  const coopPlayerSessions = useMemo(
-    () => playerSessions.filter((session) => !competitivePlayerSessions.some((competitive) => competitive.id === session.id)),
-    [playerSessions, competitivePlayerSessions]
-  );
+  const coopPlayerSessions = useMemo(() => {
+    const compIds = new Set(competitivePlayerSessions.map((c) => c.id));
+    return playerSessions.filter((session) => !compIds.has(session.id));
+  }, [playerSessions, competitivePlayerSessions]);
   const totalPlays = competitivePlayerSessions.length;
   const totalWins = useMemo(() => {
     if (!player) return 0;
@@ -266,9 +266,9 @@ export const PlayerDetailPage: React.FC = () => {
     );
   }, [player?.id, allSessions, gamesById, playersMap]);
 
-  // Personal Achievements & Active Group Crowns (memoized across store updates)
+  // Personal Achievements & Active Group Crowns (cached across pages & store updates)
   const achievementsSnapshot = useMemo(
-    () => computeAchievementsSnapshot(allSessions, games, allPlayers),
+    () => getCachedAchievementsSnapshot(allSessions, games, allPlayers),
     [allSessions, games, allPlayers]
   );
 

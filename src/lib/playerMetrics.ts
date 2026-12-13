@@ -270,6 +270,25 @@ export function resolvePlayerGameSpotlights({
 }
 
 /**
+ * Unified leaderboard qualification threshold for any time window (`all` | `year` | `recent20`):
+ * - `all` & `year`: `Math.max(5, Math.round(totalSessionsInWindow * 0.05))`
+ * - `recent20`: fixed minimum of `3` plays
+ */
+export function getWindowLeaderboardMinPlays(
+  window: LeaderboardWindow,
+  totalSessionsInWindow?: number
+): number {
+  const floor = TABLE_RATING_MIN_PLAYS[window];
+  if (window === 'recent20') {
+    return floor;
+  }
+  if (typeof totalSessionsInWindow === 'number') {
+    return getGroupLeaderboardMinPlays(totalSessionsInWindow, floor);
+  }
+  return floor;
+}
+
+/**
  * Returns the minimum competitive plays required for official Table-Adjusted Rating ranking.
  * In `all` and `year` windows, scales at 5% of total group competitive plays (floor 5).
  * In `recent20`, keeps the 3-play minimum for the 20-game window.
@@ -278,14 +297,7 @@ export function getTableRatingMinPlays(
   window: LeaderboardWindow,
   totalCompetitivePlays?: number
 ): number {
-  const floor = TABLE_RATING_MIN_PLAYS[window];
-  if (window === 'recent20') {
-    return floor;
-  }
-  if (typeof totalCompetitivePlays === 'number') {
-    return getGroupLeaderboardMinPlays(totalCompetitivePlays, floor);
-  }
-  return floor;
+  return getWindowLeaderboardMinPlays(window, totalCompetitivePlays);
 }
 
 /**

@@ -13,7 +13,6 @@ import {
 } from 'lucide-react';
 import { BoardGame, Player, PlaySession } from '../../types';
 import {
-  calculateMinRequiredPlays,
   formatNumber,
   formatCount,
   isWinOnlySession,
@@ -32,6 +31,7 @@ import {
   compareSessionsChronologicallyAsc,
   filterSessionsByWindow,
   formatTableRating,
+  getWindowLeaderboardMinPlays,
 } from '../../lib/playerMetrics';
 import { useGameStore } from '../../store/useGameStore';
 import { StreakDetailModal } from '../player/StreakDetailModal';
@@ -370,10 +370,13 @@ export const PlayerLeaderboardSection: React.FC<PlayerLeaderboardSectionProps> =
       [completedSessions, timeWindow, gamesById]
     );
 
-    // Dynamic qualification threshold: >= 5% of total recorded sessions in active window
+    // Unified dynamic qualification threshold across Table Rating, Win Rate & all leaderboard criteria
     const minRequiredPlays = useMemo(
-      () => Math.max(1, calculateMinRequiredPlays(activeSessions.length, 0.05)),
-      [activeSessions.length]
+      () =>
+        sessionScope === 'competitive'
+          ? tableRatingSummary.minPlaysRequired
+          : getWindowLeaderboardMinPlays(timeWindow, activeSessions.length),
+      [sessionScope, tableRatingSummary.minPlaysRequired, timeWindow, activeSessions.length]
     );
     const effectiveMinPlays = showAllPlayers ? 1 : minRequiredPlays;
 
@@ -605,7 +608,10 @@ export const PlayerLeaderboardSection: React.FC<PlayerLeaderboardSectionProps> =
                 <span className="text-amber-500 font-semibold">All Players view (≥ 1 play)</span>
               ) : (
                 <span>
-                  Qualification: ≥ {formatCount(minRequiredPlays, 'play')} (5% of {formatNumber(activeSessions.length)})
+                  Qualification: ≥ {formatCount(minRequiredPlays, 'play')}
+                  {timeWindow !== 'recent20' && activeSessions.length > 0
+                    ? ` (5% of ${formatNumber(activeSessions.length)})`
+                    : ''}
                 </span>
               )}
             </p>
@@ -806,6 +812,8 @@ export const PlayerLeaderboardSection: React.FC<PlayerLeaderboardSectionProps> =
                     : `(≥ 5% · min ${formatCount(tableRatingMinPlays, 'competitive play')})`
                   : showAllPlayers
                   ? '(≥ 1 play)'
+                  : timeWindow === 'recent20'
+                  ? `(min ${formatCount(minRequiredPlays, 'play')})`
                   : `(≥ 5% · min ${formatCount(minRequiredPlays, 'play')})`}
               </span>
             </div>
@@ -942,6 +950,8 @@ export const PlayerLeaderboardSection: React.FC<PlayerLeaderboardSectionProps> =
                       ? timeWindow === 'recent20'
                         ? `No competitive sessions found in this window (min ${formatCount(tableRatingMinPlays, 'competitive play')} to qualify).`
                         : `No competitive sessions found in this window (requires ≥ 5% of competitive plays: min ${formatCount(tableRatingMinPlays, 'competitive play')}).`
+                      : timeWindow === 'recent20'
+                      ? `No players qualified for this leaderboard yet (min ${formatCount(minRequiredPlays, 'play')}).`
                       : `No players qualified for this leaderboard yet (requires ≥ 5% of sessions: min ${formatCount(minRequiredPlays, 'play')}).`}
                   </td>
                 </tr>

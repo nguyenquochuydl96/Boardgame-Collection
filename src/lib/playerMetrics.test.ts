@@ -12,6 +12,7 @@ import {
   getPlayerRivalrySpotlight,
   getRivalryMinSharedPlays,
   getTableRatingMinPlays,
+  getWindowLeaderboardMinPlays,
   resolvePlayerGameSpotlights,
 } from './playerMetrics';
 
@@ -869,4 +870,74 @@ test('calculateTableAdjustedRatings enforces 5% threshold in large vaults and pr
   assert.equal(smallRes.countedSessionsCount, 40);
   assert.equal(smallRes.minPlaysRequired, 5);
   assert.equal(smallRes.byPlayerId.get('vu')!.isQualified, true);
+});
+
+test('getWindowLeaderboardMinPlays matches Table Rating and Win Rate qualification identically across all windows', () => {
+  for (const total of [0, 10, 40, 100, 400, 1350]) {
+    assert.equal(getWindowLeaderboardMinPlays('all', total), getTableRatingMinPlays('all', total));
+    assert.equal(getWindowLeaderboardMinPlays('year', total), getTableRatingMinPlays('year', total));
+    assert.equal(
+      getWindowLeaderboardMinPlays('recent20', total),
+      getTableRatingMinPlays('recent20', total)
+    );
+  }
+
+  // With 1,350 competitive sessions, a 60-play player fails both Table Rating and Win Rate at 68; 70-play qualifies for both
+  const playersById = new Map<string, Player>([
+    ['core', makePlayer('core', 'Core')],
+    ['mid', makePlayer('mid', 'Mid')],
+    ['guest60', makePlayer('guest60', 'Guest 60')],
+    ['member70', makePlayer('member70', 'Member 70')],
+  ]);
+  const sessions: PlaySession[] = [];
+  for (let i = 0; i < 1220; i += 1) {
+    sessions.push(
+      makeSession(
+        `c-${i}`,
+        [
+          { id: 'core', score: 50, isWinner: true },
+          { id: 'mid', score: 20, isWinner: false },
+        ],
+        { datePlayed: '2026-07-01' }
+      )
+    );
+  }
+  for (let i = 0; i < 60; i += 1) {
+    sessions.push(
+      makeSession(
+        `g-${i}`,
+        [
+          { id: 'guest60', score: 80, isWinner: true },
+          { id: 'core', score: 30, isWinner: false },
+        ],
+        { datePlayed: '2026-07-02' }
+      )
+    );
+  }
+  for (let i = 0; i < 70; i += 1) {
+    sessions.push(
+      makeSession(
+        `m-${i}`,
+        [
+          { id: 'member70', score: 80, isWinner: true },
+          { id: 'core', score: 30, isWinner: false },
+        ],
+        { datePlayed: '2026-07-03' }
+      )
+    );
+  }
+
+  const trAll = calculateTableAdjustedRatings(sessions, { window: 'all', playersById });
+  const unifiedThresholdAll = getWindowLeaderboardMinPlays('all', trAll.countedSessionsCount);
+  assert.equal(trAll.minPlaysRequired, 68);
+  assert.equal(unifiedThresholdAll, 68);
+  assert.equal(trAll.byPlayerId.get('guest60')!.isQualified, false);
+  assert.equal(60 >= unifiedThresholdAll, false);
+  assert.equal(trAll.byPlayerId.get('member70')!.isQualified, true);
+  assert.equal(70 >= unifiedThresholdAll, true);
+
+  const trRecent = calculateTableAdjustedRatings(sessions, { window: 'recent20', playersById });
+  const unifiedThresholdRecent = getWindowLeaderboardMinPlays('recent20', trRecent.countedSessionsCount);
+  assert.equal(trRecent.minPlaysRequired, 3);
+  assert.equal(unifiedThresholdRecent, 3);
 });

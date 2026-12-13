@@ -15,7 +15,7 @@ import {
   pluralize,
 } from '../../lib/utils';
 import { getHeadToHeadPairRecord } from '../../lib/playerMetrics';
-import { computeAchievementsSnapshot } from '../../lib/achievements';
+import { getCachedAchievementsSnapshot } from '../../lib/achievementsCache';
 import {
   parseStatsPlayerIdsParam,
   resolveComparisonPlayerIds,
@@ -192,7 +192,7 @@ export const StatsPlayersTab: React.FC<StatsPlayersTabProps> = React.memo(
     }, [activeComparisonPlayers, sessions, players, gamesById]);
 
     const achievementsSnapshot = useMemo(
-      () => computeAchievementsSnapshot(sessions, games, players),
+      () => getCachedAchievementsSnapshot(sessions, games, players),
       [sessions, games, players]
     );
 

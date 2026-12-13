@@ -41,9 +41,12 @@ import {
   SQL_SETUP_SCRIPT,
 } from '../../lib/supabaseSync';
 import {
-  publishPublicSnapshot,
-  validatePublicSlug,
+  buildPublicSnapshotPayload,
   buildPublicSpectatorUrl,
+  measurePublicSnapshotSize,
+  publishPublicSnapshot,
+  type PublicSnapshotSizeInfo,
+  validatePublicSlug,
 } from '../../lib/publicSnapshot';
 import { useGameStore } from '../../store/useGameStore';
 import { useSessionStore } from '../../store/useSessionStore';
@@ -56,6 +59,35 @@ interface CloudSyncModalProps {
   isOpen: boolean;
   onClose: () => void;
   onReviewConflict?: () => void;
+}
+
+const LOCAL_STORAGE_ESTIMATED_LIMIT_BYTES = 5 * 1024 * 1024;
+const LOCAL_STORAGE_WARN_RATIO = 0.7;
+
+function measureLocalStorageBytes(): number {
+  if (typeof window === 'undefined' || !window.localStorage) return 0;
+  try {
+    let totalChars = 0;
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const key = window.localStorage.key(i);
+      if (key === null) continue;
+      const value = window.localStorage.getItem(key) || '';
+      totalChars += key.length + value.length;
+    }
+    return totalChars * 2;
+  } catch {
+    return 0;
+  }
+}
+
+function formatStorageMb(bytes: number): string {
+  const mb = Math.max(0, bytes) / (1024 * 1024);
+  return `${mb.toFixed(2)} MB`;
+}
+
+function formatApproxKb(bytes: number): string {
+  const kb = Math.max(1, Math.round(bytes / 1024));
+  return `~${kb.toLocaleString()} KB`;
 }
 
 export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({ isOpen, onClose, onReviewConflict }) => {
@@ -115,6 +147,23 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({ isOpen, onClose,
   const [isPublishingPublic, setIsPublishingPublic] = useState(false);
   const [isUpdatingApp, setIsUpdatingApp] = useState(false);
   const [isDisconnectConfirmOpen, setIsDisconnectConfirmOpen] = useState(false);
+  const [localStorageBytes, setLocalStorageBytes] = useState(0);
+  const [snapshotSizeInfo, setSnapshotSizeInfo] = useState<PublicSnapshotSizeInfo | null>(null);
+
+  const refreshStorageStats = React.useCallback(async () => {
+    setLocalStorageBytes(measureLocalStorageBytes());
+    try {
+      const payload = buildPublicSnapshotPayload({
+        games: useGameStore.getState().games,
+        players: usePlayerStore.getState().players,
+        sessions: useSessionStore.getState().sessions,
+      });
+      const size = await measurePublicSnapshotSize(payload);
+      setSnapshotSizeInfo(size);
+    } catch {
+      // Non-critical diagnostic display
+    }
+  }, []);
 
   const slugValidation = validatePublicSlug(slugInput, vaultId);
   const publicPreviewHash = buildPublicSpectatorUrl(slugValidation.normalized || slugInput || DEFAULT_PUBLIC_SLUG);
@@ -153,8 +202,9 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({ isOpen, onClose,
       setActionSuccess(null);
       setActionError(null);
       setAuthError(null);
+      void refreshStorageStats();
     }
-  }, [isOpen, isEnabled, supabaseUrl, supabaseAnonKey, vaultId, publicSlug]);
+  }, [isOpen, isEnabled, supabaseUrl, supabaseAnonKey, vaultId, publicSlug, refreshStorageStats]);
 
   React.useEffect(() => {
     if (!isOpen) return;
@@ -289,6 +339,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({ isOpen, onClose,
 
     if (res.success) {
       setActionSuccess('Upload request completed. Check the sync status for any remaining changes.');
+      void refreshStorageStats();
     } else {
       setActionError(res.error || 'Upload failed.');
     }
@@ -304,6 +355,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({ isOpen, onClose,
 
     if (res.success) {
       setActionSuccess('Cloud review completed. Check the sync status for any remaining changes.');
+      void refreshStorageStats();
     } else if (useSyncStore.getState().syncConflict && onReviewConflict) {
       onReviewConflict();
     } else {
@@ -375,6 +427,10 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({ isOpen, onClose,
 
     if (res.success) {
       setLastPublicPublishedAt(res.updatedAt);
+      if (res.sizeInfo) {
+        setSnapshotSizeInfo(res.sizeInfo);
+      }
+      setLocalStorageBytes(measureLocalStorageBytes());
       setActionSuccess(`Published public spectator snapshot at ${buildPublicSpectatorUrl(res.slug)}.`);
     } else {
       setActionError(res.error || 'Failed to publish public snapshot.');
@@ -628,6 +684,44 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({ isOpen, onClose,
                     <span>{autoSync ? 'Enabled' : 'Manual'}</span>
                     <span className="text-[10px] font-normal text-[var(--muted)]">(toggle)</span>
                   </button>
+                </div>
+              </div>
+
+              {/* Compact Local Storage & Public Snapshot Size Telemetry */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2.5 border-t border-[var(--line)] text-xs tabular-nums">
+                {(() => {
+                  const storageRatio = localStorageBytes / LOCAL_STORAGE_ESTIMATED_LIMIT_BYTES;
+                  const isNearQuota = storageRatio >= LOCAL_STORAGE_WARN_RATIO;
+                  return (
+                    <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--card)] border border-[var(--line)]">
+                      <span className="text-[10px] text-[var(--text-muted)] uppercase tracking-wider font-bold">
+                        Browser Storage
+                      </span>
+                      <span
+                        className={cn(
+                          'font-mono font-bold text-[11px]',
+                          isNearQuota ? 'text-[var(--warn)]' : 'text-[var(--ink-2)]'
+                        )}
+                        title="Estimated UTF-16 localStorage usage vs ~5 MB browser quota"
+                      >
+                        {formatStorageMb(localStorageBytes)} / ~5 MB
+                        {isNearQuota ? ' ⚠️' : ''}
+                      </span>
+                    </div>
+                  );
+                })()}
+
+                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--card)] border border-[var(--line)]">
+                  <span className="text-[10px] text-[var(--text-muted)] uppercase tracking-wider font-bold">
+                    Public Snapshot
+                  </span>
+                  <span className="font-mono font-bold text-[11px] text-[var(--ink-2)]">
+                    {snapshotSizeInfo
+                      ? snapshotSizeInfo.gzipBytes !== null
+                        ? `${formatApproxKb(snapshotSizeInfo.jsonBytes)} (gzip ${formatApproxKb(snapshotSizeInfo.gzipBytes)})`
+                        : formatApproxKb(snapshotSizeInfo.jsonBytes)
+                      : 'Calculating...'}
+                  </span>
                 </div>
               </div>
             </div>

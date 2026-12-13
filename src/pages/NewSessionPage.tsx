@@ -49,12 +49,12 @@ import {
 import { getScoringTemplateForGame, ScoringCategory } from '../lib/scoringPresets';
 import { normalizeSessionResult } from '../lib/sessionResults';
 import {
-  computeAchievementsSnapshot,
   detectAchievementChanges,
   filterUnseenAchievementEvents,
   markAchievementEventsSeen,
   seedSeenAchievementsIfNeeded,
 } from '../lib/achievements';
+import { getCachedAchievementsSnapshot } from '../lib/achievementsCache';
 import { enqueueAchievementToast } from '../lib/achievementNotifications';
 import { pushVaultToCloud } from '../lib/supabaseSync';
 import { saveMediaImage } from '../lib/mediaStorage';
@@ -1001,13 +1001,13 @@ export const NewSessionPage: React.FC = () => {
         const latestPlayers = usePlayerStore.getState().players;
         const allGames = useGameStore.getState().games;
         const nextSessions = useSessionStore.getState().sessions;
-        const beforeSnapshot = computeAchievementsSnapshot(
+        const beforeSnapshot = getCachedAchievementsSnapshot(
           prevSessions,
           allGames,
           latestPlayers
         );
         seedSeenAchievementsIfNeeded(beforeSnapshot);
-        const afterSnapshot = computeAchievementsSnapshot(
+        const afterSnapshot = getCachedAchievementsSnapshot(
           nextSessions,
           allGames,
           latestPlayers

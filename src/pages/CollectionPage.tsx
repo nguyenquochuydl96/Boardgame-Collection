@@ -17,7 +17,7 @@ import { cn } from '../components/ui/cn';
 import { useGameStore } from '../store/useGameStore';
 import { useSessionStore } from '../store/useSessionStore';
 import { BoardGame, GameStatus } from '../types';
-import { getPlayCountsByGameId, formatNumber } from '../lib/utils';
+import { getPlayCountsByGameId, formatNumber, isCompletedResultSession } from '../lib/utils';
 
 // Lazy-load heavy modals so the main collection loads instantly
 const QuickEditGameModal = React.lazy(() =>
@@ -82,6 +82,7 @@ export const CollectionPage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const [sortBy, setSortBy] = useState<SortOption>('addedDate');
+  const [unplayedOnly, setUnplayedOnly] = useState(false);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [visibleCount, setVisibleCount] = useState<number>(PAGE_SIZE);
   const [quickEditGame, setQuickEditGame] = useState<BoardGame | null>(null);
@@ -101,17 +102,42 @@ export const CollectionPage: React.FC = () => {
   // Reset pagination when search or filters change
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
-  }, [activeFilter, deferredSearchQuery, sortBy]);
+  }, [activeFilter, unplayedOnly, deferredSearchQuery, sortBy]);
 
   const playCountsByGameId = useMemo(() => {
     return getPlayCountsByGameId(sessions);
   }, [sessions]);
+
+  // Only completed sessions count as having played a game (ignore drafts/in-progress/pending)
+  const completedPlayedGameIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const s of sessions) {
+      if (s?.gameId && isCompletedResultSession(s)) {
+        ids.add(s.gameId);
+      }
+    }
+    return ids;
+  }, [sessions]);
+
+  const unplayedCount = useMemo(() => {
+    let count = 0;
+    for (const g of games) {
+      if (activeFilter !== 'all' && g.status !== activeFilter) continue;
+      if (!completedPlayedGameIds.has(g.id)) {
+        count += 1;
+      }
+    }
+    return count;
+  }, [games, activeFilter, completedPlayedGameIds]);
 
   const filteredGames = useMemo(() => {
     const q = deferredSearchQuery.trim().toLowerCase();
     return games
       .filter((g) => {
         if (activeFilter !== 'all' && g.status !== activeFilter) {
+          return false;
+        }
+        if (unplayedOnly && completedPlayedGameIds.has(g.id)) {
           return false;
         }
         if (q) {
@@ -131,7 +157,7 @@ export const CollectionPage: React.FC = () => {
         const dateB = b.addedDate || '';
         return dateB > dateA ? 1 : dateB < dateA ? -1 : 0;
       });
-  }, [games, activeFilter, deferredSearchQuery, sortBy]);
+  }, [games, activeFilter, unplayedOnly, completedPlayedGameIds, deferredSearchQuery, sortBy]);
 
   const visibleGames = useMemo(() => {
     return filteredGames.slice(0, visibleCount);
@@ -222,6 +248,33 @@ export const CollectionPage: React.FC = () => {
               </button>
             );
           })}
+
+          <span className="w-px h-5 bg-[var(--line)] shrink-0 mx-0.5" aria-hidden="true" />
+
+          <button
+            type="button"
+            aria-pressed={unplayedOnly}
+            onClick={() => setUnplayedOnly((prev) => !prev)}
+            title="Lọc nhanh các tựa game chưa có ván hoàn thành nào (Shelf of Shame)"
+            className={cn(
+              'min-h-[36px] px-4 py-1.5 rounded-full text-xs font-bold shrink-0 transition-all duration-150 cursor-pointer flex items-center gap-2 select-none active:scale-95 border',
+              unplayedOnly
+                ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/45 shadow-xs'
+                : 'bg-[var(--card)] text-[var(--muted)] border-[var(--line)] hover:bg-[var(--card-2)] hover:text-[var(--ink)]'
+            )}
+          >
+            <span>Chưa chơi</span>
+            <span
+              className={cn(
+                'px-1.5 py-0.5 rounded-full text-[10px] tabular-nums font-bold',
+                unplayedOnly
+                  ? 'bg-amber-500/25 text-current'
+                  : 'bg-[var(--card-2)] text-[var(--muted)]'
+              )}
+            >
+              {formatNumber(unplayedCount)}
+            </span>
+          </button>
         </div>
 
         {/* Search, Sort, and View Controls */}

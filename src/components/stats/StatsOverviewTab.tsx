@@ -20,7 +20,6 @@ import { GameCoverImage } from '../game/GameCoverImage';
 import { cn } from '../ui/cn';
 import {
   calculateLongestWinStreak,
-  calculateMinRequiredPlays,
   calculatePlayerStreaks,
   calculateCoopOutcomes,
   calculateHIndexProgress,
@@ -34,6 +33,7 @@ import {
   toLocalCalendarDate,
   toLocalYearMonth,
 } from '../../lib/utils';
+import { getGroupLeaderboardMinPlays } from '../../lib/playerMetrics';
 import { Player, PlaySession, BoardGame } from '../../types';
 
 export const GameThumbBox: React.FC<{
@@ -241,7 +241,7 @@ export const StatsOverviewTab: React.FC<StatsOverviewTabProps> = React.memo(
     // Competitive winning streaks per player. Co-op outcomes never create or break
     // an individual's competitive streak.
     const playerStreaks = useMemo(() => {
-      const minRequiredPlays = calculateMinRequiredPlays(competitiveOverviewSessions.length, 0.05);
+      const minRequiredPlays = getGroupLeaderboardMinPlays(competitiveOverviewSessions.length);
       const playerPlaysMap = new Map<string, number>();
       competitiveOverviewSessions.forEach((s) => {
         s.players?.forEach((p) => {
@@ -785,7 +785,7 @@ export const StatsOverviewTab: React.FC<StatsOverviewTabProps> = React.memo(
                   Longest Win Streak
                 </h2>
                 <p className="text-xs text-[var(--muted)]">
-                  Consecutive competitive wins (≥ 5% competitive sessions played)
+                  Consecutive competitive wins (≥ 5% competitive sessions, min 5)
                 </p>
               </div>
             </div>

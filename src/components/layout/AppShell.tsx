@@ -31,10 +31,8 @@ import { isSyncApplyingRemote } from '../../lib/syncGuard';
 import { ResumeSessionBanner } from '../session/ResumeSessionBanner';
 import { PwaUpdateToast } from '../pwa/PwaUpdateToast';
 import { AchievementUnlockToast } from '../achievements/AchievementUnlockToast';
-import {
-  computeAchievementsSnapshot,
-  seedSeenAchievementsIfNeeded,
-} from '../../lib/achievements';
+import { seedSeenAchievementsIfNeeded } from '../../lib/achievements';
+import { getCachedAchievementsSnapshot } from '../../lib/achievementsCache';
 import { getSyncStatusView, nextConflictPresentation } from '../sync/syncStatus';
 import type { SyncConflict } from '../sync/SyncConflictModal';
 
@@ -184,7 +182,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       const currentSessions = useSessionStore.getState().sessions;
       const currentGames = useGameStore.getState().games;
       const currentPlayers = usePlayerStore.getState().players;
-      const snapshot = computeAchievementsSnapshot(
+      const snapshot = getCachedAchievementsSnapshot(
         currentSessions,
         currentGames,
         currentPlayers

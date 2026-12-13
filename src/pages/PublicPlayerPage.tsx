@@ -43,7 +43,7 @@ import {
   getPlayerRivalrySpotlight,
   resolvePlayerGameSpotlights,
 } from '../lib/playerMetrics';
-import { computeAchievementsSnapshot } from '../lib/achievements';
+import { getCachedAchievementsSnapshot } from '../lib/achievementsCache';
 import { getPlayStyleInfo } from '../lib/boardgameAvatars';
 import { cn } from '../components/ui/cn';
 
@@ -115,13 +115,10 @@ export const PublicPlayerPage: React.FC = () => {
     () => filterSessionsByRecordScope(playerSessions, 'competitive', gamesById),
     [playerSessions, gamesById]
   );
-  const coopPlayerSessions = useMemo(
-    () =>
-      playerSessions.filter(
-        (session) => !competitivePlayerSessions.some((comp) => comp.id === session.id)
-      ),
-    [playerSessions, competitivePlayerSessions]
-  );
+  const coopPlayerSessions = useMemo(() => {
+    const compIds = new Set(competitivePlayerSessions.map((c) => c.id));
+    return playerSessions.filter((session) => !compIds.has(session.id));
+  }, [playerSessions, competitivePlayerSessions]);
 
   const totalPlays = competitivePlayerSessions.length;
   const totalWins = useMemo(() => {
@@ -247,7 +244,7 @@ export const PublicPlayerPage: React.FC = () => {
   }, [player, allSessions, gamesById, playersMap]);
 
   const achievementsSnapshot = useMemo(
-    () => computeAchievementsSnapshot(allSessions, games, allPlayers),
+    () => getCachedAchievementsSnapshot(allSessions, games, allPlayers),
     [allSessions, games, allPlayers]
   );
 
