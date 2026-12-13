@@ -386,20 +386,20 @@ export const HomePage: React.FC = () => {
               <div className="space-y-1 min-w-0">
                 <p className="inline-flex items-center gap-1.5 text-[11px] font-mono font-bold uppercase tracking-[0.14em] text-[var(--accent)]">
                   <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                  <span>Year in Review · {latestRecapYear}</span>
+                  <span>ANNUAL CHRONICLE · {latestRecapYear}</span>
                 </p>
                 <h2
                   className="font-black text-xl sm:text-2xl text-[var(--ink)] tracking-tight leading-snug group-hover:text-[var(--accent)] transition-colors"
                   style={{ fontFamily: '"Playfair Display", Georgia, serif' }}
                 >
-                  {latestRecapYear} IN REVIEW — Tổng kết năm bàn chơi
+                  {latestRecapYear} in Review
                 </h2>
                 <p className="text-xs sm:text-sm text-[var(--muted)] leading-relaxed">
-                  Nhịp điệu 12 tháng, Bảng vàng giải thưởng, Game Quốc Dân và Hộ chiếu từng thành viên.
+                  Explore the 12-month rhythm, yearly awards, top rivalries, and player passports.
                 </p>
               </div>
               <span className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 rounded-xl bg-[var(--ink)] text-[var(--bg)] text-xs sm:text-sm font-display font-bold whitespace-nowrap shrink-0 group-hover:bg-[var(--accent)] group-hover:text-[var(--accent-ink)] transition-colors">
-                <span>Xem Tổng kết {latestRecapYear}</span>
+                <span>View {latestRecapYear} Recap</span>
                 <ArrowRight className="w-4 h-4 shrink-0 group-hover:translate-x-0.5 transition-transform" />
               </span>
             </Link>

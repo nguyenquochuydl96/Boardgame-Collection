@@ -44,7 +44,7 @@ import { GameCoverImage } from '../game/GameCoverImage';
 import { cn } from '../ui/cn';
 import {
   copyTextSafely,
-  formatRecapDateDDMMYYYY,
+  formatRecapDate,
   formatRecapDuration,
   formatRecapMonthLabel,
   formatYoYDelta,
@@ -290,11 +290,15 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
       list.push({
         key: 'mvpTableRating',
         title: 'MVP Table Rating',
-        subtitle: 'Hiệu suất vượt chuẩn bàn chơi',
+        subtitle: 'Highest table-adjusted performance',
         headlineValue: formatTableRating(awards.mvpTableRating.value),
-        detailText: `${formatNumber(awards.mvpTableRating.plays)} ván đối kháng${
+        detailText: `${formatNumber(awards.mvpTableRating.plays)} competitive ${
+          awards.mvpTableRating.plays === 1 ? 'play' : 'plays'
+        }${
           typeof awards.mvpTableRating.wins === 'number'
-            ? ` · ${formatNumber(awards.mvpTableRating.wins)} thắng`
+            ? ` · ${formatNumber(awards.mvpTableRating.wins)} ${
+                awards.mvpTableRating.wins === 1 ? 'win' : 'wins'
+              }`
             : ''
         }`,
         accentTone: 'terracotta',
@@ -306,12 +310,12 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
     if (awards.winRateLeader) {
       list.push({
         key: 'winRateLeader',
-        title: 'Tỷ Lệ Thắng Cao Nhất',
-        subtitle: 'Phong độ dứt điểm sắc bén',
+        title: 'Win Rate Leader',
+        subtitle: 'Sharpest closing rate at the table',
         headlineValue: `${formatNumber(awards.winRateLeader.value)}%`,
         detailText: `${formatNumber(awards.winRateLeader.wins ?? 0)}/${formatNumber(
           awards.winRateLeader.plays
-        )} ván thắng`,
+        )} competitive wins`,
         accentTone: 'good',
         icon: <Trophy className="w-4 h-4" />,
         award: awards.winRateLeader,
@@ -321,10 +325,12 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
     if (awards.mostActive) {
       list.push({
         key: 'mostActive',
-        title: 'Chăm Chỉ Nhất Năm',
-        subtitle: 'Góp mặt bền bỉ nhất bàn chơi',
-        headlineValue: `${formatNumber(awards.mostActive.value)} ván`,
-        detailText: 'Tổng số ván hoàn thành trong năm',
+        title: 'Most Active',
+        subtitle: 'Most consistent presence at the table',
+        headlineValue: `${formatNumber(awards.mostActive.value)} ${
+          awards.mostActive.value === 1 ? 'play' : 'plays'
+        }`,
+        detailText: 'Total completed plays this year',
         accentTone: 'info',
         icon: <Zap className="w-4 h-4" />,
         award: awards.mostActive,
@@ -334,10 +340,12 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
     if (awards.longestWinStreak) {
       list.push({
         key: 'longestWinStreak',
-        title: 'Chuỗi Thắng Dài Nhất',
-        subtitle: 'Mạch bất bại liên tiếp trong năm',
-        headlineValue: `${formatNumber(awards.longestWinStreak.value)} thắng liên tiếp`,
-        detailText: `Trong ${formatNumber(awards.longestWinStreak.plays)} ván đối kháng`,
+        title: 'Longest Win Streak',
+        subtitle: 'Best unbroken competitive run',
+        headlineValue: `${formatNumber(awards.longestWinStreak.value)} in a row`,
+        detailText: `Across ${formatNumber(awards.longestWinStreak.plays)} competitive ${
+          awards.longestWinStreak.plays === 1 ? 'play' : 'plays'
+        }`,
         accentTone: 'amber',
         icon: <Flame className="w-4 h-4" />,
         award: awards.longestWinStreak,
@@ -347,10 +355,14 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
     if (awards.runnerUpKing) {
       list.push({
         key: 'runnerUpKing',
-        title: 'Vua Về Nhì',
-        subtitle: 'Á quân bền bỉ bám sát ngôi đầu',
-        headlineValue: `${formatNumber(awards.runnerUpKing.value)} lần Á quân`,
-        detailText: `Trong ${formatNumber(awards.runnerUpKing.plays)} ván tính điểm`,
+        title: 'Runner-Up King',
+        subtitle: 'Most second-place finishes',
+        headlineValue: `${formatNumber(awards.runnerUpKing.value)} ${
+          awards.runnerUpKing.value === 1 ? 'runner-up' : 'runner-ups'
+        }`,
+        detailText: `Across ${formatNumber(awards.runnerUpKing.plays)} scored ${
+          awards.runnerUpKing.plays === 1 ? 'play' : 'plays'
+        }`,
         accentTone: 'rose',
         icon: <Medal className="w-4 h-4" />,
         award: awards.runnerUpKing,
@@ -360,10 +372,14 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
     if (awards.gameExplorer) {
       list.push({
         key: 'gameExplorer',
-        title: 'Nhà Thám Hiểm Game',
-        subtitle: 'Trải nghiệm nhiều tựa game nhất',
-        headlineValue: `${formatNumber(awards.gameExplorer.value)} tựa game`,
-        detailText: `Qua ${formatNumber(awards.gameExplorer.plays)} ván đã chơi`,
+        title: 'Game Explorer',
+        subtitle: 'Broadest variety of titles played',
+        headlineValue: `${formatNumber(awards.gameExplorer.value)} ${
+          awards.gameExplorer.value === 1 ? 'game' : 'games'
+        }`,
+        detailText: `Across ${formatNumber(awards.gameExplorer.plays)} total ${
+          awards.gameExplorer.plays === 1 ? 'play' : 'plays'
+        }`,
         accentTone: 'good',
         icon: <Compass className="w-4 h-4" />,
         award: awards.gameExplorer,
@@ -380,10 +396,10 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
     if (effectivePlayer.signatureGame) {
       items.push({
         key: 'signature',
-        label: 'Game Sở Trường',
-        caption: `Tỷ lệ thắng cao nhất (≥ ${formatNumber(
+        label: 'Signature Game',
+        caption: `Highest win rate (≥ ${formatNumber(
           effectivePlayer.signatureGame.minPlaysUsed
-        )} ván)`,
+        )} plays)`,
         tone: 'good',
         icon: <Trophy className="w-4 h-4" />,
         highlight: effectivePlayer.signatureGame,
@@ -392,10 +408,10 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
     if (effectivePlayer.nemesisGame) {
       items.push({
         key: 'nemesis',
-        label: 'Game Khắc Tinh',
-        caption: `Khó nhằn nhất năm (≥ ${formatNumber(
+        label: 'Nemesis Game',
+        caption: `Toughest matchup this year (≥ ${formatNumber(
           effectivePlayer.nemesisGame.minPlaysUsed
-        )} ván)`,
+        )} plays)`,
         tone: 'rose',
         icon: <Skull className="w-4 h-4" />,
         highlight: effectivePlayer.nemesisGame,
@@ -411,8 +427,8 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
     if (effectivePlayer.favoriteOpponent) {
       items.push({
         key: 'favorite',
-        label: 'Đối Thủ Ưa Thích',
-        caption: 'Áp đảo nhất khi đối đầu trực tiếp',
+        label: 'Favorite Rival',
+        caption: 'Best head-to-head record this year',
         tone: 'good',
         icon: <Shield className="w-4 h-4" />,
         opponent: effectivePlayer.favoriteOpponent,
@@ -421,8 +437,8 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
     if (effectivePlayer.nemesisOpponent) {
       items.push({
         key: 'nemesis',
-        label: 'Khắc Tinh Số 1',
-        caption: 'Thử thách khó vượt qua nhất năm',
+        label: 'Nemesis Rival',
+        caption: 'Toughest rival to beat this year',
         tone: 'rose',
         icon: <Swords className="w-4 h-4" />,
         opponent: effectivePlayer.nemesisOpponent,
@@ -467,14 +483,14 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
             className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-xl bg-[var(--card)] hover:bg-[var(--card-2)] border border-[var(--line)] text-xs sm:text-sm font-bold text-[var(--ink)] transition-colors cursor-pointer whitespace-nowrap shrink-0 active:scale-95"
           >
             <ArrowLeft className="w-4 h-4 shrink-0" />
-            <span>Quay lại</span>
+            <span>Back</span>
           </button>
 
           {/* Year selector pills (only when >= 2 years available) */}
           {availableYears.length >= 2 && (
             <div
               role="group"
-              aria-label="Chọn năm tổng kết"
+              aria-label="Select recap year"
               className="flex items-center gap-1 overflow-x-auto py-0.5 px-1 rounded-xl bg-[var(--card-2)] border border-[var(--line)] max-w-[46vw] sm:max-w-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             >
               {availableYears.map((yr) => {
@@ -514,12 +530,12 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
             {copiedTarget === 'topbar' ? (
               <>
                 <Check className="w-3.5 h-3.5 shrink-0" />
-                <span>Đã copy link</span>
+                <span>Link Copied</span>
               </>
             ) : (
               <>
                 <Link2 className="w-3.5 h-3.5 shrink-0" />
-                <span>Copy link</span>
+                <span>Copy Link</span>
               </>
             )}
           </button>
@@ -534,17 +550,17 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
           </div>
           <div className="space-y-2 max-w-md mx-auto">
             <p className="text-[11px] font-mono font-bold uppercase tracking-[0.14em] text-[var(--muted)]">
-              NIÊN GIÁM BÀN CHƠI
+              ANNUAL CHRONICLE
             </p>
             <h1 className="font-display font-extrabold text-xl sm:text-2xl text-[var(--ink)]">
               {typeof resolvedYear === 'number'
-                ? `Chưa có dữ liệu năm ${resolvedYear}`
-                : 'Chưa có ván chơi hoàn thành nào'}
+                ? `No data recorded for ${resolvedYear}`
+                : 'No completed plays yet'}
             </h1>
             <p className="text-xs sm:text-sm text-[var(--muted)] leading-relaxed">
               {availableYears.length > 0
-                ? 'Năm bạn chọn chưa ghi nhận ván chơi hoàn thành nào. Hãy chọn một năm khác bên dưới hoặc quay lại trang trước.'
-                : 'Ghi nhận ít nhất 1 ván chơi hoàn thành để mở khóa ấn phẩm Tổng kết năm của nhóm.'}
+                ? 'No completed plays were recorded in the selected year. Pick another year below or head back.'
+                : 'Log at least one completed session to unlock your group\'s Year-in-Review.'}
             </p>
           </div>
 
@@ -557,7 +573,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                   onClick={() => onSelectYear(yr)}
                   className="min-h-[40px] px-4 py-2 rounded-xl bg-[var(--card-2)] hover:bg-[var(--card-3)] border border-[var(--line)] text-xs font-mono font-bold text-[var(--ink)] transition-colors cursor-pointer"
                 >
-                  Xem năm {yr}
+                  View {yr}
                 </button>
               ))}
             </div>
@@ -570,7 +586,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
               className="inline-flex items-center gap-2 min-h-[44px] px-5 py-2.5 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] text-sm font-bold transition-colors cursor-pointer active:scale-95"
             >
               <ArrowLeft className="w-4 h-4" />
-              <span>Quay lại</span>
+              <span>Back</span>
             </button>
           </div>
         </section>
@@ -579,7 +595,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
           {/* 2. SEGMENTED CONTROL (2 TABS) */}
           <div
             role="tablist"
-            aria-label="Chế độ xem tổng kết năm"
+            aria-label="Year-in-Review view mode"
             className="grid grid-cols-2 p-1 rounded-2xl bg-[var(--card)] border border-[var(--line)] shadow-xs"
           >
             <button
@@ -595,7 +611,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
               )}
             >
               <Users className="w-4 h-4 shrink-0" />
-              <span>Toàn Nhóm</span>
+              <span>Group Edition</span>
             </button>
 
             <button
@@ -612,25 +628,25 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
               )}
             >
               <Award className="w-4 h-4 shrink-0" />
-              <span>Theo Thành Viên</span>
+              <span>Player Passport</span>
             </button>
           </div>
 
           {/* =====================================================================
-              TAB 1: TOÀN NHÓM (GROUP EDITION)
+              TAB 1: GROUP EDITION
              ===================================================================== */}
           {activeTab === 'group' && (
-            <div role="tabpanel" aria-label="Tổng kết Toàn Nhóm" className="space-y-7 sm:space-y-9">
+            <div role="tabpanel" aria-label="Group Edition Recap" className="space-y-7 sm:space-y-9">
               {/* 1. HERO EDITORIAL CARD */}
               <section className="rounded-3xl p-5 sm:p-8 bg-[var(--card)] border border-[var(--line)] shadow-xs space-y-6">
                 <div className="space-y-3 border-b border-[var(--line)] pb-5">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[var(--muted)]">
                     <span className="font-bold tracking-[0.16em] uppercase text-[var(--accent)]">
-                      NIÊN GIÁM BÀN CHƠI · ẤN BẢN TOÀN NHÓM
+                      ANNUAL CHRONICLE · GROUP EDITION
                     </span>
                     {recap.meta.isCurrentCalendarYear && recap.meta.lastSessionDate && (
                       <span className="font-semibold text-[var(--ink-2)] tabular-nums">
-                        Tính đến {formatRecapDateDDMMYYYY(recap.meta.lastSessionDate)}
+                        As of {formatRecapDate(recap.meta.lastSessionDate)}
                       </span>
                     )}
                   </div>
@@ -643,11 +659,12 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                       {recap.meta.year} IN REVIEW
                     </h1>
                     <p className="text-xs sm:text-sm text-[var(--muted)] leading-relaxed">
-                      Nhìn lại hành trình một năm bên bàn chơi với{' '}
+                      A look back at a year around the table with{' '}
                       <strong className="text-[var(--ink)] font-bold tabular-nums">
-                        {formatNumber(recap.hero.activePlayersCount)} thành viên
+                        {formatNumber(recap.hero.activePlayersCount)}{' '}
+                        {recap.hero.activePlayersCount === 1 ? 'player' : 'players'}
                       </strong>{' '}
-                      cùng nhau mở hộp và ghi điểm.
+                      unboxing games and chasing scores.
                     </p>
                   </div>
                 </div>
@@ -657,7 +674,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                   {/* KPI 1: Total Plays */}
                   <div className="rounded-2xl p-4 sm:p-5 bg-[var(--tile-1)]/65 dark:bg-[var(--tile-1)] border border-[var(--line)] flex flex-col justify-between">
                     <span className="text-[11px] sm:text-xs font-semibold text-[var(--muted)]">
-                      Tổng số ván
+                      Total Plays
                     </span>
                     <div className="mt-2">
                       <p className="font-display font-black text-2xl sm:text-4xl text-[var(--ink)] leading-none">
@@ -673,7 +690,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                   {/* KPI 2: Total Duration */}
                   <div className="rounded-2xl p-4 sm:p-5 bg-[var(--tile-2)]/65 dark:bg-[var(--tile-2)] border border-[var(--line)] flex flex-col justify-between">
                     <span className="text-[11px] sm:text-xs font-semibold text-[var(--muted)]">
-                      Thời lượng bàn chơi
+                      Table Time
                     </span>
                     <div className="mt-2">
                       <p className="font-display font-black text-2xl sm:text-4xl text-[var(--ink)] leading-none">
@@ -695,7 +712,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                   {/* KPI 3: Distinct Play Days */}
                   <div className="rounded-2xl p-4 sm:p-5 bg-[var(--tile-3)]/65 dark:bg-[var(--tile-3)] border border-[var(--line)] flex flex-col justify-between">
                     <span className="text-[11px] sm:text-xs font-semibold text-[var(--muted)]">
-                      Ngày họp bàn
+                      Play Days
                     </span>
                     <div className="mt-2">
                       <p className="font-display font-black text-2xl sm:text-4xl text-[var(--ink)] leading-none">
@@ -711,14 +728,15 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                   {/* KPI 4: Unique Games Played */}
                   <div className="rounded-2xl p-4 sm:p-5 bg-[var(--tile-4)]/65 dark:bg-[var(--tile-4)] border border-[var(--line)] flex flex-col justify-between">
                     <span className="text-[11px] sm:text-xs font-semibold text-[var(--muted)]">
-                      Tựa game đã mở
+                      Games Played
                     </span>
                     <div className="mt-2">
                       <p className="font-display font-black text-2xl sm:text-4xl text-[var(--ink)] leading-none">
                         {formatNumber(recap.hero.uniqueGamesPlayed)}
                       </p>
                       <span className="block text-[11px] text-[var(--muted)] mt-1.5">
-                        {formatNumber(recap.hero.activePlayersCount)} người góp mặt
+                        {formatNumber(recap.hero.activePlayersCount)} active{' '}
+                        {recap.hero.activePlayersCount === 1 ? 'player' : 'players'}
                       </span>
                     </div>
                   </div>
@@ -727,11 +745,11 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                 {/* Quiet editorial breakdown line */}
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--muted)] pt-1 tabular-nums">
                   <span>
-                    Đối kháng:{' '}
+                    Competitive:{' '}
                     <strong className="text-[var(--ink)] font-bold">
                       {formatNumber(recap.hero.competitivePlays)}
                     </strong>{' '}
-                    ván
+                    {recap.hero.competitivePlays === 1 ? 'play' : 'plays'}
                   </span>
                   {recap.hero.coopPlays > 0 && (
                     <>
@@ -741,19 +759,19 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                         <strong className="text-[var(--good)] font-bold">
                           {formatNumber(recap.hero.coopPlays)}
                         </strong>{' '}
-                        ván
+                        {recap.hero.coopPlays === 1 ? 'play' : 'plays'}
                       </span>
                     </>
                   )}
                 </div>
               </section>
 
-              {/* 2. NHỊP ĐIỆU CẢ NĂM (RHYTHM) */}
+              {/* 2. THE RHYTHM */}
               <section className="rounded-3xl p-5 sm:p-7 bg-[var(--card)] border border-[var(--line)] shadow-xs space-y-5">
                 <SectionHeading
-                  chapter="01 · NHỊP ĐIỆU CẢ NĂM"
-                  title="Tần suất lên bàn qua 12 tháng"
-                  subtitle="Chạm hoặc di chuột vào từng cột tháng để xem chi tiết số ván và số buổi họp bàn."
+                  chapter="01 · THE RHYTHM"
+                  title="12-Month Play Cadence"
+                  subtitle="Tap or hover any month to inspect total plays and play days."
                 />
 
                 {/* Active month readout bar */}
@@ -763,7 +781,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                       <span>{formatRecapMonthLabel(activeMonthPoint.month, 'full')}</span>
                       {activeMonthPoint.isPeak && (
                         <span className="text-[11px] font-mono font-bold text-[var(--accent)]">
-                          · Đỉnh điểm năm
+                          · Peak Month
                         </span>
                       )}
                     </div>
@@ -772,14 +790,14 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                         <strong className="text-[var(--ink)]">
                           {formatNumber(activeMonthPoint.plays)}
                         </strong>{' '}
-                        ván
+                        {activeMonthPoint.plays === 1 ? 'play' : 'plays'}
                       </span>
                       <span aria-hidden="true">·</span>
                       <span>
                         <strong className="text-[var(--ink)]">
                           {formatNumber(activeMonthPoint.playDays)}
                         </strong>{' '}
-                        buổi
+                        {activeMonthPoint.playDays === 1 ? 'day' : 'days'}
                       </span>
                       {activeMonthPoint.minutes > 0 && (
                         <>
@@ -795,7 +813,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                 <div
                   className="grid grid-cols-12 gap-1 sm:gap-2 items-end h-44 pt-6 pb-1 px-1"
                   role="group"
-                  aria-label="Biểu đồ số ván chơi theo 12 tháng"
+                  aria-label="Monthly plays chart across 12 months"
                 >
                   {recap.rhythm.monthly.map((item) => {
                     const heightPct =
@@ -810,7 +828,9 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                         onFocus={() => setInspectedMonth(item.month)}
                         aria-label={`${formatRecapMonthLabel(item.month, 'full')}: ${formatNumber(
                           item.plays
-                        )} ván, ${formatNumber(item.playDays)} buổi`}
+                        )} ${item.plays === 1 ? 'play' : 'plays'}, ${formatNumber(
+                          item.playDays
+                        )} play ${item.playDays === 1 ? 'day' : 'days'}`}
                         aria-pressed={isSelected}
                         className="group flex flex-col items-center justify-end h-full gap-1.5 cursor-pointer focus:outline-none"
                       >
@@ -847,7 +867,10 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                               : 'text-[var(--muted)]'
                           )}
                         >
-                          {item.month}
+                          <span className="sm:hidden">{item.month}</span>
+                          <span className="hidden sm:inline">
+                            {formatRecapMonthLabel(item.month, 'short')}
+                          </span>
                         </span>
                       </button>
                     );
@@ -859,16 +882,18 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                   <div className="rounded-2xl p-4 bg-[var(--card-2)] border border-[var(--line)] space-y-1.5">
                     <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--accent)]">
                       <Flame className="w-3.5 h-3.5 shrink-0" />
-                      <span>Tháng bùng nổ nhất</span>
+                      <span>Peak Month</span>
                     </div>
                     <p className="font-display font-extrabold text-xl text-[var(--ink)]">
                       {formatRecapMonthLabel(recap.rhythm.peakMonth.month, 'full')}
                     </p>
                     <p className="text-xs text-[var(--muted)] font-mono tabular-nums">
                       <strong className="text-[var(--ink)]">
-                        {formatNumber(recap.rhythm.peakMonth.plays)} ván
+                        {formatNumber(recap.rhythm.peakMonth.plays)}{' '}
+                        {recap.rhythm.peakMonth.plays === 1 ? 'play' : 'plays'}
                       </strong>{' '}
-                      · {formatNumber(recap.rhythm.peakMonth.playDays)} buổi
+                      · {formatNumber(recap.rhythm.peakMonth.playDays)}{' '}
+                      {recap.rhythm.peakMonth.playDays === 1 ? 'day' : 'days'}
                       {recap.rhythm.peakMonth.minutes > 0
                         ? ` · ${formatRecapDuration(recap.rhythm.peakMonth.minutes).primary}`
                         : ''}
@@ -878,16 +903,18 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                   <div className="rounded-2xl p-4 bg-[var(--card-2)] border border-[var(--line)] space-y-1.5">
                     <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--warn)]">
                       <Clock className="w-3.5 h-3.5 shrink-0" />
-                      <span>Ngày marathon nhất</span>
+                      <span>Marathon Day</span>
                     </div>
                     <p className="font-display font-extrabold text-xl text-[var(--ink)] tabular-nums">
-                      {formatRecapDateDDMMYYYY(recap.rhythm.marathonDay.date)}
+                      {formatRecapDate(recap.rhythm.marathonDay.date)}
                     </p>
                     <p className="text-xs text-[var(--muted)] font-mono tabular-nums">
                       <strong className="text-[var(--ink)]">
-                        {formatNumber(recap.rhythm.marathonDay.plays)} ván
+                        {formatNumber(recap.rhythm.marathonDay.plays)}{' '}
+                        {recap.rhythm.marathonDay.plays === 1 ? 'play' : 'plays'}
                       </strong>{' '}
-                      · {formatNumber(recap.rhythm.marathonDay.uniqueGames)} tựa game
+                      · {formatNumber(recap.rhythm.marathonDay.uniqueGames)}{' '}
+                      {recap.rhythm.marathonDay.uniqueGames === 1 ? 'game' : 'games'}
                       {recap.rhythm.marathonDay.minutes > 0
                         ? ` · ${formatRecapDuration(recap.rhythm.marathonDay.minutes).primary}`
                         : ''}
@@ -896,13 +923,13 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                 </div>
               </section>
 
-              {/* 3. BẢNG VÀNG GIẢI THƯỞNG (AWARDS) */}
+              {/* 3. YEARLY AWARDS */}
               {awardCards.length > 0 && (
                 <section className="rounded-3xl p-5 sm:p-7 bg-[var(--card)] border border-[var(--line)] shadow-xs space-y-5">
                   <SectionHeading
-                    chapter="02 · BẢNG VÀNG GIẢI THƯỞNG"
-                    title="Những gương mặt nổi bật nhất năm"
-                    subtitle="Chạm vào bất kỳ danh hiệu nào để mở ngay Hộ chiếu năm của thành viên đó."
+                    chapter="02 · YEARLY AWARDS"
+                    title="Standout Performers of the Year"
+                    subtitle="Tap any award card to jump straight to that player's annual passport."
                   />
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -989,25 +1016,25 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                   {/* Qualification threshold footnote */}
                   <p className="text-[11px] sm:text-xs text-[var(--muted)] leading-relaxed pt-2 border-t border-[var(--line)] tabular-nums">
                     {recap.meta.qualification.usedFallbackThreshold
-                      ? `Lưu ý ngưỡng xét giải: Do đầu năm chưa có thành viên đạt mốc 5% tổng số ván, hệ thống tạm áp dụng ngưỡng tối thiểu ${formatNumber(
+                      ? `Qualification note: No player reached the 5% threshold yet this year, so a fallback minimum of ${formatNumber(
                           recap.meta.qualification.minPlaysRequired
-                        )} ván đối kháng (${formatNumber(
+                        )} competitive plays applies (${formatNumber(
                           recap.meta.qualification.qualifiedPlayerCount
-                        )} thành viên đủ điều kiện).`
-                      : `Ngưỡng xét hạng Table Rating & Win Rate: tối thiểu ${formatNumber(
+                        )} qualified).`
+                      : `Table Rating & Win Rate qualification: minimum ${formatNumber(
                           recap.meta.qualification.minPlaysRequired
-                        )} ván đối kháng trong năm (${formatNumber(
+                        )} competitive plays this year (${formatNumber(
                           recap.meta.qualification.qualifiedPlayerCount
-                        )} thành viên đủ điều kiện).`}
+                        )} qualified).`}
                   </p>
                 </section>
               )}
 
-              {/* 4. TÂM ĐIỂM GAME (GAME SPOTLIGHT) */}
+              {/* 4. GAME SPOTLIGHT */}
               <section className="rounded-3xl p-5 sm:p-7 bg-[var(--card)] border border-[var(--line)] shadow-xs space-y-6">
                 <SectionHeading
-                  chapter="03 · TÂM ĐIỂM GAME"
-                  title="Những chiếc hộp phủ sóng bàn chơi"
+                  chapter="03 · GAME SPOTLIGHT"
+                  title="Most Played Boxes on the Table"
                 />
 
                 {/* Game of the Year Hero Feature */}
@@ -1015,10 +1042,10 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                   <div className="flex items-center justify-between gap-2 text-[11px] font-mono font-bold uppercase tracking-wider text-[var(--accent)]">
                     <span className="inline-flex items-center gap-1.5">
                       <Crown className="w-3.5 h-3.5 shrink-0" />
-                      <span>Game Quốc Dân {recap.meta.year}</span>
+                      <span>Game of the Year · {recap.meta.year}</span>
                     </span>
                     <span className="tabular-nums text-[var(--muted)]">
-                      {formatNumber(recap.gameSpotlight.gameOfTheYear.sharePercent)}% tổng số ván
+                      {formatNumber(recap.gameSpotlight.gameOfTheYear.sharePercent)}% of all plays
                     </span>
                   </div>
 
@@ -1045,7 +1072,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                           <strong className="text-[var(--ink)] font-bold">
                             {formatNumber(recap.gameSpotlight.gameOfTheYear.plays)}
                           </strong>{' '}
-                          ván
+                          {recap.gameSpotlight.gameOfTheYear.plays === 1 ? 'play' : 'plays'}
                         </span>
                         {recap.gameSpotlight.gameOfTheYear.minutes > 0 && (
                           <>
@@ -1079,7 +1106,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                           />
                           <div className="min-w-0 leading-tight">
                             <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted)] block">
-                              Thống trị bàn chơi
+                              Table Ruler
                             </span>
                             <span className="text-xs font-display font-bold text-[var(--ink)] group-hover:text-[var(--accent)] transition-colors truncate block">
                               {recap.gameSpotlight.gameOfTheYear.topWinner.name}{' '}
@@ -1115,20 +1142,21 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                     <div className="min-w-0 flex-1 space-y-1">
                       <span className="inline-flex items-center gap-1 text-[11px] font-mono font-bold uppercase tracking-wider text-[var(--good)]">
                         <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                        <span>Tân Binh Bùng Nổ</span>
+                        <span>Breakout New Game</span>
                       </span>
                       <h3 className="font-display font-bold text-base sm:text-lg text-[var(--ink)] truncate">
                         {recap.gameSpotlight.breakoutNewGame.name}
                       </h3>
                       <p className="text-xs text-[var(--muted)] font-mono tabular-nums">
                         <strong className="text-[var(--ink)]">
-                          {formatNumber(recap.gameSpotlight.breakoutNewGame.plays)} ván
+                          {formatNumber(recap.gameSpotlight.breakoutNewGame.plays)}{' '}
+                          {recap.gameSpotlight.breakoutNewGame.plays === 1 ? 'play' : 'plays'}
                         </strong>
                         {recap.gameSpotlight.breakoutNewGame.minutes > 0
                           ? ` · ${formatRecapDuration(recap.gameSpotlight.breakoutNewGame.minutes).primary}`
                           : ''}
                         {recap.gameSpotlight.breakoutNewGame.firstPlayedDate
-                          ? ` · Ra mắt ${formatRecapDateDDMMYYYY(
+                          ? ` · Debuted ${formatRecapDate(
                               recap.gameSpotlight.breakoutNewGame.firstPlayedDate
                             )}`
                           : ''}
@@ -1141,7 +1169,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                 {recap.gameSpotlight.topGames.length > 0 && (
                   <div className="space-y-3 pt-1">
                     <h3 className="font-display font-bold text-sm sm:text-base text-[var(--ink)]">
-                      Top {formatNumber(recap.gameSpotlight.topGames.length)} Game của năm
+                      Top {formatNumber(recap.gameSpotlight.topGames.length)} Games of the Year
                     </h3>
                     <div className="divide-y divide-[var(--line)] border-t border-b border-[var(--line)]">
                       {recap.gameSpotlight.topGames.map((g, idx) => {
@@ -1178,7 +1206,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                                   <strong className="text-[var(--ink)]">
                                     {formatNumber(g.plays)}
                                   </strong>{' '}
-                                  ván · {formatNumber(g.sharePercent)}%
+                                  {g.plays === 1 ? 'play' : 'plays'} · {formatNumber(g.sharePercent)}%
                                 </span>
                               </div>
                               <div className="h-2 rounded-full bg-[var(--card-2)] overflow-hidden">
@@ -1205,11 +1233,11 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                       <div className="flex items-center gap-2">
                         <Handshake className="w-4 h-4 text-[var(--good)] shrink-0" />
                         <h3 className="font-display font-bold text-sm sm:text-base text-[var(--ink)]">
-                          Mặt Trận Co-op
+                          Co-op Front
                         </h3>
                       </div>
                       <span className="font-mono font-extrabold text-sm text-[var(--good)] tabular-nums">
-                        {formatNumber(recap.gameSpotlight.coopFront.winRate)}% thắng cả đội
+                        {formatNumber(recap.gameSpotlight.coopFront.winRate)}% team win rate
                       </span>
                     </div>
 
@@ -1223,19 +1251,20 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                       </div>
                       <div className="flex items-center justify-between text-xs font-mono text-[var(--muted)] tabular-nums">
                         <span>
-                          Thắng:{' '}
+                          Wins:{' '}
                           <strong className="text-[var(--good)]">
                             {formatNumber(recap.gameSpotlight.coopFront.teamWins)}
                           </strong>
                         </span>
                         <span>
-                          Tổng:{' '}
+                          Total:{' '}
                           <strong className="text-[var(--ink)]">
-                            {formatNumber(recap.gameSpotlight.coopFront.totalPlays)} ván
+                            {formatNumber(recap.gameSpotlight.coopFront.totalPlays)}{' '}
+                            {recap.gameSpotlight.coopFront.totalPlays === 1 ? 'play' : 'plays'}
                           </strong>
                         </span>
                         <span>
-                          Thua:{' '}
+                          Losses:{' '}
                           <strong className="text-[var(--bad)]">
                             {formatNumber(recap.gameSpotlight.coopFront.teamLosses)}
                           </strong>
@@ -1259,14 +1288,14 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                         />
                         <div className="min-w-0 flex-1">
                           <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--good)] block">
-                            Chiến dịch Co-op nổi bật nhất
+                            Top Co-op Campaign
                           </span>
                           <p className="font-display font-bold text-sm text-[var(--ink)] truncate">
                             {recap.gameSpotlight.coopFront.topCoopGame.name}
                           </p>
                           <p className="text-xs font-mono text-[var(--muted)] tabular-nums">
                             {formatNumber(recap.gameSpotlight.coopFront.topCoopGame.teamWins)}/
-                            {formatNumber(recap.gameSpotlight.coopFront.topCoopGame.plays)} thắng (
+                            {formatNumber(recap.gameSpotlight.coopFront.topCoopGame.plays)} wins (
                             {formatNumber(recap.gameSpotlight.coopFront.topCoopGame.winRate)}%)
                           </p>
                         </div>
@@ -1276,7 +1305,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                 )}
               </section>
 
-              {/* 5. KỲ PHÙNG ĐỊCH THỦ (RIVALRY OF THE YEAR — hidden completely when null) */}
+              {/* 5. RIVALRY OF THE YEAR (hidden completely when null) */}
               {recap.rivalryOfTheYear && (() => {
                 const riv = recap.rivalryOfTheYear;
                 const totalDecided = Math.max(1, riv.winsA + riv.winsB + riv.ties);
@@ -1286,13 +1315,13 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                 return (
                   <section className="rounded-3xl p-5 sm:p-7 bg-[var(--card)] border border-[var(--line)] shadow-xs space-y-5">
                     <SectionHeading
-                      chapter="04 · KỲ PHÙNG ĐỊCH THỦ"
-                      title="Cặp đấu căng thẳng nhất năm"
+                      chapter="04 · RIVALRY OF THE YEAR"
+                      title="Closest Head-to-Head Matchup"
                       subtitle={`${formatNumber(
                         riv.totalMeetings
-                      )} lần chạm trán đối kháng · Độ cân sức ${formatNumber(
+                      )} competitive meetings · ${formatNumber(
                         riv.closenessScore
-                      )}%`}
+                      )}% closeness`}
                     />
 
                     {/* Symmetrical VS Showcase */}
@@ -1329,7 +1358,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                           </div>
                           {riv.ties > 0 && (
                             <p className="text-[11px] font-mono text-[var(--muted)] mt-1.5">
-                              {formatNumber(riv.ties)} hòa
+                              {formatNumber(riv.ties)} {riv.ties === 1 ? 'tie' : 'ties'}
                             </p>
                           )}
                         </div>
@@ -1367,7 +1396,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                         </div>
                         <div className="flex items-center justify-between text-[11px] font-mono text-[var(--muted)] tabular-nums">
                           <span>{formatNumber(pctA)}%</span>
-                          <span>{formatNumber(riv.totalMeetings)} ván đối đầu</span>
+                          <span>{formatNumber(riv.totalMeetings)} head-to-head plays</span>
                           <span>{formatNumber(pctB)}%</span>
                         </div>
                       </div>
@@ -1379,7 +1408,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                           className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-xl bg-[var(--ink)] hover:opacity-90 text-[var(--bg)] text-xs sm:text-sm font-display font-bold transition-all cursor-pointer active:scale-95"
                         >
                           <Swords className="w-4 h-4 shrink-0" />
-                          <span>So kè H2H chi tiết</span>
+                          <span>Compare H2H</span>
                           <ArrowRight className="w-4 h-4 shrink-0" />
                         </button>
                       </div>
@@ -1391,22 +1420,22 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
           )}
 
           {/* =====================================================================
-              TAB 2: THEO THÀNH VIÊN (PLAYER EDITION)
+              TAB 2: PLAYER PASSPORT
              ===================================================================== */}
           {activeTab === 'player' && effectivePlayer && (
-            <div role="tabpanel" aria-label="Tổng kết Theo Thành Viên" className="space-y-6 sm:space-y-8">
+            <div role="tabpanel" aria-label="Player Passport Recap" className="space-y-6 sm:space-y-8">
               {/* 1. HORIZONTAL AVATAR STRIP */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2 text-xs text-[var(--muted)]">
                   <span className="font-mono font-bold uppercase tracking-wider text-[11px]">
-                    Chọn thành viên ({formatNumber(recap.players.length)})
+                    Select Member ({formatNumber(recap.players.length)})
                   </span>
-                  <span className="text-[11px]">Vuốt ngang để đổi nhanh</span>
+                  <span className="text-[11px]">Swipe to switch</span>
                 </div>
 
                 <div
                   role="group"
-                  aria-label="Danh sách thành viên trong năm"
+                  aria-label="Players active this year"
                   className="flex items-center gap-2 overflow-x-auto pb-2 snap-x [scrollbar-width:thin]"
                 >
                   {recap.players.map((p) => {
@@ -1441,7 +1470,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                               isSelected ? 'opacity-80' : 'text-[var(--muted)]'
                             )}
                           >
-                            {formatNumber(p.totalPlays)} ván
+                            {formatNumber(p.totalPlays)} {p.totalPlays === 1 ? 'play' : 'plays'}
                           </span>
                         </div>
                       </button>
@@ -1450,7 +1479,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                 </div>
               </div>
 
-              {/* 2. THẺ CHÂN DUNG NĂM (PLAYER PASSPORT) */}
+              {/* 2. PLAYER PASSPORT CARD */}
               <section className="rounded-3xl p-5 sm:p-7 bg-[var(--card)] border border-[var(--line)] shadow-xs space-y-6">
                 {/* Portrait Header */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-[var(--line)]">
@@ -1464,7 +1493,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                     />
                     <div className="min-w-0 space-y-1">
                       <p className="text-[11px] font-mono font-bold uppercase tracking-[0.14em] text-[var(--accent)]">
-                        HỘ CHIẾU NĂM {recap.meta.year}
+                        {recap.meta.year} PASSPORT
                       </p>
                       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                         <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-[var(--ink)] leading-tight truncate">
@@ -1505,18 +1534,19 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                   {/* Plays & Attendance summary */}
                   <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 px-4 py-3 rounded-2xl bg-[var(--card-2)] border border-[var(--line)] tabular-nums shrink-0">
                     <div className="sm:text-right">
-                      <span className="text-[11px] text-[var(--muted)] block">Tổng số ván</span>
+                      <span className="text-[11px] text-[var(--muted)] block">Total Plays</span>
                       <strong className="font-display font-black text-xl text-[var(--ink)]">
-                        {formatNumber(effectivePlayer.totalPlays)} ván
+                        {formatNumber(effectivePlayer.totalPlays)}{' '}
+                        {effectivePlayer.totalPlays === 1 ? 'play' : 'plays'}
                       </strong>
                     </div>
                     <div className="text-right">
-                      <span className="text-[11px] text-[var(--muted)] block">Tỷ lệ góp mặt</span>
+                      <span className="text-[11px] text-[var(--muted)] block">Attendance</span>
                       <strong className="font-mono font-bold text-sm text-[var(--accent)]">
                         {formatNumber(effectivePlayer.attendanceRate)}%{' '}
                         <span className="text-[11px] font-normal text-[var(--muted)]">
                           ({formatNumber(effectivePlayer.playDaysAttended)}/
-                          {formatNumber(recap.hero.distinctPlayDays)} ngày)
+                          {formatNumber(recap.hero.distinctPlayDays)} days)
                         </span>
                       </strong>
                     </div>
@@ -1534,7 +1564,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                     </p>
                     <span className="text-[11px] font-mono text-[var(--muted)] block">
                       {formatNumber(effectivePlayer.wins)}/
-                      {formatNumber(effectivePlayer.competitivePlays)} đối kháng
+                      {formatNumber(effectivePlayer.competitivePlays)} competitive
                     </span>
                   </div>
 
@@ -1547,34 +1577,36 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                     </p>
                     <span className="text-[11px] text-[var(--muted)] block">
                       {effectivePlayer.isQualified
-                        ? 'Đủ chuẩn xếp hạng'
-                        : `Chưa đủ mốc ${formatNumber(
+                        ? 'Qualified for rankings'
+                        : `Needs ${formatNumber(
                             recap.meta.qualification.minPlaysRequired
-                          )} ván`}
+                          )} plays to qualify`}
                     </span>
                   </div>
 
                   <div className="rounded-2xl p-4 bg-[var(--card-2)] border border-[var(--line)] space-y-1">
                     <span className="text-[11px] font-semibold text-[var(--muted)] block">
-                      Chuỗi thắng dài nhất
+                      Longest Streak
                     </span>
                     <p className="font-display font-black text-2xl text-[var(--ink)] leading-tight">
                       {formatNumber(effectivePlayer.longestWinStreak)}
                       <span className="text-sm font-mono font-bold text-[var(--muted)] ml-1">
-                        ván
+                        {effectivePlayer.longestWinStreak === 1 ? 'win' : 'wins'}
                       </span>
                     </p>
-                    <span className="text-[11px] text-[var(--muted)] block">Liên tiếp trong năm</span>
+                    <span className="text-[11px] text-[var(--muted)] block">
+                      Consecutive competitive wins
+                    </span>
                   </div>
 
                   <div className="rounded-2xl p-4 bg-[var(--card-2)] border border-[var(--line)] space-y-1">
                     <span className="text-[11px] font-semibold text-[var(--muted)] block">
-                      Số game đã chơi
+                      Games Played
                     </span>
                     <p className="font-display font-black text-2xl text-[var(--ink)] leading-tight">
                       {formatNumber(effectivePlayer.uniqueGamesPlayed)}
                     </p>
-                    <span className="text-[11px] text-[var(--muted)] block">Tựa game khác nhau</span>
+                    <span className="text-[11px] text-[var(--muted)] block">Distinct titles</span>
                   </div>
                 </div>
 
@@ -1586,14 +1618,14 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                   )}
                 >
                   <div className="rounded-xl px-3.5 py-2.5 bg-[var(--card-2)] border border-[var(--line)] flex items-center justify-between gap-2">
-                    <span className="text-xs text-[var(--muted)]">Về nhất</span>
+                    <span className="text-xs text-[var(--muted)]">Wins</span>
                     <strong className="font-mono font-extrabold text-sm sm:text-base text-[var(--ink)]">
                       {formatNumber(effectivePlayer.wins)}
                     </strong>
                   </div>
 
                   <div className="rounded-xl px-3.5 py-2.5 bg-[var(--card-2)] border border-[var(--line)] flex items-center justify-between gap-2">
-                    <span className="text-xs text-[var(--muted)]">Về nhì</span>
+                    <span className="text-xs text-[var(--muted)]">Runner-Ups</span>
                     <strong className="font-mono font-extrabold text-sm sm:text-base text-[var(--ink)]">
                       {formatNumber(effectivePlayer.runnerUps)}
                     </strong>
@@ -1601,7 +1633,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
 
                   {effectivePlayer.coopPlays > 0 && (
                     <div className="rounded-xl px-3.5 py-2.5 bg-[var(--good-soft)] border border-[var(--good)]/25 flex items-center justify-between gap-2">
-                      <span className="text-xs text-[var(--good)] font-semibold">Thắng Co-op</span>
+                      <span className="text-xs text-[var(--good)] font-semibold">Co-op Wins</span>
                       <strong className="font-mono font-extrabold text-sm sm:text-base text-[var(--good)]">
                         {formatNumber(effectivePlayer.coopWins)}/
                         {formatNumber(effectivePlayer.coopPlays)}
@@ -1611,12 +1643,12 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                 </div>
               </section>
 
-              {/* 3. GAME ĐỊNH DANH NĂM (hidden completely if both null; full width if only 1) */}
+              {/* 3. GAME IDENTITIES (hidden completely if both null; full width if only 1) */}
               {playerGameIdentities.length > 0 && (
                 <section className="rounded-3xl p-5 sm:p-7 bg-[var(--card)] border border-[var(--line)] shadow-xs space-y-4">
                   <SectionHeading
-                    chapter="GAME ĐỊNH DANH NĂM"
-                    title="Dấu ấn trên từng tựa game"
+                    chapter="GAME IDENTITIES"
+                    title="Signature & Toughest Matchups"
                   />
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -1668,11 +1700,11 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                                 {item.highlight.name}
                               </h3>
                               <p className="text-xs font-mono text-[var(--muted)] tabular-nums">
-                                Thắng{' '}
+                                Won{' '}
                                 <strong className="text-[var(--ink)]">
                                   {formatNumber(item.highlight.wins)}
                                 </strong>
-                                /{formatNumber(item.highlight.plays)} ván đối kháng
+                                /{formatNumber(item.highlight.plays)} competitive
                               </p>
                             </div>
                           </div>
@@ -1687,12 +1719,12 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                 </section>
               )}
 
-              {/* 4. DUYÊN NỢ CÁ NHÂN (hidden completely if both null; full width if only 1) */}
+              {/* 4. PERSONAL RIVALRIES (hidden completely if both null; full width if only 1) */}
               {playerOpponentIdentities.length > 0 && (
                 <section className="rounded-3xl p-5 sm:p-7 bg-[var(--card)] border border-[var(--line)] shadow-xs space-y-4">
                   <SectionHeading
-                    chapter="DUYÊN NỢ CÁ NHÂN"
-                    title="Đối đầu trực tiếp đáng nhớ"
+                    chapter="PERSONAL RIVALRIES"
+                    title="Memorable Head-to-Head Matchups"
                   />
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -1738,12 +1770,13 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                                   {item.opponent.name}
                                 </h3>
                                 <p className="text-xs font-mono text-[var(--muted)] tabular-nums">
-                                  {formatNumber(item.opponent.wins)}T –{' '}
-                                  {formatNumber(item.opponent.losses)}B
+                                  {formatNumber(item.opponent.wins)}W –{' '}
+                                  {formatNumber(item.opponent.losses)}L
                                   {item.opponent.ties > 0
-                                    ? ` – ${formatNumber(item.opponent.ties)}H`
+                                    ? ` – ${formatNumber(item.opponent.ties)}T`
                                     : ''}{' '}
-                                  · {formatNumber(item.opponent.totalMeetings)} lần gặp
+                                  · {formatNumber(item.opponent.totalMeetings)}{' '}
+                                  {item.opponent.totalMeetings === 1 ? 'meeting' : 'meetings'}
                                 </p>
                               </div>
                             </div>
@@ -1801,13 +1834,13 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                   {copiedTarget === 'player' ? (
                     <>
                       <Check className="w-4 h-4 shrink-0" />
-                      <span>Đã copy link</span>
+                      <span>Link Copied</span>
                     </>
                   ) : (
                     <>
                       <Dices className="w-4 h-4 shrink-0" />
                       <span>
-                        Copy link {recap.meta.year} của {effectivePlayer.name}
+                        Copy {effectivePlayer.name}&apos;s {recap.meta.year} Recap Link
                       </span>
                     </>
                   )}

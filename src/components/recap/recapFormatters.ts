@@ -1,65 +1,67 @@
 import type { YearRecapMetricDelta } from '../../lib/yearRecap';
 import { formatNumber } from '../../lib/utils';
 
-const VIETNAMESE_MONTH_SHORT = [
-  'Th1',
-  'Th2',
-  'Th3',
-  'Th4',
-  'Th5',
-  'Th6',
-  'Th7',
-  'Th8',
-  'Th9',
-  'Th10',
-  'Th11',
-  'Th12',
+const ENGLISH_MONTH_SHORT = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
 ] as const;
 
-const VIETNAMESE_MONTH_FULL = [
-  'Tháng 1',
-  'Tháng 2',
-  'Tháng 3',
-  'Tháng 4',
-  'Tháng 5',
-  'Tháng 6',
-  'Tháng 7',
-  'Tháng 8',
-  'Tháng 9',
-  'Tháng 10',
-  'Tháng 11',
-  'Tháng 12',
+const ENGLISH_MONTH_FULL = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
 ] as const;
 
 /**
- * Formats a `YYYY-MM-DD` (or ISO) date string into `DD/MM/YYYY` without timezone shifting.
+ * Formats a `YYYY-MM-DD` (or ISO) date string into `Dec 11, 2026` without timezone shifting.
  */
-export function formatRecapDateDDMMYYYY(dateStr?: string | null): string {
+export function formatRecapDate(dateStr?: string | null): string {
   if (!dateStr) return '';
   const trimmed = String(dateStr).trim();
   const match = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (match) {
-    return `${match[3]}/${match[2]}/${match[1]}`;
+    const year = match[1];
+    const monthIdx = Number(match[2]) - 1;
+    const day = Number(match[3]);
+    if (monthIdx >= 0 && monthIdx < 12 && day >= 1 && day <= 31) {
+      return `${ENGLISH_MONTH_SHORT[monthIdx]} ${day}, ${year}`;
+    }
   }
   const parsed = new Date(trimmed);
   if (Number.isNaN(parsed.getTime())) return trimmed;
-  const dd = String(parsed.getDate()).padStart(2, '0');
-  const mm = String(parsed.getMonth() + 1).padStart(2, '0');
-  const yyyy = parsed.getFullYear();
-  return `${dd}/${mm}/${yyyy}`;
+  return `${ENGLISH_MONTH_SHORT[parsed.getMonth()]} ${parsed.getDate()}, ${parsed.getFullYear()}`;
 }
 
 /**
- * Formats a 1-based month number (1..12) to short or full Vietnamese label.
+ * Formats a 1-based month number (1..12) to short or full English label.
  */
 export function formatRecapMonthLabel(month: number, style: 'short' | 'full' = 'short'): string {
   const idx = Math.max(0, Math.min(11, Math.round(month) - 1));
-  return style === 'full' ? VIETNAMESE_MONTH_FULL[idx] : VIETNAMESE_MONTH_SHORT[idx];
+  return style === 'full' ? ENGLISH_MONTH_FULL[idx] : ENGLISH_MONTH_SHORT[idx];
 }
 
 /**
- * Formats total minutes into clean Editorial display text (`1,549g 30p`, `45p`, `2g`)
- * plus a secondary detail string (`92,970 phút`).
+ * Formats total minutes into clean Editorial display text (`1,549h 30m`, `45m`, `2h`)
+ * plus a secondary detail string (`92,970 mins`).
  */
 export function formatRecapDuration(totalMinutes: number): {
   primary: string;
@@ -67,20 +69,20 @@ export function formatRecapDuration(totalMinutes: number): {
 } {
   const safeMinutes = Number.isFinite(totalMinutes) && totalMinutes > 0 ? Math.round(totalMinutes) : 0;
   if (safeMinutes === 0) {
-    return { primary: '0p', secondary: '0 phút' };
+    return { primary: '0m', secondary: '0 mins' };
   }
   const hours = Math.floor(safeMinutes / 60);
   const mins = safeMinutes % 60;
-  const secondary = `${formatNumber(safeMinutes)} phút`;
+  const secondary = `${formatNumber(safeMinutes)} ${safeMinutes === 1 ? 'min' : 'mins'}`;
 
   if (hours === 0) {
-    return { primary: `${formatNumber(mins)}p`, secondary };
+    return { primary: `${formatNumber(mins)}m`, secondary };
   }
   if (mins === 0) {
-    return { primary: `${formatNumber(hours)}g`, secondary };
+    return { primary: `${formatNumber(hours)}h`, secondary };
   }
   return {
-    primary: `${formatNumber(hours)}g ${mins}p`,
+    primary: `${formatNumber(hours)}h ${mins}m`,
     secondary,
   };
 }
@@ -97,36 +99,36 @@ export function formatYoYDelta(delta: YearRecapMetricDelta, previousYear: number
   if (delta.percentChange !== null) {
     if (delta.percentChange > 0) {
       return {
-        label: `+${formatNumber(delta.percentChange)}% so với ${previousYear}`,
+        label: `+${formatNumber(delta.percentChange)}% vs ${previousYear}`,
         direction: 'up',
       };
     }
     if (delta.percentChange < 0) {
       return {
-        label: `${formatNumber(delta.percentChange)}% so với ${previousYear}`,
+        label: `${formatNumber(delta.percentChange)}% vs ${previousYear}`,
         direction: 'down',
       };
     }
     return {
-      label: `Bằng ${previousYear}`,
+      label: `Same as ${previousYear}`,
       direction: 'flat',
     };
   }
 
   if (delta.delta > 0) {
     return {
-      label: `+${formatNumber(delta.delta)} so với ${previousYear}`,
+      label: `+${formatNumber(delta.delta)} vs ${previousYear}`,
       direction: 'up',
     };
   }
   if (delta.delta < 0) {
     return {
-      label: `${formatNumber(delta.delta)} so với ${previousYear}`,
+      label: `${formatNumber(delta.delta)} vs ${previousYear}`,
       direction: 'down',
     };
   }
   return {
-    label: `Bằng ${previousYear}`,
+    label: `Same as ${previousYear}`,
     direction: 'flat',
   };
 }

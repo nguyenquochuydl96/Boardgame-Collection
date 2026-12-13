@@ -128,7 +128,7 @@ export const StatsPage: React.FC = () => {
                 title={`Open ${latestRecapYear} Year-in-Review`}
               >
                 <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                <span>Tổng kết {latestRecapYear}</span>
+                <span>{latestRecapYear} Recap</span>
               </Link>
             )}
 

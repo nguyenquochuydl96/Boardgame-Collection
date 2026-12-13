@@ -370,7 +370,7 @@ export const PublicPlayerPage: React.FC = () => {
                   >
                     <Sparkles className="w-3.5 h-3.5 shrink-0" />
                     <span>
-                      Xem Tổng kết {latestRecapYear} của {player.name}
+                      View {player.name}&apos;s {latestRecapYear} Recap
                     </span>
                     <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                   </Link>

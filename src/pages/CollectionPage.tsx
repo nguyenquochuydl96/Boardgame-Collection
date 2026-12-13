@@ -255,7 +255,7 @@ export const CollectionPage: React.FC = () => {
             type="button"
             aria-pressed={unplayedOnly}
             onClick={() => setUnplayedOnly((prev) => !prev)}
-            title="Lọc nhanh các tựa game chưa có ván hoàn thành nào (Shelf of Shame)"
+            title="Filter games with no completed plays (Shelf of Shame)"
             className={cn(
               'min-h-[36px] px-4 py-1.5 rounded-full text-xs font-bold shrink-0 transition-all duration-150 cursor-pointer flex items-center gap-2 select-none active:scale-95 border',
               unplayedOnly
@@ -263,7 +263,7 @@ export const CollectionPage: React.FC = () => {
                 : 'bg-[var(--card)] text-[var(--muted)] border-[var(--line)] hover:bg-[var(--card-2)] hover:text-[var(--ink)]'
             )}
           >
-            <span>Chưa chơi</span>
+            <span>Unplayed</span>
             <span
               className={cn(
                 'px-1.5 py-0.5 rounded-full text-[10px] tabular-nums font-bold',
