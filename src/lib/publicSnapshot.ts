@@ -95,6 +95,7 @@ export interface PublicSpectatorUrlOptions {
   origin?: string;
   pathname?: string;
   playerId?: string;
+  recapYear?: number;
   h2hPlayerIds?: readonly string[];
 }
 
@@ -131,7 +132,9 @@ export function buildPublicSpectatorRoute(
 }
 
 /**
- * Builds the read-only spectator URL (`#/view/<slug>` or full origin URL on localhost/GitHub Pages).
+ * Builds the external hash-free public share URL (`/bg-crew/`, `/?view=<slug>`,
+ * `/bg-crew/?player=<id>`, `/bg-crew/?recap=2026`, `/bg-crew/?h2h=a,b`) so link previews
+ * and Messenger/Facebook tracking parameters (`fbclid`) never strip `#/view/...` hashes.
  */
 export function buildPublicSpectatorUrl(
   slug: string,
@@ -143,14 +146,50 @@ export function buildPublicSpectatorUrl(
       ? { origin: originOrOptions, pathname: pathnameArg }
       : originOrOptions ?? {};
 
-  const route = buildPublicSpectatorRoute(slug, {
-    playerId: opts.playerId,
-    h2hPlayerIds: opts.h2hPlayerIds,
-  });
-  const hashRoute = `#${route}`;
-  if (!opts.origin) return hashRoute;
-  const normalizedPath = opts.pathname || '/';
-  return `${opts.origin}${normalizedPath}${hashRoute}`;
+  const normalizedSlug = normalizePublicSlug(slug) || DEFAULT_PUBLIC_SLUG;
+  const cleanOrigin = (opts.origin || '').replace(/\/+$/, '');
+  let basePath = (opts.pathname || '/')
+    .replace(/\/bg-crew(?:\/(?:index\.html)?)?$/i, '/')
+    .replace(/\/index\.html$/i, '/');
+  if (!basePath.startsWith('/')) basePath = `/${basePath}`;
+  if (!basePath.endsWith('/')) basePath += '/';
+
+  const queryParts: string[] = [];
+  let baseUrl: string;
+  if (normalizedSlug === DEFAULT_PUBLIC_SLUG) {
+    baseUrl = `${cleanOrigin}${basePath}bg-crew/`;
+  } else {
+    baseUrl = `${cleanOrigin}${basePath}`;
+    queryParts.push(`view=${encodeURIComponent(normalizedSlug)}`);
+  }
+
+  const cleanPlayerId = opts.playerId?.trim();
+  if (
+    typeof opts.recapYear === 'number' &&
+    Number.isInteger(opts.recapYear) &&
+    opts.recapYear > 0
+  ) {
+    queryParts.push(`recap=${opts.recapYear}`);
+    if (cleanPlayerId) {
+      queryParts.push(`player=${encodeURIComponent(cleanPlayerId)}`);
+    }
+  } else if (cleanPlayerId) {
+    queryParts.push(`player=${encodeURIComponent(cleanPlayerId)}`);
+  } else if (opts.h2hPlayerIds && opts.h2hPlayerIds.length > 0) {
+    const cleaned: string[] = [];
+    const seen = new Set<string>();
+    for (const rawId of opts.h2hPlayerIds) {
+      const id = String(rawId || '').trim();
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      cleaned.push(encodeURIComponent(id));
+    }
+    if (cleaned.length > 0) {
+      queryParts.push(`h2h=${cleaned.join(',')}`);
+    }
+  }
+
+  return queryParts.length > 0 ? `${baseUrl}?${queryParts.join('&')}` : baseUrl;
 }
 
 function sanitizePublicImageUrl(value?: string): string {

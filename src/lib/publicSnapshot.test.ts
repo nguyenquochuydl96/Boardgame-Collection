@@ -309,31 +309,64 @@ test('slug normalization, validation (blocks vaultId exposure), and URL builder 
   assert.equal(validatePublicSlug('ab', 'huy-vault-2026').valid, false);
   assert.equal(validatePublicSlug('HUY-VAULT-2026', 'huy-vault-2026').valid, false);
   assert.equal(validatePublicSlug('bg-crew', 'huy-vault-2026').valid, true);
-  assert.equal(buildPublicSpectatorUrl('BG Crew'), '#/view/bg-crew');
-  assert.equal(
-    buildPublicSpectatorUrl('bg-crew', 'https://example.github.io', '/Boardgame-Collection/'),
-    'https://example.github.io/Boardgame-Collection/#/view/bg-crew'
+
+  const previewUrl = buildPublicSpectatorUrl('BG Crew');
+  assert.equal(previewUrl, '/bg-crew/');
+  assert.equal(previewUrl.includes('#/view/'), false);
+
+  const groupUrl = buildPublicSpectatorUrl(
+    'bg-crew',
+    'https://example.github.io',
+    '/Boardgame-Collection/'
   );
+  assert.equal(groupUrl, 'https://example.github.io/Boardgame-Collection/bg-crew/');
+  assert.equal(groupUrl.includes('#/view/'), false);
+
+  // Internal React Router paths keep `/view/...`
   assert.equal(
     buildPublicSpectatorRoute('BG Crew', { playerId: 'player 1' }),
     '/view/bg-crew/players/player%201'
   );
+
+  const playerUrl = buildPublicSpectatorUrl('bg-crew', {
+    origin: 'http://localhost:5173',
+    pathname: '/',
+    playerId: 'p1',
+  });
+  assert.equal(playerUrl, 'http://localhost:5173/bg-crew/?player=p1');
+  assert.equal(playerUrl.includes('#/view/'), false);
+
+  const h2hUrl = buildPublicSpectatorUrl('bg-crew', {
+    origin: 'https://user.github.io',
+    pathname: '/Boardgame-Collection/',
+    h2hPlayerIds: ['p1', 'p2', 'p1'],
+  });
+  assert.equal(h2hUrl, 'https://user.github.io/Boardgame-Collection/bg-crew/?h2h=p1,p2');
+  assert.equal(h2hUrl.includes('#/view/'), false);
+
+  const recapUrl = buildPublicSpectatorUrl('bg-crew', {
+    origin: 'https://user.github.io',
+    pathname: '/Boardgame-Collection/index.html',
+    recapYear: 2026,
+    playerId: 'player-4',
+  });
   assert.equal(
-    buildPublicSpectatorUrl('bg-crew', {
-      origin: 'http://localhost:5173',
-      pathname: '/',
-      playerId: 'p1',
-    }),
-    'http://localhost:5173/#/view/bg-crew/players/p1'
+    recapUrl,
+    'https://user.github.io/Boardgame-Collection/bg-crew/?recap=2026&player=player-4'
   );
+  assert.equal(recapUrl.includes('#/view/'), false);
+
+  const customSlugPlayerUrl = buildPublicSpectatorUrl('My Crew!', {
+    origin: 'https://user.github.io',
+    pathname: '/Boardgame-Collection/',
+    playerId: 'player-4',
+  });
   assert.equal(
-    buildPublicSpectatorUrl('bg-crew', {
-      origin: 'https://user.github.io',
-      pathname: '/Boardgame-Collection/',
-      h2hPlayerIds: ['p1', 'p2', 'p1'],
-    }),
-    'https://user.github.io/Boardgame-Collection/#/view/bg-crew?h2h=p1,p2'
+    customSlugPlayerUrl,
+    'https://user.github.io/Boardgame-Collection/?view=my-crew&player=player-4'
   );
+  assert.equal(customSlugPlayerUrl.includes('#/view/'), false);
+
   assert.equal(await compressAvatarForPublic('🦊'), '🦊');
 });
 

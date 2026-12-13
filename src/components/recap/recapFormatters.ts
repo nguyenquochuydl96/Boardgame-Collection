@@ -1,5 +1,6 @@
 import type { YearRecapMetricDelta } from '../../lib/yearRecap';
 import { formatNumber } from '../../lib/utils';
+import { buildPublicSpectatorUrl, normalizePublicSlug } from '../../lib/publicSnapshot';
 
 const ENGLISH_MONTH_SHORT = [
   'Jan',
@@ -246,6 +247,18 @@ export function buildRecapShareUrl({
   year: number;
   playerId?: string | null;
 }): string {
+  const cleanSlug = normalizePublicSlug(publicSlug || '');
+  const cleanPlayerId = String(playerId || '').trim();
+
+  if (cleanSlug) {
+    return buildPublicSpectatorUrl(cleanSlug, {
+      origin,
+      pathname,
+      recapYear: year,
+      ...(cleanPlayerId ? { playerId: cleanPlayerId } : {}),
+    });
+  }
+
   const cleanOrigin = origin.replace(/\/+$/, '');
   let basePath = (pathname || '/')
     .replace(/\/bg-crew(?:\/(?:index\.html)?)?$/i, '/')
@@ -253,25 +266,6 @@ export function buildRecapShareUrl({
   if (!basePath.startsWith('/')) basePath = `/${basePath}`;
   if (!basePath.endsWith('/')) basePath += '/';
 
-  const cleanSlug = String(publicSlug || '')
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9-]+/g, '-')
-    .replace(/-{2,}/g, '-')
-    .replace(/^-+|-+$/g, '');
-  const cleanPlayerId = String(playerId || '').trim();
-  const prefix = `${cleanOrigin}${basePath}`;
-
-  if (cleanSlug === 'bg-crew') {
-    const playerPart = cleanPlayerId ? `&player=${encodeURIComponent(cleanPlayerId)}` : '';
-    return `${prefix}bg-crew/?recap=${year}${playerPart}`;
-  }
-
-  if (cleanSlug) {
-    const playerPart = cleanPlayerId ? `&player=${encodeURIComponent(cleanPlayerId)}` : '';
-    return `${prefix}?view=${encodeURIComponent(cleanSlug)}&recap=${year}${playerPart}`;
-  }
-
   const hashQuery = cleanPlayerId ? `?player=${encodeURIComponent(cleanPlayerId)}` : '';
-  return `${prefix}#/recap/${year}${hashQuery}`;
+  return `${cleanOrigin}${basePath}#/recap/${year}${hashQuery}`;
 }
