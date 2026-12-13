@@ -41,10 +41,58 @@ interface PlayerAchievementsSectionProps {
 
 type GroupFilter = 'all' | PlayerBadgeGroup;
 
-const GROUP_META: { id: PlayerBadgeGroup; label: string; shortLabel: string }[] = [
-  { id: 'streak', label: 'Live Streaks', shortLabel: 'Streaks' },
-  { id: 'clutch', label: 'Clutch & Drama', shortLabel: 'Clutch' },
-  { id: 'milestone', label: 'Records & Co-op', shortLabel: 'Records' },
+interface GroupMetaItem {
+  id: PlayerBadgeGroup;
+  label: string;
+  shortLabel: string;
+  subtitle: string;
+  icon: React.FC<{ className?: string }>;
+  iconBoxClass: string;
+  titleClass: string;
+  countBadgeClass: string;
+  ruleClass: string;
+}
+
+const GROUP_META: GroupMetaItem[] = [
+  {
+    id: 'streak',
+    label: 'Live Streaks',
+    shortLabel: 'Streaks',
+    subtitle: 'Active & all-time multi-game runs',
+    icon: Flame,
+    iconBoxClass:
+      'bg-orange-500/14 dark:bg-orange-500/18 text-orange-700 dark:text-orange-300 border-orange-500/35 dark:border-orange-400/35',
+    titleClass: 'text-orange-800 dark:text-orange-200',
+    countBadgeClass:
+      'bg-orange-500/12 dark:bg-orange-500/18 text-orange-800 dark:text-orange-200 border-orange-500/30 dark:border-orange-400/35',
+    ruleClass: 'from-orange-500/35 via-[var(--line)] to-transparent',
+  },
+  {
+    id: 'clutch',
+    label: 'Clutch & Drama',
+    shortLabel: 'Clutch',
+    subtitle: 'Photo finishes, upsets & comebacks',
+    icon: Zap,
+    iconBoxClass:
+      'bg-rose-500/14 dark:bg-rose-500/18 text-rose-700 dark:text-rose-300 border-rose-500/35 dark:border-rose-400/35',
+    titleClass: 'text-rose-800 dark:text-rose-200',
+    countBadgeClass:
+      'bg-rose-500/12 dark:bg-rose-500/18 text-rose-800 dark:text-rose-200 border-rose-500/30 dark:border-rose-400/35',
+    ruleClass: 'from-rose-500/35 via-[var(--line)] to-transparent',
+  },
+  {
+    id: 'milestone',
+    label: 'Records & Co-op',
+    shortLabel: 'Records',
+    subtitle: 'Historic highs, curse breaks & teamwork',
+    icon: Trophy,
+    iconBoxClass:
+      'bg-emerald-500/14 dark:bg-emerald-500/18 text-emerald-700 dark:text-emerald-300 border-emerald-500/35 dark:border-emerald-400/35',
+    titleClass: 'text-emerald-800 dark:text-emerald-200',
+    countBadgeClass:
+      'bg-emerald-500/12 dark:bg-emerald-500/18 text-emerald-800 dark:text-emerald-200 border-emerald-500/30 dark:border-emerald-400/35',
+    ruleClass: 'from-emerald-500/35 via-[var(--line)] to-transparent',
+  },
 ];
 
 const CROWN_ICONS: Record<GroupCrownId, React.FC<{ className?: string }>> = {
@@ -71,6 +119,7 @@ const BADGE_ICONS: Record<PlayerBadgeId, React.FC<{ className?: string }>> = {
 interface TierVisual {
   label: string;
   cardClass: string;
+  topBarClass: string | null;
   iconBoxClass: string;
   tierPillClass: string;
   progressBarClass: string;
@@ -82,11 +131,15 @@ function getTierVisual(badge: PlayerBadgeProgress): TierVisual {
   if (!badge.unlocked || badge.tier === 0) {
     return {
       label: 'Locked',
-      cardClass: 'bg-[var(--card-2)]/60 border-dashed border-[var(--line)]/80 opacity-65',
-      iconBoxClass: 'bg-[var(--card-3)]/70 text-[var(--muted)]/75 border-[var(--line)]/65',
-      tierPillClass: 'bg-[var(--card-3)]/75 text-[var(--muted)]/85 border-[var(--line)]/65',
-      progressBarClass: 'bg-[var(--muted)]/45',
-      titleClass: 'text-[var(--muted)]',
+      cardClass:
+        'bg-[#F5EFE4]/75 dark:bg-[#1B1715] border-dashed border-[var(--line-strong)] dark:border-white/[0.14] opacity-85',
+      topBarClass: null,
+      iconBoxClass:
+        'bg-black/[0.05] dark:bg-white/[0.06] text-[var(--muted)] border-[var(--line-2)] dark:border-white/[0.12]',
+      tierPillClass:
+        'bg-black/[0.05] dark:bg-white/[0.06] text-[var(--muted)] border-[var(--line-2)] dark:border-white/[0.12]',
+      progressBarClass: 'bg-orange-500 dark:bg-orange-400',
+      titleClass: 'text-[var(--ink-2)]',
       statusTextClass: 'text-[var(--muted)]',
     };
   }
@@ -95,12 +148,13 @@ function getTierVisual(badge: PlayerBadgeProgress): TierVisual {
     return {
       label: 'Rare',
       cardClass:
-        'bg-[var(--card)] border-violet-400/40 dark:border-violet-400/35 bg-gradient-to-b from-violet-400/[0.07] via-transparent to-transparent',
+        'bg-gradient-to-br from-violet-50/95 via-white to-[#F6F1FC] border-violet-400/70 dark:from-[#2F243E] dark:via-[#292233] dark:to-[#241F2B] dark:border-violet-400/55 shadow-xs dark:shadow-[0_8px_22px_-12px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(196,181,253,0.16)]',
+      topBarClass: 'bg-gradient-to-r from-violet-500 via-purple-400 to-violet-400/20',
       iconBoxClass:
-        'bg-violet-400/12 text-violet-800 dark:text-violet-300 border-violet-400/35',
+        'bg-violet-500/14 dark:bg-violet-400/20 text-violet-800 dark:text-violet-200 border-violet-400/45',
       tierPillClass:
-        'bg-violet-400/14 text-violet-800 dark:text-violet-300 border-violet-400/40',
-      progressBarClass: 'bg-violet-500 dark:bg-violet-400',
+        'bg-violet-500/15 dark:bg-violet-400/22 text-violet-800 dark:text-violet-200 border-violet-500/40 dark:border-violet-400/45',
+      progressBarClass: 'bg-violet-600 dark:bg-violet-400',
       titleClass: 'text-[var(--ink)]',
       statusTextClass: 'text-violet-700 dark:text-violet-300',
     };
@@ -110,11 +164,12 @@ function getTierVisual(badge: PlayerBadgeProgress): TierVisual {
     1: {
       label: 'Bronze',
       cardClass:
-        'bg-[var(--card)] border-orange-500/40 dark:border-orange-400/35 bg-gradient-to-b from-orange-500/[0.06] via-transparent to-transparent',
+        'bg-gradient-to-br from-orange-50/90 via-[#FFFBF7] to-[#FAF0E6] border-orange-500/60 dark:from-[#36241C] dark:via-[#2C211C] dark:to-[#261E1A] dark:border-orange-400/48 shadow-xs dark:shadow-[0_8px_22px_-12px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(251,146,60,0.14)]',
+      topBarClass: 'bg-gradient-to-r from-orange-600 via-orange-400 to-orange-400/20',
       iconBoxClass:
-        'bg-orange-500/12 text-orange-800 dark:text-orange-300 border-orange-500/35 dark:border-orange-400/35',
+        'bg-orange-500/14 dark:bg-orange-400/18 text-orange-800 dark:text-orange-200 border-orange-500/40 dark:border-orange-400/40',
       tierPillClass:
-        'bg-orange-500/14 text-orange-800 dark:text-orange-300 border-orange-500/40 dark:border-orange-400/40',
+        'bg-orange-500/16 dark:bg-orange-400/20 text-orange-900 dark:text-orange-200 border-orange-500/45 dark:border-orange-400/45',
       progressBarClass: 'bg-orange-600 dark:bg-orange-400',
       titleClass: 'text-[var(--ink)]',
       statusTextClass: 'text-orange-700 dark:text-orange-300',
@@ -122,23 +177,25 @@ function getTierVisual(badge: PlayerBadgeProgress): TierVisual {
     2: {
       label: 'Silver',
       cardClass:
-        'bg-[var(--card)] border-slate-400/45 dark:border-slate-300/35 bg-gradient-to-b from-slate-300/[0.07] via-transparent to-transparent',
+        'bg-gradient-to-br from-slate-100/95 via-white to-[#F2F6FA] border-slate-400/75 dark:from-[#2D353F] dark:via-[#272D34] dark:to-[#23282E] dark:border-slate-300/50 shadow-xs dark:shadow-[0_8px_22px_-12px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(226,232,240,0.18)]',
+      topBarClass: 'bg-gradient-to-r from-slate-500 via-slate-300 to-slate-400/20 dark:from-slate-200 dark:via-sky-200/70 dark:to-slate-400/20',
       iconBoxClass:
-        'bg-slate-400/12 dark:bg-slate-200/10 text-slate-700 dark:text-slate-200 border-slate-400/35 dark:border-slate-300/30',
+        'bg-slate-500/14 dark:bg-slate-200/16 text-slate-800 dark:text-slate-100 border-slate-400/45 dark:border-slate-300/40',
       tierPillClass:
-        'bg-slate-400/15 dark:bg-slate-200/12 text-slate-800 dark:text-slate-200 border-slate-400/40 dark:border-slate-300/35',
-      progressBarClass: 'bg-slate-500 dark:bg-slate-200',
+        'bg-slate-500/16 dark:bg-slate-200/18 text-slate-800 dark:text-slate-100 border-slate-400/50 dark:border-slate-300/45',
+      progressBarClass: 'bg-slate-600 dark:bg-slate-200',
       titleClass: 'text-[var(--ink)]',
       statusTextClass: 'text-slate-700 dark:text-slate-200',
     },
     3: {
       label: 'Gold',
       cardClass:
-        'bg-[var(--card)] border-amber-400/45 dark:border-amber-400/40 bg-gradient-to-b from-amber-400/[0.07] via-transparent to-transparent',
+        'bg-gradient-to-br from-amber-50/95 via-[#FFFDF7] to-[#FCF4DC] border-amber-400/80 dark:from-[#3A2D1C] dark:via-[#2E251D] dark:to-[#27211B] dark:border-amber-400/60 shadow-xs dark:shadow-[0_10px_24px_-12px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(251,191,36,0.2)]',
+      topBarClass: 'bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-400/20',
       iconBoxClass:
-        'bg-amber-400/12 text-amber-700 dark:text-amber-300 border-amber-400/35',
+        'bg-amber-400/18 dark:bg-amber-400/22 text-amber-800 dark:text-amber-200 border-amber-500/45 dark:border-amber-400/50',
       tierPillClass:
-        'bg-amber-400/15 text-amber-800 dark:text-amber-300 border-amber-400/40',
+        'bg-amber-500/18 dark:bg-amber-400/24 text-amber-900 dark:text-amber-200 border-amber-500/50 dark:border-amber-400/55',
       progressBarClass: 'bg-amber-500 dark:bg-amber-400',
       titleClass: 'text-[var(--ink)]',
       statusTextClass: 'text-amber-700 dark:text-amber-300',
@@ -146,6 +203,13 @@ function getTierVisual(badge: PlayerBadgeProgress): TierVisual {
   };
 
   return tierMap[badge.tier as Exclude<BadgeTier, 0>];
+}
+
+function getNextTierProgressBarClass(badge: PlayerBadgeProgress): string {
+  if (!badge.tiered) return 'bg-violet-600 dark:bg-violet-400';
+  if (badge.tier === 0) return 'bg-orange-500 dark:bg-orange-400';
+  if (badge.tier === 1) return 'bg-slate-500 dark:bg-slate-200';
+  return 'bg-amber-500 dark:bg-amber-400';
 }
 
 function getNextTierLabel(badge: PlayerBadgeProgress): string {
@@ -215,10 +279,11 @@ export const PlayerAchievementsSection: React.FC<PlayerAchievementsSectionProps>
       <div className="space-y-4">
         {/* TOP STRIP: ACTIVE GROUP CROWNS HELD BY THIS PLAYER */}
         {crowns.length > 0 && (
-          <Card className="p-4 sm:p-5 border border-amber-500/40 bg-gradient-to-r from-amber-500/12 via-[var(--card)] to-[var(--card)] space-y-3">
+          <Card className="relative overflow-hidden p-4 sm:p-5 border border-amber-400/60 dark:border-amber-400/45 bg-gradient-to-r from-amber-50/90 via-white to-[#FCF8EE] dark:from-[#34281B] dark:via-[#26201C] dark:to-[#221E1B] space-y-3 shadow-xs dark:shadow-[0_8px_22px_-12px_rgba(0,0,0,0.75)]">
+            <div className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-amber-500 via-yellow-400 to-transparent" />
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <Crown className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                <Crown className="w-4 h-4 text-amber-600 dark:text-amber-300 shrink-0" />
                 <h2 className="font-display font-bold text-sm sm:text-base text-[var(--ink)]">
                   Reigning Group Crowns ({formatNumber(crowns.length)})
                 </h2>
@@ -241,10 +306,10 @@ export const PlayerAchievementsSection: React.FC<PlayerAchievementsSectionProps>
                   <Link
                     key={crown.id}
                     to={resolvedCrownsHref}
-                    className="inline-flex items-center gap-2.5 px-3 py-2 rounded-xl bg-[var(--card)] border border-amber-500/35 hover:border-amber-500/65 transition-colors min-w-0 max-w-full"
+                    className="inline-flex items-center gap-2.5 px-3 py-2 rounded-xl bg-white/95 dark:bg-[#2F2720] border border-amber-400/50 dark:border-amber-400/35 hover:border-amber-500 dark:hover:border-amber-300/65 shadow-xs transition-colors min-w-0 max-w-full"
                     title={crown.contextLabel || crown.description}
                   >
-                    <div className="w-7 h-7 rounded-lg bg-amber-500/15 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+                    <div className="w-7 h-7 rounded-lg bg-amber-500/15 dark:bg-amber-400/20 text-amber-700 dark:text-amber-200 flex items-center justify-center shrink-0">
                       <CrownIcon className="w-3.5 h-3.5" />
                     </div>
                     <div className="min-w-0">
@@ -258,7 +323,7 @@ export const PlayerAchievementsSection: React.FC<PlayerAchievementsSectionProps>
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] font-mono font-bold text-amber-700 dark:text-amber-400 tabular-nums">
+                      <p className="text-[11px] font-mono font-bold text-amber-700 dark:text-amber-300 tabular-nums">
                         {crown.valueLabel}
                       </p>
                     </div>
@@ -339,152 +404,193 @@ export const PlayerAchievementsSection: React.FC<PlayerAchievementsSectionProps>
           </div>
 
           {/* Grouped Badge Grids */}
-          <div className="space-y-5">
-            {groupedSections.map((section) => (
-              <div key={section.id} className="space-y-3">
-                {activeGroup === 'all' && (
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-[var(--muted)]">
-                      {section.label}
-                    </h3>
-                    <span className="text-[11px] font-mono text-[var(--muted)] tabular-nums">
-                      {formatNumber(section.items.filter((b) => b.unlocked).length)}/
-                      {formatNumber(section.items.length)}
-                    </span>
-                  </div>
-                )}
+          <div className="space-y-7">
+            {groupedSections.map((section, sectionIdx) => {
+              const SectionIcon = section.icon;
+              const unlockedInSection = section.items.filter((b) => b.unlocked).length;
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {section.items.map((badge) => {
-                    const visual = getTierVisual(badge);
-                    const BadgeIcon = BADGE_ICONS[badge.id];
-                    const hasLiveStreak = (badge.liveStreak ?? 0) > 0;
-                    const progressPercent =
-                      badge.nextTarget && badge.nextTarget > 0
-                        ? Math.min(100, Math.max(0, Math.round((badge.current / badge.nextTarget) * 100)))
-                        : 100;
-                    const detailText =
-                      badge.contextLabel ||
-                      (badge.unlockedGameName ? badge.unlockedGameName : undefined);
-
-                    return (
-                      <div
-                        key={badge.id}
+              return (
+                <div
+                  key={section.id}
+                  className={cn(
+                    'space-y-3.5',
+                    activeGroup === 'all' &&
+                      sectionIdx > 0 &&
+                      'pt-6 border-t border-[var(--line-2)] dark:border-white/[0.10]'
+                  )}
+                >
+                  {activeGroup === 'all' && (
+                    <div className="flex items-center gap-2.5">
+                      <span
                         className={cn(
-                          'rounded-2xl p-3.5 sm:p-4 border flex flex-col justify-between gap-3 transition-colors min-w-0',
-                          visual.cardClass
+                          'w-7 h-7 rounded-lg border flex items-center justify-center shrink-0',
+                          section.iconBoxClass
                         )}
                       >
-                        <div className="space-y-2 min-w-0">
-                          {/* Badge Top Row */}
-                          <div className="flex items-start justify-between gap-2 min-w-0">
-                            <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                              <div
-                                className={cn(
-                                  'w-9 h-9 rounded-xl border flex items-center justify-center shrink-0',
-                                  visual.iconBoxClass
-                                )}
-                              >
-                                {badge.unlocked ? (
-                                  <BadgeIcon className="w-4 h-4" />
-                                ) : (
-                                  <Lock className="w-3.5 h-3.5" />
-                                )}
-                              </div>
+                        <SectionIcon className="w-3.5 h-3.5" />
+                      </span>
+                      <div className="min-w-0 shrink-0">
+                        <h3
+                          className={cn(
+                            'text-xs font-extrabold uppercase tracking-[0.12em] leading-none',
+                            section.titleClass
+                          )}
+                        >
+                          {section.label}
+                        </h3>
+                        <p className="text-[11px] text-[var(--muted)] hidden sm:block mt-0.5 leading-none">
+                          {section.subtitle}
+                        </p>
+                      </div>
+                      <div className={cn('h-px flex-1 bg-gradient-to-r', section.ruleClass)} />
+                      <span
+                        className={cn(
+                          'text-[11px] font-mono font-bold px-2 py-0.5 rounded-full border shrink-0 tabular-nums',
+                          section.countBadgeClass
+                        )}
+                      >
+                        {formatNumber(unlockedInSection)}/{formatNumber(section.items.length)}
+                      </span>
+                    </div>
+                  )}
 
-                              <div className="min-w-0 flex-1">
-                                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                                  <h4
-                                    className={cn(
-                                      'font-display font-bold text-sm truncate',
-                                      visual.titleClass
-                                    )}
-                                  >
-                                    {badge.title}
-                                  </h4>
-                                  <span
-                                    className={cn(
-                                      'text-[10px] font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-md border shrink-0',
-                                      visual.tierPillClass
-                                    )}
-                                  >
-                                    {visual.label}
-                                  </span>
-                                </div>
-                              </div>
-                            </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    {section.items.map((badge) => {
+                      const visual = getTierVisual(badge);
+                      const BadgeIcon = BADGE_ICONS[badge.id];
+                      const hasLiveStreak = (badge.liveStreak ?? 0) > 0;
+                      const progressPercent =
+                        badge.nextTarget && badge.nextTarget > 0
+                          ? Math.min(100, Math.max(0, Math.round((badge.current / badge.nextTarget) * 100)))
+                          : 100;
+                      const nextTierBarClass = getNextTierProgressBarClass(badge);
+                      const detailText =
+                        badge.contextLabel ||
+                        (badge.unlockedGameName ? badge.unlockedGameName : undefined);
 
-                            {/* Live Streak Pill (🔥) */}
-                            {hasLiveStreak && (
-                              <span
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono font-bold bg-orange-500/15 text-orange-700 dark:text-orange-300 border border-orange-500/35 whitespace-nowrap shrink-0 tabular-nums"
-                                title={`Active streak: ${formatNumber(badge.liveStreak!)}`}
-                              >
-                                <span aria-hidden="true">🔥</span>
-                                <span>{formatNumber(badge.liveStreak!)} active</span>
-                              </span>
-                            )}
-                          </div>
-
-                          {/* Short Description */}
-                          <p className="text-xs text-[var(--muted)] leading-snug">
-                            {badge.description}
-                          </p>
-                        </div>
-
-                        {/* Progress Bar or Maxed Status */}
-                        <div className="space-y-2 min-w-0">
-                          {badge.nextTarget !== null ? (
-                            <div className="space-y-1">
-                              <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums">
-                                <span className="font-semibold text-[var(--muted)]">
-                                  {getNextTierLabel(badge)}
-                                </span>
-                                <span className="font-mono font-bold text-[var(--ink)]">
-                                  {formatNumber(badge.current)} / {formatNumber(badge.nextTarget)}
-                                </span>
-                              </div>
-                              <div className="w-full h-1.5 rounded-full bg-[var(--card-3)] overflow-hidden">
-                                <div
-                                  style={{ width: `${progressPercent}%` }}
-                                  className={cn(
-                                    'h-full rounded-full transition-all duration-300',
-                                    visual.progressBarClass
-                                  )}
-                                />
-                              </div>
-                            </div>
-                          ) : (
-                            <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums">
-                              <span className={cn('font-semibold', visual.statusTextClass)}>
-                                {badge.tiered ? 'Max Gold tier reached' : 'Rare achievement unlocked'}
-                              </span>
-                              <span className="font-mono font-bold text-[var(--ink)]">
-                                {formatNumber(badge.current)}
-                              </span>
-                            </div>
+                      return (
+                        <div
+                          key={badge.id}
+                          className={cn(
+                            'relative overflow-hidden rounded-2xl p-4 border flex flex-col justify-between gap-3.5 transition-all min-w-0',
+                            visual.cardClass
+                          )}
+                        >
+                          {visual.topBarClass && (
+                            <div className={cn('absolute inset-x-0 top-0 h-[3px]', visual.topBarClass)} />
                           )}
 
-                          {/* Unlocked Context / Date Metadata */}
-                          {badge.unlocked && (detailText || badge.unlockedAt) && (
-                            <div className="pt-2 border-t border-[var(--line)]/80 flex items-center justify-between gap-2 text-[11px] text-[var(--muted)] min-w-0">
-                              <span className="truncate min-w-0" title={detailText}>
-                                {detailText || 'Unlocked'}
-                              </span>
-                              {badge.unlockedAt && (
-                                <span className="font-mono text-[10px] shrink-0 whitespace-nowrap">
-                                  {formatDate(badge.unlockedAt)}
+                          <div className="space-y-2.5 min-w-0">
+                            {/* Badge Top Row */}
+                            <div className="flex items-start justify-between gap-2 min-w-0">
+                              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                <div
+                                  className={cn(
+                                    'w-9 h-9 rounded-xl border flex items-center justify-center shrink-0',
+                                    visual.iconBoxClass
+                                  )}
+                                >
+                                  {badge.unlocked ? (
+                                    <BadgeIcon className="w-4 h-4" />
+                                  ) : (
+                                    <Lock className="w-3.5 h-3.5" />
+                                  )}
+                                </div>
+
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                                    <h4
+                                      className={cn(
+                                        'font-display font-bold text-sm leading-snug',
+                                        visual.titleClass
+                                      )}
+                                    >
+                                      {badge.title}
+                                    </h4>
+                                    <span
+                                      className={cn(
+                                        'text-[10px] font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-md border shrink-0',
+                                        visual.tierPillClass
+                                      )}
+                                    >
+                                      {visual.label}
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+
+                              {/* Live Streak Pill (🔥) */}
+                              {hasLiveStreak && (
+                                <span
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-orange-500/16 dark:bg-orange-500/22 text-orange-800 dark:text-orange-200 border border-orange-500/40 dark:border-orange-400/45 whitespace-nowrap shrink-0 tabular-nums"
+                                  title={`Active streak: ${formatNumber(badge.liveStreak!)}`}
+                                >
+                                  <span aria-hidden="true">🔥</span>
+                                  <span>{formatNumber(badge.liveStreak!)} active</span>
                                 </span>
                               )}
                             </div>
-                          )}
+
+                            {/* Short Description */}
+                            <p className="text-xs text-[var(--muted)] leading-snug">
+                              {badge.description}
+                            </p>
+                          </div>
+
+                          {/* Progress Bar or Maxed Status */}
+                          <div className="space-y-2 min-w-0">
+                            {badge.nextTarget !== null ? (
+                              <div className="space-y-1.5">
+                                <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums">
+                                  <span className="font-semibold text-[var(--ink-2)]">
+                                    {getNextTierLabel(badge)}
+                                  </span>
+                                  <span className="font-mono font-bold text-[var(--ink)]">
+                                    {formatNumber(badge.current)} / {formatNumber(badge.nextTarget)}
+                                  </span>
+                                </div>
+                                <div className="w-full h-2 rounded-full bg-black/[0.09] dark:bg-white/[0.12] overflow-hidden">
+                                  <div
+                                    style={{ width: `${progressPercent}%` }}
+                                    className={cn(
+                                      'h-full rounded-full transition-all duration-300',
+                                      nextTierBarClass
+                                    )}
+                                  />
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums">
+                                <span className={cn('font-bold', visual.statusTextClass)}>
+                                  {badge.tiered ? 'Max Gold tier reached' : 'Rare achievement unlocked'}
+                                </span>
+                                <span className="font-mono font-bold text-[var(--ink)]">
+                                  {formatNumber(badge.current)}
+                                </span>
+                              </div>
+                            )}
+
+                            {/* Unlocked Context / Date Metadata */}
+                            {badge.unlocked && (detailText || badge.unlockedAt) && (
+                              <div className="pt-2 border-t border-[var(--line)]/85 dark:border-white/[0.10] flex items-center justify-between gap-2 text-[11px] text-[var(--ink-2)] dark:text-[var(--muted)] min-w-0">
+                                <span className="truncate min-w-0" title={detailText}>
+                                  {detailText || 'Unlocked'}
+                                </span>
+                                {badge.unlockedAt && (
+                                  <span className="font-mono text-[10px] shrink-0 whitespace-nowrap text-[var(--muted)]">
+                                    {formatDate(badge.unlockedAt)}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </Card>
       </div>

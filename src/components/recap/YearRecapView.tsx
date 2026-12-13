@@ -7,7 +7,7 @@ import {
   Check,
   ChevronRight,
   Clock,
-  Compass,
+  Crosshair,
   Crown,
   Dices,
   Flame,
@@ -22,7 +22,6 @@ import {
   TrendingUp,
   Trophy,
   Users,
-  Zap,
 } from 'lucide-react';
 import {
   computeYearRecap,
@@ -35,7 +34,6 @@ import {
   type YearRecapGameHighlight,
   type YearRecapMetricDelta,
   type YearRecapOpponentHighlight,
-  type YearRecapPlayerAward,
 } from '../../lib/yearRecap';
 import { formatNumber } from '../../lib/utils';
 import { formatTableRating } from '../../lib/playerMetrics';
@@ -69,16 +67,69 @@ export interface YearRecapViewProps {
 
 type RecapTab = 'group' | 'player';
 
-interface AwardCardItem {
-  key: string;
+type AwardAccentTone = 'rose' | 'violet' | 'emerald' | 'sky';
+
+interface SecondaryAwardCardItem {
+  key: 'giantSlayer' | 'gameSpecialist' | 'risingStar' | 'runnerUpRate';
+  playerId: string;
+  playerName: string;
+  playerAvatar?: string;
   title: string;
   subtitle: string;
   headlineValue: string;
+  headlineUnit: string;
   detailText: string;
-  accentTone: 'terracotta' | 'good' | 'amber' | 'rose' | 'info';
+  accentTone: AwardAccentTone;
   icon: React.ReactNode;
-  award: YearRecapPlayerAward;
 }
+
+const SECONDARY_AWARD_STYLES: Record<
+  AwardAccentTone,
+  {
+    cardClass: string;
+    topBarClass: string;
+    iconBoxClass: string;
+    valueTextClass: string;
+    chevronHoverClass: string;
+  }
+> = {
+  rose: {
+    cardClass:
+      'bg-gradient-to-br from-rose-50/85 via-[#FCF9F5] to-white hover:to-rose-50/50 border-rose-300/80 hover:border-rose-400 dark:from-[#342124] dark:via-[#2B2422] dark:to-[#26201E] dark:hover:from-[#3A2428] dark:border-rose-400/45 dark:hover:border-rose-300/65 shadow-xs dark:shadow-[0_8px_22px_-12px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.05)]',
+    topBarClass: 'bg-gradient-to-r from-rose-500 via-rose-400 to-rose-400/20',
+    iconBoxClass:
+      'bg-rose-500/12 dark:bg-rose-500/18 text-rose-700 dark:text-rose-300 border border-rose-500/30 dark:border-rose-400/35',
+    valueTextClass: 'text-rose-700 dark:text-rose-300',
+    chevronHoverClass: 'group-hover:text-rose-600 dark:group-hover:text-rose-300',
+  },
+  violet: {
+    cardClass:
+      'bg-gradient-to-br from-violet-50/85 via-[#FAF8FC] to-white hover:to-violet-50/50 border-violet-300/80 hover:border-violet-400 dark:from-[#2C2338] dark:via-[#27222D] dark:to-[#241F28] dark:hover:from-[#322740] dark:border-violet-400/45 dark:hover:border-violet-300/65 shadow-xs dark:shadow-[0_8px_22px_-12px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.05)]',
+    topBarClass: 'bg-gradient-to-r from-violet-500 via-indigo-400 to-violet-400/20',
+    iconBoxClass:
+      'bg-violet-500/12 dark:bg-violet-500/18 text-violet-700 dark:text-violet-300 border border-violet-500/30 dark:border-violet-400/35',
+    valueTextClass: 'text-violet-700 dark:text-violet-300',
+    chevronHoverClass: 'group-hover:text-violet-600 dark:group-hover:text-violet-300',
+  },
+  emerald: {
+    cardClass:
+      'bg-gradient-to-br from-emerald-50/85 via-[#F7FBF9] to-white hover:to-emerald-50/50 border-emerald-300/80 hover:border-emerald-400 dark:from-[#1E3029] dark:via-[#222925] dark:to-[#1F2421] dark:hover:from-[#22372E] dark:border-emerald-400/45 dark:hover:border-emerald-300/65 shadow-xs dark:shadow-[0_8px_22px_-12px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.05)]',
+    topBarClass: 'bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-400/20',
+    iconBoxClass:
+      'bg-emerald-500/12 dark:bg-emerald-500/18 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 dark:border-emerald-400/35',
+    valueTextClass: 'text-emerald-700 dark:text-emerald-300',
+    chevronHoverClass: 'group-hover:text-emerald-600 dark:group-hover:text-emerald-300',
+  },
+  sky: {
+    cardClass:
+      'bg-gradient-to-br from-sky-50/85 via-[#F7FAFC] to-white hover:to-sky-50/50 border-sky-300/80 hover:border-sky-400 dark:from-[#1E2B35] dark:via-[#23282D] dark:to-[#202428] dark:hover:from-[#23323E] dark:border-sky-400/45 dark:hover:border-sky-300/65 shadow-xs dark:shadow-[0_8px_22px_-12px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.05)]',
+    topBarClass: 'bg-gradient-to-r from-sky-500 via-blue-400 to-sky-400/20',
+    iconBoxClass:
+      'bg-sky-500/12 dark:bg-sky-500/18 text-sky-700 dark:text-sky-300 border border-sky-500/30 dark:border-sky-400/35',
+    valueTextClass: 'text-sky-700 dark:text-sky-300',
+    chevronHoverClass: 'group-hover:text-sky-600 dark:group-hover:text-sky-300',
+  },
+};
 
 interface GameIdentityCardItem {
   key: 'signature' | 'nemesis';
@@ -280,109 +331,85 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
     [onSelectPlayerChange]
   );
 
-  // Build filtered Group Awards list (strictly omitting any null award)
-  const awardCards: AwardCardItem[] = useMemo(() => {
+  // Build filtered 2x2 secondary awards (MVP is rendered as a dedicated full-width Spotlight card above)
+  const secondaryAwardCards: SecondaryAwardCardItem[] = useMemo(() => {
     if (!recap) return [];
     const { awards } = recap;
-    const list: AwardCardItem[] = [];
+    const list: SecondaryAwardCardItem[] = [];
 
-    if (awards.mvpTableRating) {
+    if (awards.giantSlayer) {
+      const gs = awards.giantSlayer;
       list.push({
-        key: 'mvpTableRating',
-        title: 'MVP Table Rating',
-        subtitle: 'Highest table-adjusted performance',
-        headlineValue: formatTableRating(awards.mvpTableRating.value),
-        detailText: `${formatNumber(awards.mvpTableRating.plays)} competitive ${
-          awards.mvpTableRating.plays === 1 ? 'play' : 'plays'
-        }${
-          typeof awards.mvpTableRating.wins === 'number'
-            ? ` · ${formatNumber(awards.mvpTableRating.wins)} ${
-                awards.mvpTableRating.wins === 1 ? 'win' : 'wins'
-              }`
-            : ''
-        }`,
-        accentTone: 'terracotta',
-        icon: <Crown className="w-4 h-4" />,
-        award: awards.mvpTableRating,
-      });
-    }
-
-    if (awards.winRateLeader) {
-      list.push({
-        key: 'winRateLeader',
-        title: 'Win Rate Leader',
-        subtitle: 'Sharpest closing rate at the table',
-        headlineValue: `${formatNumber(awards.winRateLeader.value)}%`,
-        detailText: `${formatNumber(awards.winRateLeader.wins ?? 0)}/${formatNumber(
-          awards.winRateLeader.plays
-        )} competitive wins`,
-        accentTone: 'good',
-        icon: <Trophy className="w-4 h-4" />,
-        award: awards.winRateLeader,
-      });
-    }
-
-    if (awards.mostActive) {
-      list.push({
-        key: 'mostActive',
-        title: 'Most Active',
-        subtitle: 'Most consistent presence at the table',
-        headlineValue: `${formatNumber(awards.mostActive.value)} ${
-          awards.mostActive.value === 1 ? 'play' : 'plays'
-        }`,
-        detailText: 'Total completed plays this year',
-        accentTone: 'info',
-        icon: <Zap className="w-4 h-4" />,
-        award: awards.mostActive,
-      });
-    }
-
-    if (awards.longestWinStreak) {
-      list.push({
-        key: 'longestWinStreak',
-        title: 'Longest Win Streak',
-        subtitle: 'Best unbroken competitive run',
-        headlineValue: `${formatNumber(awards.longestWinStreak.value)} in a row`,
-        detailText: `Across ${formatNumber(awards.longestWinStreak.plays)} competitive ${
-          awards.longestWinStreak.plays === 1 ? 'play' : 'plays'
-        }`,
-        accentTone: 'amber',
-        icon: <Flame className="w-4 h-4" />,
-        award: awards.longestWinStreak,
-      });
-    }
-
-    if (awards.runnerUpKing) {
-      list.push({
-        key: 'runnerUpKing',
-        title: 'Runner-Up King',
-        subtitle: 'Most second-place finishes',
-        headlineValue: `${formatNumber(awards.runnerUpKing.value)} ${
-          awards.runnerUpKing.value === 1 ? 'runner-up' : 'runner-ups'
-        }`,
-        detailText: `Across ${formatNumber(awards.runnerUpKing.plays)} scored ${
-          awards.runnerUpKing.plays === 1 ? 'play' : 'plays'
-        }`,
+        key: 'giantSlayer',
+        playerId: gs.playerId,
+        playerName: gs.name,
+        playerAvatar: gs.avatar,
+        title: 'Giant Slayer',
+        subtitle: 'Best H2H record vs the MVP',
+        headlineValue: `${formatNumber(gs.winRateVsMvp)}%`,
+        headlineUnit: 'vs MVP',
+        detailText: `${formatNumber(gs.winsVsMvp)}W – ${formatNumber(gs.lossesVsMvp)}L${
+          gs.tiesVsMvp > 0 ? ` – ${formatNumber(gs.tiesVsMvp)}T` : ''
+        } against ${gs.mvpName} · ${formatNumber(gs.totalVsMvp)} meetings`,
         accentTone: 'rose',
-        icon: <Medal className="w-4 h-4" />,
-        award: awards.runnerUpKing,
+        icon: <Swords className="w-4 h-4" />,
       });
     }
 
-    if (awards.gameExplorer) {
+    if (awards.gameSpecialist) {
+      const sp = awards.gameSpecialist;
       list.push({
-        key: 'gameExplorer',
-        title: 'Game Explorer',
-        subtitle: 'Broadest variety of titles played',
-        headlineValue: `${formatNumber(awards.gameExplorer.value)} ${
-          awards.gameExplorer.value === 1 ? 'game' : 'games'
-        }`,
-        detailText: `Across ${formatNumber(awards.gameExplorer.plays)} total ${
-          awards.gameExplorer.plays === 1 ? 'play' : 'plays'
-        }`,
-        accentTone: 'good',
-        icon: <Compass className="w-4 h-4" />,
-        award: awards.gameExplorer,
+        key: 'gameSpecialist',
+        playerId: sp.playerId,
+        playerName: sp.name,
+        playerAvatar: sp.avatar,
+        title: 'Game Specialist',
+        subtitle: 'Highest win rate on one title',
+        headlineValue: `${formatNumber(sp.winRate)}%`,
+        headlineUnit: 'win rate',
+        detailText: `In ${sp.gameName} · ${formatNumber(sp.wins)}/${formatNumber(
+          sp.plays
+        )} competitive wins`,
+        accentTone: 'violet',
+        icon: <Crosshair className="w-4 h-4" />,
+      });
+    }
+
+    if (awards.risingStar) {
+      const rs = awards.risingStar;
+      list.push({
+        key: 'risingStar',
+        playerId: rs.playerId,
+        playerName: rs.name,
+        playerAvatar: rs.avatar,
+        title: 'Rising Star',
+        subtitle: `Biggest rating surge vs ${rs.previousYear}`,
+        headlineValue: `+${rs.delta.toFixed(2)}x`,
+        headlineUnit: 'rating gain',
+        detailText: `${formatTableRating(rs.previousRating)} (${rs.previousYear}) → ${formatTableRating(
+          rs.currentRating
+        )} (${recap.meta.year})`,
+        accentTone: 'emerald',
+        icon: <TrendingUp className="w-4 h-4" />,
+      });
+    }
+
+    if (awards.runnerUpRate) {
+      const ru = awards.runnerUpRate;
+      list.push({
+        key: 'runnerUpRate',
+        playerId: ru.playerId,
+        playerName: ru.name,
+        playerAvatar: ru.avatar,
+        title: 'Runner-Up Rate',
+        subtitle: 'Highest 2nd-place finish rate',
+        headlineValue: `${formatNumber(ru.runnerUpRate)}%`,
+        headlineUnit: '2nd place',
+        detailText: `${formatNumber(ru.runnerUpCount)} runner-ups across ${formatNumber(
+          ru.plays
+        )} scored ${ru.plays === 1 ? 'play' : 'plays'}`,
+        accentTone: 'sky',
+        icon: <Medal className="w-4 h-4" />,
       });
     }
 
@@ -923,94 +950,170 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                 </div>
               </section>
 
-              {/* 3. YEARLY AWARDS */}
-              {awardCards.length > 0 && (
+              {/* 3. YEARLY AWARDS (1 MVP Spotlight + 2x2 Grid) */}
+              {(recap.awards.mvpTableRating || secondaryAwardCards.length > 0) && (
                 <section className="rounded-3xl p-5 sm:p-7 bg-[var(--card)] border border-[var(--line)] shadow-xs space-y-5">
                   <SectionHeading
                     chapter="02 · YEARLY AWARDS"
                     title="Standout Performers of the Year"
-                    subtitle="Tap any award card to jump straight to that player's annual passport."
+                    subtitle="Five rate- and skill-based honors. Tap any card to open that player's annual passport."
                   />
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    {awardCards.map((item, idx) => {
-                      const spanFull = isOddLeadFullWidth(idx, awardCards.length);
-                      const toneIconClass =
-                        item.accentTone === 'terracotta'
-                          ? 'text-[var(--accent)] bg-[var(--accent-soft)]'
-                          : item.accentTone === 'good'
-                          ? 'text-[var(--good)] bg-[var(--good-soft)]'
-                          : item.accentTone === 'amber'
-                          ? 'text-[var(--warn)] bg-[var(--warn-soft)]'
-                          : item.accentTone === 'rose'
-                          ? 'text-[var(--bad)] bg-[var(--bad-soft)]'
-                          : 'text-[var(--info)] bg-[var(--info-soft)]';
-
+                  <div className="space-y-4">
+                    {/* MVP Spotlight Full-Width Card */}
+                    {recap.awards.mvpTableRating && (() => {
+                      const mvp = recap.awards.mvpTableRating;
                       return (
                         <button
-                          key={item.key}
                           type="button"
-                          onClick={() => handleSelectPlayer(item.award.playerId, true)}
-                          className={cn(
-                            'text-left rounded-2xl p-4 sm:p-5 bg-[var(--card-2)] hover:bg-[var(--card-3)]/70 border border-[var(--line)] hover:border-[var(--accent)]/45 transition-all cursor-pointer group flex flex-col justify-between gap-4 active:scale-[0.99]',
-                            spanFull && 'sm:col-span-2'
-                          )}
+                          onClick={() => handleSelectPlayer(mvp.playerId, true)}
+                          className="relative overflow-hidden w-full text-left rounded-2xl p-5 sm:p-6 bg-gradient-to-br from-amber-50/95 via-[#FFFDF8] to-[#FCF4DF] hover:to-amber-50 border border-amber-400/75 hover:border-amber-500 dark:from-[#382C1D] dark:via-[#2C241E] dark:to-[#27211C] dark:hover:from-[#403220] dark:border-amber-400/55 dark:hover:border-amber-300/80 shadow-sm dark:shadow-[0_12px_30px_-14px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(251,191,36,0.2)] transition-all cursor-pointer group active:scale-[0.995]"
                         >
+                          <div className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500/20" />
+
                           <div className="flex items-start justify-between gap-3">
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <span
-                                className={cn(
-                                  'w-8 h-8 rounded-xl flex items-center justify-center shrink-0',
-                                  toneIconClass
-                                )}
-                              >
-                                {item.icon}
+                            <div className="flex items-center gap-3 min-w-0">
+                              <span className="w-9 h-9 rounded-xl bg-amber-500/16 dark:bg-amber-400/18 border border-amber-500/40 dark:border-amber-400/45 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+                                <Crown className="w-4.5 h-4.5" />
                               </span>
                               <div className="min-w-0">
-                                <h3 className="font-display font-bold text-sm text-[var(--ink)] leading-tight truncate">
-                                  {item.title}
-                                </h3>
-                                <p className="text-[11px] text-[var(--muted)] truncate mt-0.5">
-                                  {item.subtitle}
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-[10px] font-mono font-extrabold uppercase tracking-[0.14em] px-2 py-0.5 rounded-md bg-amber-500/15 dark:bg-amber-400/18 text-amber-800 dark:text-amber-200 border border-amber-500/35 dark:border-amber-400/40">
+                                    MVP · Table Rating
+                                  </span>
+                                </div>
+                                <p className="text-xs text-[var(--muted)] mt-1">
+                                  Highest table-adjusted performance of {recap.meta.year}
                                 </p>
                               </div>
                             </div>
-                            <ChevronRight className="w-4 h-4 text-[var(--muted)] group-hover:text-[var(--accent)] group-hover:translate-x-0.5 transition-all shrink-0 mt-0.5" />
+                            <ChevronRight className="w-4 h-4 text-[var(--muted)] group-hover:text-amber-600 dark:group-hover:text-amber-300 group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
                           </div>
 
-                          <div
-                            className={cn(
-                              'flex items-center justify-between gap-3 pt-3 border-t border-[var(--line)]',
-                              spanFull && 'sm:items-end'
-                            )}
-                          >
-                            <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="mt-4 pt-4 border-t border-amber-500/20 dark:border-amber-400/18 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                            <div className="flex items-center gap-3.5 min-w-0">
                               <PlayerAvatar
-                                name={item.award.name}
-                                avatar={item.award.avatar}
-                                color={playerColorMap.get(item.award.playerId)}
-                                size={spanFull ? 'lg' : 'md'}
-                                className="shrink-0"
+                                name={mvp.name}
+                                avatar={mvp.avatar}
+                                color={playerColorMap.get(mvp.playerId)}
+                                size="lg"
+                                className="shrink-0 ring-2 ring-amber-400/50 dark:ring-amber-400/45 shadow-sm"
                               />
-                              <div className="min-w-0">
-                                <p className="font-display font-extrabold text-base text-[var(--ink)] group-hover:text-[var(--accent)] transition-colors truncate">
-                                  {item.award.name}
+                              <div className="min-w-0 space-y-1">
+                                <p className="font-display font-extrabold text-xl sm:text-2xl text-[var(--ink)] group-hover:text-amber-700 dark:group-hover:text-amber-300 transition-colors truncate">
+                                  {mvp.name}
                                 </p>
-                                <p className="text-[11px] text-[var(--muted)] tabular-nums truncate">
-                                  {item.detailText}
+                                <p className="text-xs font-mono text-[var(--ink-2)] dark:text-[var(--ink-2)] tabular-nums">
+                                  {formatNumber(mvp.plays)} competitive{' '}
+                                  {mvp.plays === 1 ? 'play' : 'plays'}
                                 </p>
                               </div>
                             </div>
 
-                            <div className="text-right shrink-0">
-                              <span className="font-mono font-black text-lg sm:text-xl text-[var(--ink)] tabular-nums block leading-tight">
-                                {item.headlineValue}
+                            <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-2 shrink-0 tabular-nums">
+                              <span className="font-mono font-black text-3xl sm:text-4xl text-amber-700 dark:text-amber-300 leading-none">
+                                {formatTableRating(mvp.value)}
+                              </span>
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/14 dark:bg-black/30 border border-amber-500/35 dark:border-amber-400/30 text-xs font-mono font-bold text-amber-800 dark:text-amber-200 whitespace-nowrap">
+                                <Trophy className="w-3.5 h-3.5 shrink-0" />
+                                <span>
+                                  {formatNumber(mvp.winRate)}% WR · {formatNumber(mvp.wins)}/
+                                  {formatNumber(mvp.plays)} wins
+                                </span>
                               </span>
                             </div>
                           </div>
                         </button>
                       );
-                    })}
+                    })()}
+
+                    {/* 2x2 Secondary Specialist / Rate Awards */}
+                    {secondaryAwardCards.length > 0 && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        {secondaryAwardCards.map((item, idx) => {
+                          const spanFull = isOddLeadFullWidth(idx, secondaryAwardCards.length);
+                          const style = SECONDARY_AWARD_STYLES[item.accentTone];
+
+                          return (
+                            <button
+                              key={item.key}
+                              type="button"
+                              onClick={() => handleSelectPlayer(item.playerId, true)}
+                              className={cn(
+                                'relative overflow-hidden text-left rounded-2xl p-4 sm:p-5 border transition-all cursor-pointer group flex flex-col justify-between gap-4 active:scale-[0.99]',
+                                style.cardClass,
+                                spanFull && 'sm:col-span-2'
+                              )}
+                            >
+                              <div className={cn('absolute inset-x-0 top-0 h-[3px]', style.topBarClass)} />
+
+                              {/* Header: Icon + Award Title + Subtitle */}
+                              <div className="flex items-start justify-between gap-3">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <span
+                                    className={cn(
+                                      'w-8 h-8 rounded-xl flex items-center justify-center shrink-0',
+                                      style.iconBoxClass
+                                    )}
+                                  >
+                                    {item.icon}
+                                  </span>
+                                  <div className="min-w-0">
+                                    <h3 className="font-display font-bold text-sm sm:text-base text-[var(--ink)] leading-tight">
+                                      {item.title}
+                                    </h3>
+                                    <p className="text-[11px] text-[var(--muted)] leading-snug mt-0.5">
+                                      {item.subtitle}
+                                    </p>
+                                  </div>
+                                </div>
+                                <ChevronRight
+                                  className={cn(
+                                    'w-4 h-4 text-[var(--muted)] group-hover:translate-x-0.5 transition-all shrink-0 mt-0.5',
+                                    style.chevronHoverClass
+                                  )}
+                                />
+                              </div>
+
+                              {/* Middle Row: Avatar + Winner Name vs Prominent Metric */}
+                              <div className="flex items-center justify-between gap-3 pt-3 border-t border-[var(--line)]/85 dark:border-white/[0.10] min-w-0">
+                                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                  <PlayerAvatar
+                                    name={item.playerName}
+                                    avatar={item.playerAvatar}
+                                    color={playerColorMap.get(item.playerId)}
+                                    size="md"
+                                    className="shrink-0"
+                                  />
+                                  <p className="font-display font-extrabold text-base sm:text-lg text-[var(--ink)] truncate">
+                                    {item.playerName}
+                                  </p>
+                                </div>
+
+                                <div className="text-right shrink-0 tabular-nums">
+                                  <span
+                                    className={cn(
+                                      'font-mono font-black text-xl sm:text-2xl block leading-none',
+                                      style.valueTextClass
+                                    )}
+                                  >
+                                    {item.headlineValue}
+                                  </span>
+                                  <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-[var(--muted)] block mt-1">
+                                    {item.headlineUnit}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {/* Bottom Full-Width Detail Strip (wraps cleanly, never truncated) */}
+                              <div className="px-3 py-2 rounded-xl bg-black/[0.04] dark:bg-black/28 border border-[var(--line)]/80 dark:border-white/[0.08] text-xs font-medium text-[var(--ink-2)] leading-snug tabular-nums">
+                                {item.detailText}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
 
                   {/* Qualification threshold footnote */}
@@ -1018,14 +1121,14 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                     {recap.meta.qualification.usedFallbackThreshold
                       ? `Qualification note: No player reached the 5% threshold yet this year, so a fallback minimum of ${formatNumber(
                           recap.meta.qualification.minPlaysRequired
-                        )} competitive plays applies (${formatNumber(
+                        )} competitive plays applies to MVP, Rising Star (both years), and Runner-Up Rate (${formatNumber(
                           recap.meta.qualification.qualifiedPlayerCount
-                        )} qualified).`
-                      : `Table Rating & Win Rate qualification: minimum ${formatNumber(
+                        )} qualified). Giant Slayer and Game Specialist require ≥ 5 competitive plays.`
+                      : `Qualification: MVP, Rising Star (both years), and Runner-Up Rate require ≥ ${formatNumber(
                           recap.meta.qualification.minPlaysRequired
-                        )} competitive plays this year (${formatNumber(
+                        )} competitive plays (${formatNumber(
                           recap.meta.qualification.qualifiedPlayerCount
-                        )} qualified).`}
+                        )} qualified). Giant Slayer and Game Specialist require ≥ 5 competitive plays.`}
                   </p>
                 </section>
               )}

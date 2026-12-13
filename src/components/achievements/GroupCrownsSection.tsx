@@ -28,57 +28,63 @@ interface GroupCrownsSectionProps {
 
 interface CrownVisualConfig {
   icon: React.FC<{ className?: string }>;
+  cardClass: string;
   iconBoxClass: string;
   accentTextClass: string;
   topBarClass: string;
-  sheenClass: string;
   avatarRingClass: string;
 }
 
 const CROWN_VISUALS: Record<GroupCrownId, CrownVisualConfig> = {
   hot_form: {
     icon: Flame,
+    cardClass:
+      'bg-gradient-to-br from-orange-50/85 via-[#FCF9F5] to-white border-orange-400/55 dark:from-[#34231C] dark:via-[#2A231F] dark:to-[#241F1C] dark:border-orange-400/45 shadow-xs dark:shadow-[0_8px_22px_-12px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.05)]',
     iconBoxClass:
-      'bg-orange-500/14 text-orange-700 dark:text-orange-300 border-orange-500/35 dark:border-orange-400/35',
+      'bg-orange-500/14 dark:bg-orange-500/20 text-orange-700 dark:text-orange-200 border-orange-500/35 dark:border-orange-400/40',
     accentTextClass: 'text-orange-700 dark:text-orange-300',
-    topBarClass: 'bg-gradient-to-r from-[var(--accent)] via-orange-400 to-transparent',
-    sheenClass: 'from-orange-500/[0.08] via-transparent to-transparent',
-    avatarRingClass: 'ring-2 ring-[var(--card)] outline outline-1 outline-orange-400/45',
+    topBarClass: 'bg-gradient-to-r from-[var(--accent)] via-orange-400 to-orange-400/20',
+    avatarRingClass: 'ring-2 ring-[var(--card)] outline outline-1 outline-orange-400/55',
   },
   iron_survivor: {
     icon: ShieldCheck,
-    iconBoxClass: 'bg-[var(--good-soft)] text-[var(--good)] border-[var(--good)]/35',
-    accentTextClass: 'text-[var(--good)]',
-    topBarClass: 'bg-gradient-to-r from-[var(--good)] via-emerald-400/70 to-transparent',
-    sheenClass: 'from-[var(--good)]/[0.08] via-transparent to-transparent',
-    avatarRingClass: 'ring-2 ring-[var(--card)] outline outline-1 outline-[var(--good)]/45',
+    cardClass:
+      'bg-gradient-to-br from-emerald-50/85 via-[#F7FBF9] to-white border-emerald-400/55 dark:from-[#1E2F28] dark:via-[#222824] dark:to-[#1E2320] dark:border-emerald-400/45 shadow-xs dark:shadow-[0_8px_22px_-12px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.05)]',
+    iconBoxClass:
+      'bg-emerald-500/14 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-200 border-emerald-500/35 dark:border-emerald-400/40',
+    accentTextClass: 'text-emerald-700 dark:text-emerald-300',
+    topBarClass: 'bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-400/20',
+    avatarRingClass: 'ring-2 ring-[var(--card)] outline outline-1 outline-emerald-400/50',
   },
   boss_hunter: {
     icon: Crosshair,
+    cardClass:
+      'bg-gradient-to-br from-rose-50/85 via-[#FCF8F8] to-white border-rose-400/55 dark:from-[#332023] dark:via-[#2A2221] dark:to-[#241E1D] dark:border-rose-400/45 shadow-xs dark:shadow-[0_8px_22px_-12px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.05)]',
     iconBoxClass:
-      'bg-amber-600/14 text-amber-800 dark:text-amber-300 border-amber-500/35 dark:border-amber-400/35',
-    accentTextClass: 'text-amber-800 dark:text-amber-300',
-    topBarClass: 'bg-gradient-to-r from-amber-600 via-orange-500/75 to-transparent',
-    sheenClass: 'from-amber-600/[0.08] via-transparent to-transparent',
-    avatarRingClass: 'ring-2 ring-[var(--card)] outline outline-1 outline-amber-500/40',
+      'bg-rose-500/14 dark:bg-rose-500/20 text-rose-700 dark:text-rose-200 border-rose-500/35 dark:border-rose-400/40',
+    accentTextClass: 'text-rose-700 dark:text-rose-300',
+    topBarClass: 'bg-gradient-to-r from-rose-500 via-rose-400 to-rose-400/20',
+    avatarRingClass: 'ring-2 ring-[var(--card)] outline outline-1 outline-rose-400/50',
   },
   tie_breaker_king: {
     icon: Scale,
+    cardClass:
+      'bg-gradient-to-br from-slate-100/90 via-white to-[#F4F7FA] border-slate-400/65 dark:from-[#2B333C] dark:via-[#262B31] dark:to-[#22272C] dark:border-slate-300/45 shadow-xs dark:shadow-[0_8px_22px_-12px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(226,232,240,0.14)]',
     iconBoxClass:
-      'bg-stone-400/15 dark:bg-stone-200/10 text-stone-700 dark:text-stone-200 border-stone-400/35 dark:border-stone-300/30',
-    accentTextClass: 'text-stone-800 dark:text-stone-200',
-    topBarClass: 'bg-gradient-to-r from-stone-400 via-amber-300/60 to-transparent',
-    sheenClass: 'from-stone-300/[0.08] via-transparent to-transparent',
-    avatarRingClass: 'ring-2 ring-[var(--card)] outline outline-1 outline-stone-300/40',
+      'bg-slate-500/14 dark:bg-slate-200/16 text-slate-800 dark:text-slate-100 border-slate-400/45 dark:border-slate-300/40',
+    accentTextClass: 'text-slate-800 dark:text-slate-100',
+    topBarClass: 'bg-gradient-to-r from-slate-500 via-slate-300 to-slate-400/20 dark:from-slate-200 dark:via-sky-200/70 dark:to-slate-400/20',
+    avatarRingClass: 'ring-2 ring-[var(--card)] outline outline-1 outline-slate-300/55',
   },
   record_sovereign: {
     icon: Crown,
+    cardClass:
+      'bg-gradient-to-br from-amber-50/95 via-[#FFFDF7] to-[#FCF3DA] border-amber-400/75 dark:from-[#392C1C] dark:via-[#2D251D] dark:to-[#26201B] dark:border-amber-400/55 shadow-xs dark:shadow-[0_10px_24px_-12px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(251,191,36,0.18)]',
     iconBoxClass:
-      'bg-amber-400/15 text-amber-800 dark:text-amber-300 border-amber-400/40',
+      'bg-amber-400/18 dark:bg-amber-400/22 text-amber-800 dark:text-amber-200 border-amber-500/45 dark:border-amber-400/50',
     accentTextClass: 'text-amber-700 dark:text-amber-300',
-    topBarClass: 'bg-gradient-to-r from-amber-400 via-amber-300/75 to-transparent',
-    sheenClass: 'from-amber-400/[0.09] via-transparent to-transparent',
-    avatarRingClass: 'ring-2 ring-[var(--card)] outline outline-1 outline-amber-400/50',
+    topBarClass: 'bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-400/20',
+    avatarRingClass: 'ring-2 ring-[var(--card)] outline outline-1 outline-amber-400/60',
   },
 };
 
@@ -196,20 +202,12 @@ export const GroupCrownsSection: React.FC<GroupCrownsSectionProps> = React.memo(
                   'relative overflow-hidden rounded-2xl p-4 border flex flex-col justify-between gap-3 transition-colors min-w-0',
                   gridSpanClass,
                   holders.length > 0
-                    ? 'bg-[var(--card-2)] dark:bg-white/[0.045] border-[var(--line)] dark:border-white/[0.12] shadow-xs'
-                    : 'bg-[var(--card-2)]/60 dark:bg-white/[0.02] border-dashed border-[var(--line)]'
+                    ? visual.cardClass
+                    : 'bg-[#F5EFE4]/75 dark:bg-[#1B1715] border-dashed border-[var(--line-strong)] dark:border-white/[0.14]'
                 )}
               >
                 {holders.length > 0 && (
-                  <>
-                    <div className={cn('absolute inset-x-0 top-0 h-[2px]', visual.topBarClass)} />
-                    <div
-                      className={cn(
-                        'pointer-events-none absolute inset-0 bg-gradient-to-br',
-                        visual.sheenClass
-                      )}
-                    />
-                  </>
+                  <div className={cn('absolute inset-x-0 top-0 h-[3px]', visual.topBarClass)} />
                 )}
 
                 {/* Top: Crown Identity */}
@@ -228,7 +226,7 @@ export const GroupCrownsSection: React.FC<GroupCrownsSectionProps> = React.memo(
                         <h3 className="font-display font-bold text-sm sm:text-base text-[var(--ink)] truncate">
                           {crown.title}
                         </h3>
-                        <p className="text-[11px] text-[var(--muted)] leading-snug line-clamp-2">
+                        <p className="text-[11px] text-[var(--muted)] leading-snug mt-0.5">
                           {crown.description}
                         </p>
                       </div>
@@ -329,35 +327,35 @@ export const GroupCrownsSection: React.FC<GroupCrownsSectionProps> = React.memo(
                 </div>
 
                 {/* Bottom: Chasing / Runner-Up */}
-                <div className="relative px-3 py-2 rounded-xl bg-[var(--card)]/90 dark:bg-black/20 border border-[var(--line)]/80 dark:border-white/[0.08] flex items-center justify-between gap-2 text-[11px] min-w-0">
+                <div className="relative px-3 py-2 rounded-xl bg-black/[0.04] dark:bg-black/30 border border-[var(--line)]/85 dark:border-white/[0.10] flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1.5 text-[11px] min-w-0">
                   {runnerUps.length > 0 && crown.runnerUp ? (
                     <>
-                      <div className="flex items-center gap-1.5 min-w-0 text-[var(--muted)]">
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0 text-[var(--muted)]">
                         <span className="font-semibold shrink-0">Chasing:</span>
-                        <div className="flex items-center gap-1 min-w-0 truncate">
-                          {runnerUps.slice(0, 2).map((r, idx) => (
-                            <React.Fragment key={r.id}>
-                              {idx > 0 && <span className="shrink-0">,</span>}
-                              {r.known ? (
-                                <Link
-                                  to={resolvePlayerHref(r.id)}
-                                  className="font-bold text-[var(--ink)] hover:text-[var(--accent-text)] transition-colors truncate"
-                                >
-                                  {r.player.name}
-                                </Link>
-                              ) : (
-                                <span className="font-bold text-[var(--ink)] truncate">
-                                  {r.player.name}
-                                </span>
-                              )}
-                            </React.Fragment>
-                          ))}
-                          {runnerUps.length > 2 && (
-                            <span className="font-mono shrink-0">
-                              +{formatNumber(runnerUps.length - 2)}
+                        {runnerUps.slice(0, 2).map((r, idx, arr) => {
+                          const comma = idx < arr.length - 1 ? ',' : '';
+                          return r.known ? (
+                            <Link
+                              key={r.id}
+                              to={resolvePlayerHref(r.id)}
+                              className="font-bold text-[var(--ink)] hover:text-[var(--accent-text)] transition-colors whitespace-nowrap"
+                            >
+                              {r.player.name}{comma}
+                            </Link>
+                          ) : (
+                            <span
+                              key={r.id}
+                              className="font-bold text-[var(--ink)] whitespace-nowrap"
+                            >
+                              {r.player.name}{comma}
                             </span>
-                          )}
-                        </div>
+                          );
+                        })}
+                        {runnerUps.length > 2 && (
+                          <span className="font-mono shrink-0">
+                            +{formatNumber(runnerUps.length - 2)}
+                          </span>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-1.5 font-mono shrink-0 tabular-nums">
