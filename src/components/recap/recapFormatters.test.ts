@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildRecapShareUrl,
   formatRecapDate,
+  formatRecapDateRange,
   formatRecapDuration,
   formatRecapMonthLabel,
   formatYoYDelta,
@@ -14,6 +15,15 @@ test('formatRecapDate formats YYYY-MM-DD and ISO strings into English dates with
   assert.equal(formatRecapDate('2026-12-31T23:59:59+07:00'), 'Dec 31, 2026');
   assert.equal(formatRecapDate(''), '');
   assert.equal(formatRecapDate(null), '');
+});
+
+test('formatRecapDateRange omits duplicate year for same-year ranges and handles single/cross-year edges', () => {
+  assert.equal(formatRecapDateRange('2026-03-15', '2026-04-16'), 'Mar 15 – Apr 16, 2026');
+  assert.equal(formatRecapDateRange('2026-03-15', '2026-03-15'), 'Mar 15, 2026');
+  assert.equal(formatRecapDateRange('2025-12-28', '2026-01-04'), 'Dec 28, 2025 – Jan 4, 2026');
+  assert.equal(formatRecapDateRange('2026-03-15', null), 'Mar 15, 2026');
+  assert.equal(formatRecapDateRange(null, '2026-04-16'), 'Apr 16, 2026');
+  assert.equal(formatRecapDateRange('', ''), '');
 });
 
 test('formatRecapDuration formats minutes into English hours/minutes with comma thousands separator', () => {

@@ -52,6 +52,55 @@ export function formatRecapDate(dateStr?: string | null): string {
 }
 
 /**
+ * Formats a start/end date pair into a compact readable range:
+ * - Same calendar day: `Dec 11, 2026`
+ * - Same calendar year: `Mar 15 – Apr 16, 2026`
+ * - Different years: `Dec 28, 2025 – Jan 4, 2026`
+ */
+export function formatRecapDateRange(
+  startDate?: string | null,
+  endDate?: string | null
+): string {
+  const startRaw = startDate ? String(startDate).trim() : '';
+  const endRaw = endDate ? String(endDate).trim() : '';
+  if (!startRaw && !endRaw) return '';
+  if (!startRaw) return formatRecapDate(endRaw);
+  if (!endRaw || startRaw === endRaw) return formatRecapDate(startRaw);
+
+  const startMatch = startRaw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const endMatch = endRaw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (startMatch && endMatch) {
+    const startYear = startMatch[1];
+    const startMonthIdx = Number(startMatch[2]) - 1;
+    const startDay = Number(startMatch[3]);
+    const endYear = endMatch[1];
+    const endMonthIdx = Number(endMatch[2]) - 1;
+    const endDay = Number(endMatch[3]);
+
+    if (
+      startMonthIdx >= 0 &&
+      startMonthIdx < 12 &&
+      startDay >= 1 &&
+      startDay <= 31 &&
+      endMonthIdx >= 0 &&
+      endMonthIdx < 12 &&
+      endDay >= 1 &&
+      endDay <= 31
+    ) {
+      if (startYear === endYear) {
+        if (startMonthIdx === endMonthIdx && startDay === endDay) {
+          return `${ENGLISH_MONTH_SHORT[startMonthIdx]} ${startDay}, ${startYear}`;
+        }
+        return `${ENGLISH_MONTH_SHORT[startMonthIdx]} ${startDay} – ${ENGLISH_MONTH_SHORT[endMonthIdx]} ${endDay}, ${endYear}`;
+      }
+      return `${ENGLISH_MONTH_SHORT[startMonthIdx]} ${startDay}, ${startYear} – ${ENGLISH_MONTH_SHORT[endMonthIdx]} ${endDay}, ${endYear}`;
+    }
+  }
+
+  return `${formatRecapDate(startRaw)} – ${formatRecapDate(endRaw)}`;
+}
+
+/**
  * Formats a 1-based month number (1..12) to short or full English label.
  */
 export function formatRecapMonthLabel(month: number, style: 'short' | 'full' = 'short'): string {

@@ -46,6 +46,7 @@ import { cn } from '../ui/cn';
 import {
   copyTextSafely,
   formatRecapDate,
+  formatRecapDateRange,
   formatRecapDuration,
   formatRecapMonthLabel,
   formatYoYDelta,
@@ -932,7 +933,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
           {activeTab === 'group' && (
             <div role="tabpanel" aria-label="Group Edition Recap" className="space-y-7 sm:space-y-9">
               {/* 1. HERO EDITORIAL CARD */}
-              <section className="rounded-3xl p-5 sm:p-8 bg-[var(--card)] border border-[var(--line)] shadow-xs space-y-6">
+              <section className="rounded-2xl sm:rounded-3xl p-4 sm:p-8 bg-[var(--card)] border border-[var(--line)] shadow-xs space-y-6">
                 <div className="space-y-3 border-b border-[var(--line)] pb-5">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[var(--muted)]">
                     <span className="font-bold tracking-[0.16em] uppercase text-[var(--accent)]">
@@ -1058,7 +1059,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
               </section>
 
               {/* 2. THE RHYTHM */}
-              <section className="rounded-3xl p-5 sm:p-7 bg-[var(--card)] border border-[var(--line)] shadow-xs space-y-5">
+              <section className="rounded-2xl sm:rounded-3xl p-3.5 sm:p-7 bg-[var(--card)] border border-[var(--line)] shadow-xs space-y-5">
                 <SectionHeading
                   chapter="01 · THE RHYTHM"
                   title="12-Month Play Cadence"
@@ -1216,7 +1217,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
 
               {/* 3. STANDOUT PERFORMERS (1 MVP Spotlight + 2x2 Grid) */}
               {(recap.awards.mvpTableRating || secondaryAwardCards.length > 0) && (
-                <section className="rounded-3xl p-5 sm:p-7 bg-[var(--card)] border border-[var(--line)] shadow-xs space-y-5">
+                <section className="rounded-2xl sm:rounded-3xl p-3.5 sm:p-7 bg-[var(--card)] border border-[var(--line)] shadow-xs space-y-5">
                   <SectionHeading
                     chapter="02 · STANDOUT PERFORMERS"
                     title="Standout Performers of the Year"
@@ -1231,18 +1232,18 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                         <button
                           type="button"
                           onClick={() => handleSelectPlayer(mvp.playerId, true)}
-                          className="relative overflow-hidden w-full text-left rounded-2xl p-5 sm:p-6 bg-gradient-to-br from-amber-50/95 via-[#FFFDF8] to-[#FCF4DF] hover:to-amber-50 border border-amber-400/75 hover:border-amber-500 dark:from-[#382C1D] dark:via-[#2C241E] dark:to-[#27211C] dark:hover:from-[#403220] dark:border-amber-400/55 dark:hover:border-amber-300/80 shadow-sm dark:shadow-[0_12px_30px_-14px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(251,191,36,0.2)] transition-all cursor-pointer group active:scale-[0.995]"
+                          className="relative overflow-hidden w-full flex flex-col items-stretch text-left rounded-2xl p-4 sm:p-6 bg-gradient-to-br from-amber-50/95 via-[#FFFDF8] to-[#FCF4DF] hover:to-amber-50 border border-amber-400/75 hover:border-amber-500 dark:from-[#382C1D] dark:via-[#2C241E] dark:to-[#27211C] dark:hover:from-[#403220] dark:border-amber-400/55 dark:hover:border-amber-300/80 shadow-sm dark:shadow-[0_12px_30px_-14px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(251,191,36,0.2)] transition-all cursor-pointer group active:scale-[0.995]"
                         >
                           <div className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500/20" />
 
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="flex items-center gap-3 min-w-0">
+                          <div className="flex items-start justify-between gap-2.5 w-full min-w-0">
+                            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
                               <span className="w-9 h-9 rounded-xl bg-amber-500/16 dark:bg-amber-400/18 border border-amber-500/40 dark:border-amber-400/45 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
                                 <Crown className="w-4.5 h-4.5" />
                               </span>
-                              <div className="min-w-0">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="text-[10px] font-mono font-extrabold uppercase tracking-[0.14em] px-2 py-0.5 rounded-md bg-amber-500/15 dark:bg-amber-400/18 text-amber-800 dark:text-amber-200 border border-amber-500/35 dark:border-amber-400/40">
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                                  <span className="text-[10px] font-mono font-extrabold uppercase tracking-[0.08em] sm:tracking-[0.14em] px-2 py-0.5 rounded-md bg-amber-500/15 dark:bg-amber-400/18 text-amber-800 dark:text-amber-200 border border-amber-500/35 dark:border-amber-400/40 whitespace-nowrap max-w-full truncate">
                                     MVP · Table Rating
                                   </span>
                                 </div>
@@ -1254,8 +1255,8 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                             <ChevronRight className="w-4 h-4 text-[var(--muted)] group-hover:text-amber-600 dark:group-hover:text-amber-300 group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
                           </div>
 
-                          <div className="mt-4 pt-4 border-t border-amber-500/20 dark:border-amber-400/18 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                            <div className="flex items-center gap-3.5 min-w-0">
+                          <div className="mt-4 pt-4 border-t border-amber-500/20 dark:border-amber-400/18 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4 w-full min-w-0">
+                            <div className="flex items-center gap-3 sm:gap-3.5 min-w-0">
                               <PlayerAvatar
                                 name={mvp.name}
                                 avatar={mvp.avatar}
@@ -1274,13 +1275,13 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                               </div>
                             </div>
 
-                            <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-2 shrink-0 tabular-nums">
-                              <span className="font-mono font-black text-3xl sm:text-4xl text-amber-700 dark:text-amber-300 leading-none">
+                            <div className="flex flex-wrap sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-2 w-full sm:w-auto min-w-0 tabular-nums">
+                              <span className="font-mono font-black text-2xl sm:text-4xl text-amber-700 dark:text-amber-300 leading-none whitespace-nowrap shrink-0">
                                 {formatTableRating(mvp.value)}
                               </span>
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/14 dark:bg-black/30 border border-amber-500/35 dark:border-amber-400/30 text-xs font-mono font-bold text-amber-800 dark:text-amber-200 whitespace-nowrap">
+                              <span className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg bg-amber-500/14 dark:bg-black/30 border border-amber-500/35 dark:border-amber-400/30 text-[11px] sm:text-xs font-mono font-bold text-amber-800 dark:text-amber-200 max-w-full min-w-0">
                                 <Trophy className="w-3.5 h-3.5 shrink-0" />
-                                <span>
+                                <span className="truncate">
                                   {formatNumber(mvp.winRate)}% WR · {formatNumber(mvp.wins)}/
                                   {formatNumber(mvp.plays)} wins
                                 </span>
@@ -1304,7 +1305,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                               type="button"
                               onClick={() => handleSelectPlayer(item.playerId, true)}
                               className={cn(
-                                'relative overflow-hidden text-left rounded-2xl p-4 sm:p-5 border transition-all cursor-pointer group flex flex-col justify-between gap-4 active:scale-[0.99]',
+                                'relative overflow-hidden w-full text-left rounded-2xl p-3.5 sm:p-5 border transition-all cursor-pointer group flex flex-col items-stretch justify-between gap-3.5 sm:gap-4 active:scale-[0.99]',
                                 style.cardClass,
                                 spanFull && 'sm:col-span-2'
                               )}
@@ -1312,8 +1313,8 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                               <div className={cn('absolute inset-x-0 top-0 h-[3px]', style.topBarClass)} />
 
                               {/* Header: Icon + Award Title + Subtitle */}
-                              <div className="flex items-start justify-between gap-3">
-                                <div className="flex items-center gap-2.5 min-w-0">
+                              <div className="flex items-start justify-between gap-2.5 w-full min-w-0">
+                                <div className="flex items-center gap-2.5 min-w-0 flex-1">
                                   <span
                                     className={cn(
                                       'w-8 h-8 rounded-xl flex items-center justify-center shrink-0',
@@ -1322,7 +1323,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                                   >
                                     {item.icon}
                                   </span>
-                                  <div className="min-w-0">
+                                  <div className="min-w-0 flex-1">
                                     <h3 className="font-display font-bold text-sm sm:text-base text-[var(--ink)] leading-tight">
                                       {item.title}
                                     </h3>
@@ -1340,7 +1341,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                               </div>
 
                               {/* Middle Row: Avatar + Winner Name vs Prominent Metric */}
-                              <div className="flex items-center justify-between gap-3 pt-3 border-t border-[var(--line)]/85 dark:border-white/[0.10] min-w-0">
+                              <div className="flex items-center justify-between gap-2.5 pt-3 border-t border-[var(--line)]/85 dark:border-white/[0.10] w-full min-w-0">
                                 <div className="flex items-center gap-2.5 min-w-0 flex-1">
                                   <PlayerAvatar
                                     name={item.playerName}
@@ -1357,20 +1358,20 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                                 <div className="text-right shrink-0 tabular-nums">
                                   <span
                                     className={cn(
-                                      'font-mono font-black text-xl sm:text-2xl block leading-none',
+                                      'font-mono font-black text-xl sm:text-2xl block leading-none whitespace-nowrap',
                                       style.valueTextClass
                                     )}
                                   >
                                     {item.headlineValue}
                                   </span>
-                                  <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-[var(--muted)] block mt-1">
+                                  <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-[var(--muted)] block mt-1 whitespace-nowrap">
                                     {item.headlineUnit}
                                   </span>
                                 </div>
                               </div>
 
                               {/* Unified 36x36px Context Strip */}
-                              <div className="min-h-[56px] px-3 py-2 rounded-xl bg-black/[0.04] dark:bg-black/28 border border-[var(--line)]/80 dark:border-white/[0.08] flex items-center gap-3 min-w-0">
+                              <div className="w-full min-h-[56px] px-3 py-2 rounded-xl bg-black/[0.04] dark:bg-black/28 border border-[var(--line)]/80 dark:border-white/[0.08] flex items-center gap-3 min-w-0">
                                 {item.contextAnchor}
                                 <div className="min-w-0 flex-1 leading-tight">
                                   <p className="text-xs font-display font-bold text-[var(--ink)] truncate">
@@ -1407,7 +1408,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
 
               {/* 4. TABLE DRAMA & PLOT TWISTS (1 Ice Age Spotlight + 2x2) */}
               {hasDramaSection && (
-                <section className="rounded-3xl p-5 sm:p-7 bg-[var(--card)] border border-[var(--line)] shadow-xs space-y-5">
+                <section className="rounded-2xl sm:rounded-3xl p-3.5 sm:p-7 bg-[var(--card)] border border-[var(--line)] shadow-xs space-y-5">
                   <SectionHeading
                     chapter="03 · TABLE DRAMA & PLOT TWISTS"
                     title="Heartbreaks, Curses & Cold Streaks"
@@ -1420,27 +1421,25 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                       const ice = recap.dramaAwards.iceAge;
                       const dateRange =
                         ice.startDate && ice.endDate
-                          ? ice.startDate === ice.endDate
-                            ? formatRecapDate(ice.startDate)
-                            : `${formatRecapDate(ice.startDate)} – ${formatRecapDate(ice.endDate)}`
+                          ? formatRecapDateRange(ice.startDate, ice.endDate)
                           : null;
                       return (
                         <button
                           type="button"
                           onClick={() => handleSelectPlayer(ice.playerId, true)}
-                          className="relative overflow-hidden w-full text-left rounded-2xl p-5 sm:p-6 bg-gradient-to-br from-sky-50/95 via-[#F7FBFF] to-slate-100/85 hover:to-sky-50 border border-sky-400/70 hover:border-sky-500 dark:from-[#1B2B38] dark:via-[#222931] dark:to-[#1E232A] dark:hover:from-[#203342] dark:border-sky-400/50 dark:hover:border-sky-300/75 shadow-sm dark:shadow-[0_12px_30px_-14px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(125,211,252,0.16)] transition-all cursor-pointer group active:scale-[0.995]"
+                          className="relative overflow-hidden w-full flex flex-col items-stretch text-left rounded-2xl p-4 sm:p-6 bg-gradient-to-br from-sky-50/95 via-[#F7FBFF] to-slate-100/85 hover:to-sky-50 border border-sky-400/70 hover:border-sky-500 dark:from-[#1B2B38] dark:via-[#222931] dark:to-[#1E232A] dark:hover:from-[#203342] dark:border-sky-400/50 dark:hover:border-sky-300/75 shadow-sm dark:shadow-[0_12px_30px_-14px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(125,211,252,0.16)] transition-all cursor-pointer group active:scale-[0.995]"
                         >
                           <div className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-sky-400 via-cyan-300 to-sky-400/20" />
 
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="flex items-center gap-3 min-w-0">
+                          <div className="flex items-start justify-between gap-2.5 w-full min-w-0">
+                            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
                               <span className="w-9 h-9 rounded-xl bg-sky-500/14 dark:bg-sky-400/18 border border-sky-500/35 dark:border-sky-400/40 text-sky-700 dark:text-sky-300 flex items-center justify-center shrink-0">
                                 <Snowflake className="w-4.5 h-4.5" />
                               </span>
-                              <div className="min-w-0">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="text-[10px] font-mono font-extrabold uppercase tracking-[0.14em] px-2 py-0.5 rounded-md bg-sky-500/14 dark:bg-sky-400/18 text-sky-800 dark:text-sky-200 border border-sky-500/35 dark:border-sky-400/40">
-                                    The Ice Age · Winless Streak
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                                  <span className="text-[10px] font-mono font-extrabold uppercase tracking-[0.08em] sm:tracking-[0.14em] px-2 py-0.5 rounded-md bg-sky-500/14 dark:bg-sky-400/18 text-sky-800 dark:text-sky-200 border border-sky-500/35 dark:border-sky-400/40 whitespace-nowrap max-w-full truncate">
+                                    Ice Age · Winless Streak
                                   </span>
                                 </div>
                                 <p className="text-xs text-[var(--muted)] mt-1">
@@ -1451,8 +1450,8 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                             <ChevronRight className="w-4 h-4 text-[var(--muted)] group-hover:text-sky-600 dark:group-hover:text-sky-300 group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
                           </div>
 
-                          <div className="mt-4 pt-4 border-t border-sky-500/20 dark:border-sky-400/18 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                            <div className="flex items-center gap-3.5 min-w-0">
+                          <div className="mt-4 pt-4 border-t border-sky-500/20 dark:border-sky-400/18 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4 w-full min-w-0">
+                            <div className="flex items-center gap-3 sm:gap-3.5 min-w-0">
                               <PlayerAvatar
                                 name={ice.name}
                                 avatar={ice.avatar}
@@ -1471,14 +1470,14 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                               </div>
                             </div>
 
-                            <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-2 shrink-0 tabular-nums">
-                              <span className="font-mono font-black text-3xl sm:text-4xl text-sky-700 dark:text-sky-300 leading-none">
+                            <div className="flex flex-wrap sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-2 w-full sm:w-auto min-w-0 tabular-nums">
+                              <span className="font-mono font-black text-2xl sm:text-4xl text-sky-700 dark:text-sky-300 leading-none whitespace-nowrap shrink-0">
                                 {formatNumber(ice.streakLength)} games
                               </span>
                               {dateRange && (
-                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-500/12 dark:bg-black/30 border border-sky-500/30 dark:border-sky-400/28 text-xs font-mono font-bold text-sky-800 dark:text-sky-200 whitespace-nowrap">
+                                <span className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg bg-sky-500/12 dark:bg-black/30 border border-sky-500/30 dark:border-sky-400/28 text-[11px] sm:text-xs font-mono font-bold text-sky-800 dark:text-sky-200 max-w-full min-w-0">
                                   <Calendar className="w-3.5 h-3.5 shrink-0" />
-                                  <span>{dateRange}</span>
+                                  <span className="truncate">{dateRange}</span>
                                 </span>
                               )}
                             </div>
@@ -1500,7 +1499,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                               type="button"
                               onClick={() => handleSelectPlayer(item.playerId, true)}
                               className={cn(
-                                'relative overflow-hidden text-left rounded-2xl p-4 sm:p-5 border transition-all cursor-pointer group flex flex-col justify-between gap-4 active:scale-[0.99]',
+                                'relative overflow-hidden w-full text-left rounded-2xl p-3.5 sm:p-5 border transition-all cursor-pointer group flex flex-col items-stretch justify-between gap-3.5 sm:gap-4 active:scale-[0.99]',
                                 style.cardClass,
                                 spanFull && 'sm:col-span-2'
                               )}
@@ -1508,8 +1507,8 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                               <div className={cn('absolute inset-x-0 top-0 h-[3px]', style.topBarClass)} />
 
                               {/* Header */}
-                              <div className="flex items-start justify-between gap-3">
-                                <div className="flex items-center gap-2.5 min-w-0">
+                              <div className="flex items-start justify-between gap-2.5 w-full min-w-0">
+                                <div className="flex items-center gap-2.5 min-w-0 flex-1">
                                   <span
                                     className={cn(
                                       'w-8 h-8 rounded-xl flex items-center justify-center shrink-0',
@@ -1518,7 +1517,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                                   >
                                     {item.icon}
                                   </span>
-                                  <div className="min-w-0">
+                                  <div className="min-w-0 flex-1">
                                     <h3 className="font-display font-bold text-sm sm:text-base text-[var(--ink)] leading-tight">
                                       {item.title}
                                     </h3>
@@ -1536,7 +1535,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                               </div>
 
                               {/* Middle Row */}
-                              <div className="flex items-center justify-between gap-3 pt-3 border-t border-[var(--line)]/85 dark:border-white/[0.10] min-w-0">
+                              <div className="flex items-center justify-between gap-2.5 pt-3 border-t border-[var(--line)]/85 dark:border-white/[0.10] w-full min-w-0">
                                 <div className="flex items-center gap-2.5 min-w-0 flex-1">
                                   <PlayerAvatar
                                     name={item.playerName}
@@ -1553,20 +1552,20 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                                 <div className="text-right shrink-0 tabular-nums">
                                   <span
                                     className={cn(
-                                      'font-mono font-black text-xl sm:text-2xl block leading-none',
+                                      'font-mono font-black text-xl sm:text-2xl block leading-none whitespace-nowrap',
                                       style.valueTextClass
                                     )}
                                   >
                                     {item.headlineValue}
                                   </span>
-                                  <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-[var(--muted)] block mt-1">
+                                  <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-[var(--muted)] block mt-1 whitespace-nowrap">
                                     {item.headlineUnit}
                                   </span>
                                 </div>
                               </div>
 
                               {/* Unified 36x36px Context Strip */}
-                              <div className="min-h-[56px] px-3 py-2 rounded-xl bg-black/[0.04] dark:bg-black/28 border border-[var(--line)]/80 dark:border-white/[0.08] flex items-center gap-3 min-w-0">
+                              <div className="w-full min-h-[56px] px-3 py-2 rounded-xl bg-black/[0.04] dark:bg-black/28 border border-[var(--line)]/80 dark:border-white/[0.08] flex items-center gap-3 min-w-0">
                                 {item.contextAnchor}
                                 <div className="min-w-0 flex-1 leading-tight">
                                   <p className="text-xs font-display font-bold text-[var(--ink)] truncate">
@@ -1613,7 +1612,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
               )}
 
               {/* 5. GAME SPOTLIGHT */}
-              <section className="rounded-3xl p-5 sm:p-7 bg-[var(--card)] border border-[var(--line)] shadow-xs space-y-6">
+              <section className="rounded-2xl sm:rounded-3xl p-3.5 sm:p-7 bg-[var(--card)] border border-[var(--line)] shadow-xs space-y-6">
                 <SectionHeading
                   chapter={hasDramaSection ? '04 · GAME SPOTLIGHT' : '03 · GAME SPOTLIGHT'}
                   title="Most Played Boxes on the Table"
@@ -1621,7 +1620,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
 
                 {/* Game of the Year Hero Feature */}
                 <div className="rounded-2xl p-4 sm:p-5 bg-[var(--card-2)] border border-[var(--line)] space-y-4">
-                  <div className="flex items-center justify-between gap-2 text-[11px] font-mono font-bold uppercase tracking-wider text-[var(--accent)]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono font-bold uppercase tracking-wider text-[var(--accent)]">
                     <span className="inline-flex items-center gap-1.5">
                       <Crown className="w-3.5 h-3.5 shrink-0" />
                       <span>Game of the Year · {recap.meta.year}</span>
@@ -1895,7 +1894,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                 const pctB = 100 - pctA;
 
                 return (
-                  <section className="rounded-3xl p-5 sm:p-7 bg-[var(--card)] border border-[var(--line)] shadow-xs space-y-5">
+                  <section className="rounded-2xl sm:rounded-3xl p-3.5 sm:p-7 bg-[var(--card)] border border-[var(--line)] shadow-xs space-y-5">
                     <SectionHeading
                       chapter={hasDramaSection ? '05 · RIVALRY OF THE YEAR' : '04 · RIVALRY OF THE YEAR'}
                       title="Closest Head-to-Head Matchup"
@@ -2062,7 +2061,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
               </div>
 
               {/* 2. PLAYER PASSPORT CARD */}
-              <section className="rounded-3xl p-5 sm:p-7 bg-[var(--card)] border border-[var(--line)] shadow-xs space-y-6">
+              <section className="rounded-2xl sm:rounded-3xl p-3.5 sm:p-7 bg-[var(--card)] border border-[var(--line)] shadow-xs space-y-6">
                 {/* Portrait Header */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-[var(--line)]">
                   <div className="flex items-center gap-4 min-w-0">
@@ -2227,7 +2226,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
 
               {/* 3. GAME IDENTITIES (hidden completely if both null; full width if only 1) */}
               {playerGameIdentities.length > 0 && (
-                <section className="rounded-3xl p-5 sm:p-7 bg-[var(--card)] border border-[var(--line)] shadow-xs space-y-4">
+                <section className="rounded-2xl sm:rounded-3xl p-3.5 sm:p-7 bg-[var(--card)] border border-[var(--line)] shadow-xs space-y-4">
                   <SectionHeading
                     chapter="GAME IDENTITIES"
                     title="Signature & Toughest Matchups"
@@ -2303,7 +2302,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
 
               {/* 4. PERSONAL RIVALRIES (Favorite / Closest / Nemesis; hidden completely if all null) */}
               {playerOpponentIdentities.length > 0 && (
-                <section className="rounded-3xl p-5 sm:p-7 bg-[var(--card)] border border-[var(--line)] shadow-xs space-y-4">
+                <section className="rounded-2xl sm:rounded-3xl p-3.5 sm:p-7 bg-[var(--card)] border border-[var(--line)] shadow-xs space-y-4">
                   <SectionHeading
                     chapter="PERSONAL RIVALRIES"
                     title="Memorable Head-to-Head Matchups"
