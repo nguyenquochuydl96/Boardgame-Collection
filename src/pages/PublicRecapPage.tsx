@@ -4,6 +4,7 @@ import { PageTransition } from '../components/layout/PageTransition';
 import { YearRecapView } from '../components/recap/YearRecapView';
 import { useSpectatorSnapshot } from '../components/public/SpectatorShell';
 import { hasInternalHistory, useSmartBack } from '../hooks/useSmartBack';
+import { buildRecapShareUrl } from '../components/recap/recapFormatters';
 
 function parseYearParam(raw?: string): number | undefined {
   if (!raw) return undefined;
@@ -92,14 +93,15 @@ export const PublicRecapPage: React.FC = () => {
   );
 
   const getShareUrl = useCallback(
-    (targetYear: number, playerId: string | null) => {
-      const origin = typeof window !== 'undefined' ? window.location.origin : '';
-      const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
-      const query = playerId ? `?player=${encodeURIComponent(playerId)}` : '';
-      const hashRoute = `#/view/${encodedSlug}/recap/${targetYear}${query}`;
-      return origin ? `${origin}${pathname}${hashRoute}` : hashRoute;
-    },
-    [encodedSlug]
+    (targetYear: number, playerId: string | null) =>
+      buildRecapShareUrl({
+        origin: typeof window !== 'undefined' ? window.location.origin : '',
+        pathname: typeof window !== 'undefined' ? window.location.pathname : '/',
+        publicSlug: slug,
+        year: targetYear,
+        playerId,
+      }),
+    [slug]
   );
 
   if (!payload) return null;

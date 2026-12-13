@@ -8,7 +8,6 @@
     <meta property="og:title" content="BoardGame Vault — Leaderboards &amp; Table Chronicles" />
     <meta property="og:description" content="Track plays, Table Rating leaderboards, group crowns, H2H rivalries, and Year-in-Review." />
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://nguyenquochuydl96.github.io/Boardgame-Collection/" />
     <meta property="og:image" content="https://nguyenquochuydl96.github.io/Boardgame-Collection/og-preview.png" />
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
@@ -38,6 +37,51 @@
       <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700;800&family=EB+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=JetBrains+Mono:wght@400;600;700&family=Playfair+Display:wght@700;900&family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap&subset=vietnamese" rel="stylesheet" />
     </noscript>
     <script>
+      (function() {
+        try {
+          var path = window.location.pathname || '/';
+          var hash = window.location.hash || '';
+          var params = new URLSearchParams(window.location.search || '');
+          var isBgCrewPath = /\/bg-crew(?:\/(?:index\.html)?)?$/i.test(path);
+          var rawView = (params.get('view') || '').trim().toLowerCase()
+            .replace(/[^a-z0-9-]+/g, '-')
+            .replace(/-{2,}/g, '-')
+            .replace(/^-+|-+$/g, '');
+
+          if (!isBgCrewPath && (!rawView || hash.indexOf('#/view/') === 0)) {
+            return;
+          }
+
+          var slug = isBgCrewPath ? 'bg-crew' : rawView;
+          if (!slug) return;
+
+          var recapRaw = (params.get('recap') || '').trim();
+          var playerRaw = (params.get('player') || '').trim();
+          var h2hRaw = (params.get('h2h') || '').trim();
+          var encodedSlug = encodeURIComponent(slug);
+
+          var hashRoute = '#/view/' + encodedSlug;
+          if (/^\d{4}$/.test(recapRaw)) {
+            hashRoute += '/recap/' + recapRaw;
+            if (playerRaw) {
+              hashRoute += '?player=' + encodeURIComponent(playerRaw);
+            }
+          } else if (playerRaw) {
+            hashRoute += '/players/' + encodeURIComponent(playerRaw);
+          } else if (h2hRaw) {
+            var ids = h2hRaw.split(',').map(function(s) { return s.trim(); }).filter(Boolean).map(encodeURIComponent);
+            if (ids.length > 0) {
+              hashRoute += '?h2h=' + ids.join(',');
+            }
+          }
+
+          var basePath = isBgCrewPath
+            ? path.replace(/\/bg-crew(?:\/(?:index\.html)?)?$/i, '/')
+            : path.replace(/\/index\.html$/i, '/');
+          if (!basePath.endsWith('/')) basePath += '/';
+          window.location.replace(window.location.origin + basePath + hashRoute);
+        } catch (e) {}
+      })();
       (function() {
         try {
           var saved = localStorage.getItem('bg-vault-theme-mode');

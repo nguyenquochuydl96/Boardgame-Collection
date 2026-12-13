@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>BoardGame Vault — BG Crew Leaderboards &amp; Table Chronicles</title>
+    <meta name="description" content="Explore BG Crew's live Table Rating leaderboards, group crowns, H2H rivalries, and Year-in-Review." />
+    <meta property="og:title" content="BoardGame Vault — BG Crew Leaderboards &amp; Table Chronicles" />
+    <meta property="og:description" content="Explore BG Crew's live Table Rating leaderboards, group crowns, H2H rivalries, and Year-in-Review." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://nguyenquochuydl96.github.io/Boardgame-Collection/bg-crew/" />
+    <meta property="og:image" content="https://nguyenquochuydl96.github.io/Boardgame-Collection/og-preview.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="BoardGame Vault — BG Crew Leaderboards &amp; Table Chronicles" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="BoardGame Vault — BG Crew Leaderboards &amp; Table Chronicles" />
+    <meta name="twitter:description" content="Explore BG Crew's live Table Rating leaderboards, group crowns, H2H rivalries, and Year-in-Review." />
+    <meta name="twitter:image" content="https://nguyenquochuydl96.github.io/Boardgame-Collection/og-preview.png" />
+    <style>
+      body {
+        margin: 0;
+        padding: 2rem;
+        font-family: system-ui, -apple-system, sans-serif;
+        background: #faf6ee;
+        color: #1c1917;
+      }
+      @media (prefers-color-scheme: dark) {
+        body { background: #161311; color: #f5efe6; }
+      }
+      a { color: #d97757; font-weight: 600; }
+    </style>
+    <script>
+      (function() {
+        try {
+          var params = new URLSearchParams(window.location.search || '');
+          var recapRaw = (params.get('recap') || '').trim();
+          var playerRaw = (params.get('player') || '').trim();
+          var h2hRaw = (params.get('h2h') || '').trim();
+
+          var hashRoute = '#/view/bg-crew';
+          if (/^\d{4}$/.test(recapRaw)) {
+            hashRoute = '#/view/bg-crew/recap/' + recapRaw;
+            if (playerRaw) {
+              hashRoute += '?player=' + encodeURIComponent(playerRaw);
+            }
+          } else if (playerRaw) {
+            hashRoute = '#/view/bg-crew/players/' + encodeURIComponent(playerRaw);
+          } else if (h2hRaw) {
+            var ids = h2hRaw.split(',').map(function(s) { return s.trim(); }).filter(Boolean).map(encodeURIComponent);
+            if (ids.length > 0) {
+              hashRoute += '?h2h=' + ids.join(',');
+            }
+          }
+
+          var path = window.location.pathname || '/';
+          var basePath = path.replace(/\/bg-crew(?:\/(?:index\.html)?)?$/i, '/');
+          if (!basePath.endsWith('/')) basePath += '/';
+          window.location.replace(window.location.origin + basePath + hashRoute);
+        } catch (e) {
+          window.location.replace('../#/view/bg-crew');
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <noscript>
+      <p>Redirecting to <a href="../#/view/bg-crew">BG Crew Public Board</a>…</p>
+    </noscript>
+  </body>
+</html>

@@ -178,3 +178,51 @@ export async function copyTextSafely(text: string): Promise<boolean> {
 
   return false;
 }
+
+/**
+ * Builds a shareable Year-in-Review URL.
+ * When `publicSlug` is available, generates a hash-free URL (`bg-crew/?recap=...` or `?view=<slug>&recap=...`)
+ * so Messenger/Facebook link previews and tracking params (`fbclid`) never strip `#/view/...` routes.
+ */
+export function buildRecapShareUrl({
+  origin = '',
+  pathname = '/',
+  publicSlug,
+  year,
+  playerId,
+}: {
+  origin?: string;
+  pathname?: string;
+  publicSlug?: string | null;
+  year: number;
+  playerId?: string | null;
+}): string {
+  const cleanOrigin = origin.replace(/\/+$/, '');
+  let basePath = (pathname || '/')
+    .replace(/\/bg-crew(?:\/(?:index\.html)?)?$/i, '/')
+    .replace(/\/index\.html$/i, '/');
+  if (!basePath.startsWith('/')) basePath = `/${basePath}`;
+  if (!basePath.endsWith('/')) basePath += '/';
+
+  const cleanSlug = String(publicSlug || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-+|-+$/g, '');
+  const cleanPlayerId = String(playerId || '').trim();
+  const prefix = `${cleanOrigin}${basePath}`;
+
+  if (cleanSlug === 'bg-crew') {
+    const playerPart = cleanPlayerId ? `&player=${encodeURIComponent(cleanPlayerId)}` : '';
+    return `${prefix}bg-crew/?recap=${year}${playerPart}`;
+  }
+
+  if (cleanSlug) {
+    const playerPart = cleanPlayerId ? `&player=${encodeURIComponent(cleanPlayerId)}` : '';
+    return `${prefix}?view=${encodeURIComponent(cleanSlug)}&recap=${year}${playerPart}`;
+  }
+
+  const hashQuery = cleanPlayerId ? `?player=${encodeURIComponent(cleanPlayerId)}` : '';
+  return `${prefix}#/recap/${year}${hashQuery}`;
+}

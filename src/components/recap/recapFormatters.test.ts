@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildRecapShareUrl,
   formatRecapDate,
   formatRecapDuration,
   formatRecapMonthLabel,
@@ -64,4 +65,49 @@ test('isOddLeadFullWidth expands only index 0 when total item count is odd', () 
   assert.equal(isOddLeadFullWidth(0, 5), true);
   assert.equal(isOddLeadFullWidth(0, 6), false);
   assert.equal(isOddLeadFullWidth(0, 0), false);
+});
+
+test('buildRecapShareUrl builds hash-free portal URLs for bg-crew & custom slugs while keeping hash fallback', () => {
+  assert.equal(
+    buildRecapShareUrl({
+      origin: 'https://nguyenquochuydl96.github.io',
+      pathname: '/Boardgame-Collection/',
+      publicSlug: 'bg-crew',
+      year: 2026,
+    }),
+    'https://nguyenquochuydl96.github.io/Boardgame-Collection/bg-crew/?recap=2026'
+  );
+
+  assert.equal(
+    buildRecapShareUrl({
+      origin: 'https://nguyenquochuydl96.github.io',
+      pathname: '/Boardgame-Collection/index.html',
+      publicSlug: 'bg-crew',
+      year: 2026,
+      playerId: 'player-4',
+    }),
+    'https://nguyenquochuydl96.github.io/Boardgame-Collection/bg-crew/?recap=2026&player=player-4'
+  );
+
+  assert.equal(
+    buildRecapShareUrl({
+      origin: 'https://nguyenquochuydl96.github.io',
+      pathname: '/Boardgame-Collection/',
+      publicSlug: 'Dice Crew!',
+      year: 2026,
+      playerId: 'p 1',
+    }),
+    'https://nguyenquochuydl96.github.io/Boardgame-Collection/?view=dice-crew&recap=2026&player=p%201'
+  );
+
+  assert.equal(
+    buildRecapShareUrl({
+      origin: 'https://nguyenquochuydl96.github.io',
+      pathname: '/Boardgame-Collection/',
+      publicSlug: '',
+      year: 2026,
+      playerId: 'player-4',
+    }),
+    'https://nguyenquochuydl96.github.io/Boardgame-Collection/#/recap/2026?player=player-4'
+  );
 });

@@ -8,6 +8,7 @@ import { usePlayerStore } from '../store/usePlayerStore';
 import { useSyncStore } from '../store/useSyncStore';
 import { buildStatsPlayersUrl } from '../lib/statsNavigation';
 import { hasInternalHistory, useSmartBack } from '../hooks/useSmartBack';
+import { buildRecapShareUrl } from '../components/recap/recapFormatters';
 
 function parseYearParam(raw?: string): number | undefined {
   if (!raw) return undefined;
@@ -106,15 +107,14 @@ export const YearRecapPage: React.FC = () => {
   );
 
   const getShareUrl = useCallback(
-    (targetYear: number, playerId: string | null) => {
-      const origin = typeof window !== 'undefined' ? window.location.origin : '';
-      const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
-      const query = playerId ? `?player=${encodeURIComponent(playerId)}` : '';
-      const hashRoute = cleanPublicSlug
-        ? `#/view/${encodeURIComponent(cleanPublicSlug)}/recap/${targetYear}${query}`
-        : `#/recap/${targetYear}${query}`;
-      return origin ? `${origin}${pathname}${hashRoute}` : hashRoute;
-    },
+    (targetYear: number, playerId: string | null) =>
+      buildRecapShareUrl({
+        origin: typeof window !== 'undefined' ? window.location.origin : '',
+        pathname: typeof window !== 'undefined' ? window.location.pathname : '/',
+        publicSlug: cleanPublicSlug,
+        year: targetYear,
+        playerId,
+      }),
     [cleanPublicSlug]
   );
 
