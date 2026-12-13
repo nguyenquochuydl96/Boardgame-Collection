@@ -679,10 +679,7 @@ export const YearRecapView: React.FC<YearRecapViewProps> = ({
                   </div>
 
                   <div className="space-y-1.5">
-                    <h1
-                      className="font-black text-4xl sm:text-5xl text-[var(--ink)] tracking-tight leading-[1.06] text-balance"
-                      style={{ fontFamily: '"Playfair Display", Georgia, serif' }}
-                    >
+                    <h1 className="font-display font-extrabold text-4xl sm:text-5xl text-[var(--ink)] tracking-tight leading-[1.06] text-balance lining-nums tabular-nums">
                       {recap.meta.year} IN REVIEW
                     </h1>
                     <p className="text-xs sm:text-sm text-[var(--muted)] leading-relaxed">

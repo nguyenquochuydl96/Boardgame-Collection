@@ -240,10 +240,7 @@ export const PublicGroupPage: React.FC = () => {
                   <Sparkles className="w-3.5 h-3.5 shrink-0" />
                   <span>ANNUAL CHRONICLE · {latestRecapYear}</span>
                 </p>
-                <h2
-                  className="font-black text-xl sm:text-2xl text-[var(--ink)] tracking-tight leading-snug group-hover:text-[var(--accent)] transition-colors"
-                  style={{ fontFamily: '"Playfair Display", Georgia, serif' }}
-                >
+                <h2 className="font-display font-extrabold text-xl sm:text-2xl text-[var(--ink)] tracking-tight leading-snug group-hover:text-[var(--accent)] transition-colors lining-nums tabular-nums">
                   {latestRecapYear} in Review
                 </h2>
                 <p className="text-xs sm:text-sm text-[var(--muted)] leading-relaxed">
