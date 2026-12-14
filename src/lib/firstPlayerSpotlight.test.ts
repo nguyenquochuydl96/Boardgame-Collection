@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildSpotlightSequence } from './firstPlayerSpotlight';
 
-function createSeededRng(seed: number): () => number {
-  let state = seed >>> 0;
+function createEndingRng(winnerRoll: number, endingRoll: number): () => number {
+  let call = 0;
   return () => {
-    state = (1664525 * state + 1013904223) >>> 0;
-    return state / 0x100000000;
+    call += 1;
+    return call === 1 ? winnerRoll : endingRoll;
   };
 }
 
@@ -17,6 +17,8 @@ test('buildSpotlightSequence handles invalid, 0, and 1 player edge cases safely'
     delaysMs: [],
     steps: [],
     winnerIndex: -1,
+    endingStyle: 'direct',
+    lockInDelayMs: 0,
     totalDurationMs: 0,
   });
 
@@ -30,78 +32,80 @@ test('buildSpotlightSequence handles invalid, 0, and 1 player edge cases safely'
     delaysMs: [0],
     steps: [{ playerIndex: 0, delayMs: 0 }],
     winnerIndex: 0,
+    endingStyle: 'direct',
+    lockInDelayMs: 0,
     totalDurationMs: 0,
   });
 });
 
-test('buildSpotlightSequence sweeps circularly with smooth convex deceleration for 2 to 8 players', () => {
+test('buildSpotlightSequence supports both fakeout-creep and direct suspense endings deterministically', () => {
   for (const playerCount of [2, 3, 4, 5, 6, 8]) {
-    for (let seed = 1; seed <= 12; seed += 1) {
-      const previousIndex = seed % playerCount;
-      const result = buildSpotlightSequence(playerCount, {
-        rng: createSeededRng(seed * 97),
-        previousIndex,
-      });
+    for (let target = 0; target < playerCount; target += 1) {
+      const winnerRoll = (target + 0.3) / playerCount;
+      const previousIndex = (target + 1) % playerCount;
 
-      assert.ok(result.winnerIndex >= 0 && result.winnerIndex < playerCount);
-      assert.equal(result.indices[result.indices.length - 1], result.winnerIndex);
-      assert.equal(result.indices.length, result.delaysMs.length);
-      assert.equal(result.steps.length, result.indices.length);
+      for (const modeRoll of [0.2, 0.8]) {
+        const expectedEnding = modeRoll < 0.55 ? 'fakeout-creep' : 'direct';
+        const result = buildSpotlightSequence(playerCount, {
+          rng: createEndingRng(winnerRoll, modeRoll),
+          previousIndex,
+        });
 
-      // Step count in [14, 18] and total duration in [2800, 3200] ms
-      assert.ok(
-        result.delaysMs.length >= 14 && result.delaysMs.length <= 18,
-        `Expected 14-18 steps, got ${result.delaysMs.length}`
-      );
-      assert.ok(
-        result.totalDurationMs >= 2800 && result.totalDurationMs <= 3200,
-        `Expected totalDurationMs in [2800, 3200], got ${result.totalDurationMs}`
-      );
+        assert.equal(result.winnerIndex, target);
+        assert.equal(result.endingStyle, expectedEnding);
+        assert.equal(result.indices[result.indices.length - 1], target);
+        assert.equal(result.indices.length, result.delaysMs.length);
+        assert.equal(result.steps.length, result.indices.length);
 
-      // Starts away from previousIndex (and cleanly at (prev+1)%N when <= 5 players)
-      assert.notEqual(result.indices[0], previousIndex);
-      if (playerCount <= 5) {
-        assert.equal(result.indices[0], (previousIndex + 1) % playerCount);
-      }
-
-      // Strict clockwise circular sweep & strict convex deceleration
-      for (let i = 1; i < result.indices.length; i += 1) {
-        assert.notEqual(result.indices[i], result.indices[i - 1]);
-        assert.equal(
-          result.indices[i],
-          (result.indices[i - 1] + 1) % playerCount,
-          `Expected circular step at index ${i}`
+        assert.ok(
+          result.delaysMs.length >= 14 && result.delaysMs.length <= 18,
+          `Expected 14-18 steps, got ${result.delaysMs.length}`
         );
         assert.ok(
-          result.delaysMs[i] > result.delaysMs[i - 1],
-          `Expected strictly increasing delay at hop ${i}: ${result.delaysMs[i - 1]} -> ${result.delaysMs[i]}`
+          result.totalDurationMs >= 3000 && result.totalDurationMs <= 3800,
+          `Expected totalDurationMs in [3000, 3800], got ${result.totalDurationMs}`
         );
-        if (i >= 2) {
-          const prevDelta = result.delaysMs[i - 1] - result.delaysMs[i - 2];
-          const currDelta = result.delaysMs[i] - result.delaysMs[i - 1];
+
+        assert.notEqual(result.indices[0], previousIndex);
+        if (playerCount <= 5) {
+          assert.equal(result.indices[0], (previousIndex + 1) % playerCount);
+        }
+
+        // Strict clockwise circular sweep and monotonically increasing delays
+        for (let i = 1; i < result.indices.length; i += 1) {
+          assert.notEqual(result.indices[i], result.indices[i - 1]);
+          assert.equal(result.indices[i], (result.indices[i - 1] + 1) % playerCount);
+          assert.ok(result.delaysMs[i] > result.delaysMs[i - 1]);
+        }
+
+        if (expectedEnding === 'fakeout-creep') {
+          const freezeDelay = result.delaysMs[result.delaysMs.length - 1];
           assert.ok(
-            currDelta >= prevDelta,
-            `Expected convex deceleration delta at hop ${i}: ${prevDelta} -> ${currDelta}`
+            freezeDelay >= 650 && freezeDelay <= 750,
+            `Expected fakeout-creep suspense pause in [650, 750], got ${freezeDelay}`
           );
+          assert.equal(result.steps[result.steps.length - 2].isSuspensePause, true);
+          assert.ok(result.lockInDelayMs >= 340 && result.lockInDelayMs <= 400);
+        } else {
+          assert.ok(result.delaysMs[result.delaysMs.length - 1] >= 500);
+          assert.ok(result.lockInDelayMs >= 380);
+          assert.equal(result.steps[result.steps.length - 2].isSuspensePause, undefined);
         }
       }
-
-      // Opening delay ~90ms and final delay >= 440ms
-      assert.ok(result.delaysMs[0] >= 85 && result.delaysMs[0] <= 95);
-      assert.ok(result.delaysMs[result.delaysMs.length - 1] >= 440);
     }
   }
 });
 
-test('buildSpotlightSequence covers all players as winners when rng varies uniformly', () => {
+test('buildSpotlightSequence keeps winner distribution uniform independent of ending style', () => {
   const playerCount = 5;
-  const seenWinners = new Set<number>();
-
-  for (let i = 0; i < playerCount; i += 1) {
-    const fixedRng = () => (i + 0.25) / playerCount;
-    const seq = buildSpotlightSequence(playerCount, { rng: fixedRng });
-    seenWinners.add(seq.winnerIndex);
+  for (const modeRoll of [0.1, 0.9]) {
+    const seenWinners = new Set<number>();
+    for (let i = 0; i < playerCount; i += 1) {
+      const seq = buildSpotlightSequence(playerCount, {
+        rng: createEndingRng((i + 0.25) / playerCount, modeRoll),
+      });
+      seenWinners.add(seq.winnerIndex);
+    }
+    assert.equal(seenWinners.size, playerCount);
   }
-
-  assert.equal(seenWinners.size, playerCount);
 });

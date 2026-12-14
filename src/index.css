@@ -353,7 +353,7 @@
 }
 
 /* =========================================================================
-   Step 4 — Theatrical Stage Spotlight Cone, Pool, Dust Motes & Pop
+   Step 4 — Theatrical Stage Spotlight, Fake-out Suspense & Lock-in Climax
    ========================================================================= */
 @keyframes spotlightWinnerPop {
   0% {
@@ -373,7 +373,7 @@
     opacity: 0;
   }
   20% {
-    opacity: 0.9;
+    opacity: 0.95;
   }
   100% {
     transform: translateX(150%) skewX(-18deg);
@@ -384,7 +384,7 @@
 @keyframes stageDustFloat {
   0%,
   100% {
-    opacity: 0.38;
+    opacity: 0.35;
     transform: translateY(0) scale(0.95);
   }
   50% {
@@ -393,10 +393,132 @@
   }
 }
 
+@keyframes stageSuspensePulse {
+  0%,
+  100% {
+    opacity: 0.85;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes stageShockwaveRing {
+  0% {
+    transform: scale(0.96);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.08);
+    opacity: 0;
+  }
+}
+
+@keyframes stageEmitterFlash {
+  0% {
+    opacity: 0;
+    transform: translateX(-50%) scaleX(0.6);
+  }
+  20% {
+    opacity: 1;
+    transform: translateX(-50%) scaleX(1.35);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-50%) scaleX(1.1);
+  }
+}
+
+@keyframes stageSparkleBurst {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.4);
+  }
+  25% {
+    opacity: 1;
+    transform: translate(calc(var(--sx) * 0.45), calc(var(--sy) * 0.45)) scale(1.15);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--sx), var(--sy)) scale(0.3);
+  }
+}
+
+@keyframes stageBadgePop {
+  0% {
+    transform: scale(0.75);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes stageWinnerIdleGlow {
+  0%,
+  100% {
+    filter: brightness(1);
+  }
+  50% {
+    filter: brightness(1.05);
+  }
+}
+
 .spotlight-winner-card,
 .spotlight-winner-pop {
   transform: scale(1.02);
   animation: spotlightWinnerPop 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.stage-suspense-pulse {
+  animation: stageSuspensePulse 340ms ease-in-out infinite;
+}
+
+.stage-shockwave-ring {
+  position: absolute;
+  inset: -2px;
+  border-radius: 1rem;
+  border: 2px solid rgba(251, 191, 36, 0.9);
+  box-shadow: 0 0 18px rgba(251, 146, 60, 0.55);
+  pointer-events: none;
+  animation: stageShockwaveRing 550ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.stage-emitter-flash {
+  position: absolute;
+  top: -1px;
+  left: 50%;
+  width: 72px;
+  height: 10px;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, rgba(255, 255, 255, 0.95) 0%, rgba(251, 191, 36, 0.75) 50%, transparent 100%);
+  filter: blur(2px);
+  animation: stageEmitterFlash 450ms ease-out forwards;
+}
+
+.stage-sparkle-dot {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: #fde68a;
+  box-shadow: 0 0 8px rgba(251, 191, 36, 0.95);
+  animation: stageSparkleBurst 700ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.stage-badge-pop {
+  animation: stageBadgePop 360ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.stage-winner-idle-glow {
+  animation: stageWinnerIdleGlow 3s ease-in-out 450ms infinite;
 }
 
 .stage-spotlight-cone,
@@ -407,11 +529,12 @@
   clip-path: polygon(34% 0%, 66% 0%, 100% 100%, 0% 100%);
 }
 
+/* Searchlight beam while scanning (softer white-warm) */
 .stage-spotlight-cone {
   background: linear-gradient(
     to bottom,
-    rgba(245, 158, 11, 0.18) 0%,
-    rgba(251, 146, 60, 0.06) 62%,
+    rgba(245, 158, 11, 0.14) 0%,
+    rgba(253, 230, 138, 0.05) 60%,
     transparent 100%
   );
 }
@@ -419,17 +542,18 @@
 .dark .stage-spotlight-cone {
   background: linear-gradient(
     to bottom,
-    rgba(251, 146, 60, 0.24) 0%,
-    rgba(251, 146, 60, 0.08) 62%,
+    rgba(255, 250, 235, 0.2) 0%,
+    rgba(253, 224, 71, 0.07) 60%,
     transparent 100%
   );
 }
 
+/* Lock-in winner beam (vivid warm golden-amber) */
 .stage-spotlight-cone-winner {
   background: linear-gradient(
     to bottom,
-    rgba(245, 158, 11, 0.24) 0%,
-    rgba(251, 146, 60, 0.09) 65%,
+    rgba(245, 158, 11, 0.3) 0%,
+    rgba(251, 146, 60, 0.12) 66%,
     transparent 100%
   );
 }
@@ -437,8 +561,8 @@
 .dark .stage-spotlight-cone-winner {
   background: linear-gradient(
     to bottom,
-    rgba(251, 191, 36, 0.32) 0%,
-    rgba(251, 146, 60, 0.11) 66%,
+    rgba(251, 191, 36, 0.38) 0%,
+    rgba(251, 146, 60, 0.14) 68%,
     transparent 100%
   );
 }
@@ -453,7 +577,7 @@
 .stage-spotlight-pool {
   background: radial-gradient(
     circle at 50% 38%,
-    rgba(251, 146, 60, 0.15) 0%,
+    rgba(253, 224, 71, 0.12) 0%,
     transparent 68%
   );
 }
@@ -461,7 +585,7 @@
 .dark .stage-spotlight-pool {
   background: radial-gradient(
     circle at 50% 38%,
-    rgba(251, 146, 60, 0.22) 0%,
+    rgba(254, 243, 199, 0.18) 0%,
     transparent 70%
   );
 }
@@ -469,17 +593,17 @@
 .stage-spotlight-pool-winner {
   background: radial-gradient(
     circle at 50% 38%,
-    rgba(245, 158, 11, 0.22) 0%,
-    transparent 70%
+    rgba(245, 158, 11, 0.28) 0%,
+    transparent 72%
   );
 }
 
 .dark .stage-spotlight-pool-winner {
   background: radial-gradient(
     circle at 50% 38%,
-    rgba(251, 191, 36, 0.3) 0%,
-    rgba(251, 146, 60, 0.1) 42%,
-    transparent 72%
+    rgba(251, 191, 36, 0.36) 0%,
+    rgba(251, 146, 60, 0.12) 45%,
+    transparent 74%
   );
 }
 
@@ -510,7 +634,7 @@
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(255, 255, 255, 0.45) 50%,
+    rgba(255, 255, 255, 0.48) 50%,
     transparent 100%
   );
   animation: spotlightShimmerOnce 780ms ease-out 60ms 1 forwards;
@@ -520,7 +644,7 @@
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(255, 232, 214, 0.3) 50%,
+    rgba(255, 232, 214, 0.34) 50%,
     transparent 100%
   );
 }
@@ -531,11 +655,17 @@
     animation: none !important;
     transform: scale(1.02);
   }
-  .spotlight-winner-shimmer::after {
+  .spotlight-winner-shimmer::after,
+  .stage-shockwave-ring,
+  .stage-emitter-flash,
+  .stage-sparkle-dot {
     animation: none !important;
     opacity: 0 !important;
   }
-  .stage-dust-mote {
+  .stage-dust-mote,
+  .stage-suspense-pulse,
+  .stage-badge-pop,
+  .stage-winner-idle-glow {
     animation: none !important;
   }
 }

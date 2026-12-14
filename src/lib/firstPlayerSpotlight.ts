@@ -1,6 +1,9 @@
+export type SpotlightEndingStyle = 'direct' | 'fakeout-creep';
+
 export interface SpotlightStep {
   playerIndex: number;
   delayMs: number;
+  isSuspensePause?: boolean;
 }
 
 export interface SpotlightSequence {
@@ -8,6 +11,8 @@ export interface SpotlightSequence {
   delaysMs: number[];
   steps: SpotlightStep[];
   winnerIndex: number;
+  endingStyle: SpotlightEndingStyle;
+  lockInDelayMs: number;
   totalDurationMs: number;
 }
 
@@ -16,29 +21,39 @@ export interface BuildSpotlightOptions {
   previousIndex?: number;
 }
 
-/**
- * Smooth convex ease-out delay curves (~3.05s–3.17s) across 14–18 steps.
- * Every adjacent delta grows monotonically for crisp deceleration into the winner.
- */
-const DELAY_TABLES: Record<number, readonly number[]> = {
-  14: [90, 96, 104, 114, 127, 144, 165, 191, 222, 259, 302, 352, 409, 473],
-  15: [90, 94, 99, 106, 115, 127, 142, 161, 184, 212, 246, 287, 336, 394, 462],
-  16: [90, 92, 95, 99, 105, 113, 123, 136, 153, 174, 201, 235, 277, 329, 392, 467],
-  17: [90, 91, 93, 96, 100, 106, 114, 124, 137, 153, 174, 201, 235, 277, 328, 389, 461],
-  18: [88, 89, 90, 92, 95, 99, 104, 111, 120, 131, 146, 166, 192, 225, 266, 316, 376, 448],
+const DIRECT_LOCK_IN_MS = 420;
+const FAKEOUT_LOCK_IN_MS = 370;
+
+const DIRECT_DELAY_TABLES: Record<number, readonly number[]> = {
+  14: [85, 88, 93, 100, 110, 123, 140, 162, 190, 226, 272, 330, 415, 560],
+  15: [85, 87, 91, 97, 105, 116, 130, 148, 171, 200, 237, 285, 348, 425, 560],
+  16: [85, 86, 89, 94, 101, 110, 122, 137, 156, 180, 210, 248, 296, 358, 435, 560],
+  17: [84, 85, 87, 91, 97, 105, 115, 128, 144, 164, 189, 220, 259, 308, 368, 442, 560],
+  18: [84, 85, 86, 89, 94, 101, 110, 121, 135, 152, 173, 199, 231, 270, 318, 376, 448, 560],
+};
+
+const FAKEOUT_DELAY_TABLES: Record<number, readonly number[]> = {
+  14: [85, 88, 93, 100, 109, 121, 136, 155, 179, 209, 246, 292, 355, 700],
+  15: [85, 87, 91, 97, 105, 115, 128, 144, 164, 189, 220, 258, 305, 365, 700],
+  16: [85, 86, 89, 94, 101, 110, 121, 135, 152, 173, 199, 231, 270, 318, 378, 700],
+  17: [84, 85, 87, 91, 97, 105, 115, 127, 142, 160, 182, 209, 242, 282, 330, 388, 700],
+  18: [84, 85, 86, 89, 94, 101, 110, 121, 134, 150, 170, 194, 223, 258, 300, 350, 408, 700],
 };
 
 const CANDIDATE_STEP_COUNTS = [16, 15, 17, 14, 18] as const;
 
+function clampUnit(raw: number): number {
+  return Number.isFinite(raw) ? Math.min(Math.max(raw, 0), 0.999999999999) : 0;
+}
+
 function randomInt(max: number, rng: () => number): number {
-  const raw = rng();
-  const clamped = Number.isFinite(raw) ? Math.min(Math.max(raw, 0), 0.999999999999) : 0;
-  return Math.floor(clamped * max);
+  return Math.floor(clampUnit(rng()) * max);
 }
 
 /**
- * Generates a clockwise circular Tabletop Spotlight sweep (~2.8s–3.2s)
- * landing on a uniformly chosen winnerIndex with smooth convex deceleration.
+ * Generates a clockwise circular Tabletop Spotlight sweep (~3.0s–3.6s) with
+ * two unpredictable suspense endings (`direct` vs `fakeout-creep`), uniform
+ * winner selection, and exact final lock-in glide duration.
  */
 export function buildSpotlightSequence(
   playerCount: number,
@@ -50,6 +65,8 @@ export function buildSpotlightSequence(
       delaysMs: [],
       steps: [],
       winnerIndex: -1,
+      endingStyle: 'direct',
+      lockInDelayMs: 0,
       totalDurationMs: 0,
     };
   }
@@ -60,12 +77,16 @@ export function buildSpotlightSequence(
       delaysMs: [0],
       steps: [{ playerIndex: 0, delayMs: 0 }],
       winnerIndex: 0,
+      endingStyle: 'direct',
+      lockInDelayMs: 0,
       totalDurationMs: 0,
     };
   }
 
   const rng = options?.rng ?? Math.random;
   const winnerIndex = randomInt(playerCount, rng);
+  const endingStyle: SpotlightEndingStyle =
+    clampUnit(rng()) < 0.55 ? 'fakeout-creep' : 'direct';
 
   const prev =
     options?.previousIndex !== undefined &&
@@ -97,7 +118,14 @@ export function buildSpotlightSequence(
     }
   }
 
-  const delaysMs = [...DELAY_TABLES[stepCount]];
+  const lockInDelayMs =
+    endingStyle === 'fakeout-creep' ? FAKEOUT_LOCK_IN_MS : DIRECT_LOCK_IN_MS;
+  const delaysMs = [
+    ...(endingStyle === 'fakeout-creep'
+      ? FAKEOUT_DELAY_TABLES[stepCount]
+      : DIRECT_DELAY_TABLES[stepCount]),
+  ];
+
   const indices: number[] = new Array(stepCount);
   for (let i = 0; i < stepCount; i += 1) {
     indices[i] = (startIndex + i) % playerCount;
@@ -106,13 +134,21 @@ export function buildSpotlightSequence(
   const steps: SpotlightStep[] = indices.map((playerIndex, i) => ({
     playerIndex,
     delayMs: delaysMs[i],
+    ...(endingStyle === 'fakeout-creep' && i === stepCount - 2
+      ? { isSuspensePause: true }
+      : {}),
   }));
+
+  const totalDurationMs =
+    delaysMs.slice(1).reduce((sum, d) => sum + d, 0) + lockInDelayMs;
 
   return {
     indices,
     delaysMs,
     steps,
     winnerIndex,
-    totalDurationMs: delaysMs.reduce((sum, d) => sum + d, 0),
+    endingStyle,
+    lockInDelayMs,
+    totalDurationMs,
   };
 }
