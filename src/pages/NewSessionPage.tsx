@@ -59,7 +59,6 @@ import { enqueueAchievementToast } from '../lib/achievementNotifications';
 import { pushVaultToCloud } from '../lib/supabaseSync';
 import { saveMediaImage } from '../lib/mediaStorage';
 import { useSmartBack } from '../hooks/useSmartBack';
-import { PickerItem } from '../components/picker/MysteryCardShuffle';
 import { GameCoverImage } from '../components/game/GameCoverImage';
 
 import { SessionLiveTimer, formatTimer } from '../components/session/wizard/SessionLiveTimer';
@@ -755,15 +754,6 @@ export const NewSessionPage: React.FC = () => {
     [selectedPlayerIds, allAvailablePlayers]
   );
 
-  const playerPickerItems: PickerItem[] = useMemo(() => {
-    return activeSessionPlayers.map((p) => ({
-      id: p.id,
-      name: p.name,
-      avatar: p.avatar,
-      color: p.color,
-    }));
-  }, [activeSessionPlayers]);
-
   // Keep firstPlayerId strictly within the active player roster (prevent ghost first player)
   useEffect(() => {
     if (restoring || restoringRef.current) return;
@@ -771,10 +761,6 @@ export const NewSessionPage: React.FC = () => {
       setFirstPlayerId(undefined);
     }
   }, [selectedPlayerIds, firstPlayerId, restoring]);
-
-  const firstPlayerObj = useMemo(() => {
-    return activeSessionPlayers.find((p) => p.id === firstPlayerId);
-  }, [activeSessionPlayers, firstPlayerId]);
 
   // One canonical resolver keeps wizard output consistent with edit/import paths.
   const computedPlayerScores: PlayerScore[] = useMemo(() => {
@@ -1337,20 +1323,11 @@ export const NewSessionPage: React.FC = () => {
             {/* STEP 4: WHO GOES FIRST? */}
             {currentStep === 4 && (
               <Step4FirstPlayer
-                isRematchMode={isRematchMode}
-                selectedGame={selectedGame}
                 activeSessionPlayers={activeSessionPlayers}
-                location={location}
-                firstPlayerAnimStyle={firstPlayerAnimStyle}
-                setFirstPlayerAnimStyle={setFirstPlayerAnimStyle}
-                playerPickerItems={playerPickerItems}
                 firstPlayerId={firstPlayerId}
-                firstPlayerMethod={firstPlayerMethod}
                 setFirstPlayerId={setFirstPlayerId}
                 setFirstPlayerMethod={setFirstPlayerMethod}
-                firstPlayerObj={firstPlayerObj}
                 onBackToStep3={() => setCurrentStep(3)}
-                onContinueToStep5={() => setCurrentStep(5)}
               />
             )}
 

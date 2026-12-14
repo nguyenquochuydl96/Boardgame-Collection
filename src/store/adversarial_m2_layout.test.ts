@@ -223,36 +223,41 @@ test('CHALLENGE 5.1: StatsPage date filter wraps cleanly and charts are horizont
 // ============================================================================
 // CHALLENGE 6: NewSessionPage Step 4 & Player Score Row Fit
 // ============================================================================
-test('CHALLENGE 6.1: NewSessionPage Step 4 tabs use responsive 3-col grid and step cards have responsive padding', () => {
-  let sessionPage = readSourceFile('pages/NewSessionPage.tsx');
+test('CHALLENGE 6.1: NewSessionPage Step 4 uses responsive 2-col Tabletop Spotlight grid and step cards have responsive padding', () => {
+  const step4File = readSourceFile('components/session/wizard/Step4FirstPlayer.tsx');
+  const sessionPage = readSourceFile('pages/NewSessionPage.tsx');
+
+  // Verify Step 4 uses responsive 2-col player grid on mobile
+  assert.ok(
+    step4File.includes('grid grid-cols-2 gap-2.5 sm:gap-3'),
+    'Step 4 Tabletop Spotlight must use responsive 2-column mobile grid'
+  );
+
+  // Verify player names truncate safely inside min-w-0 cards
+  assert.ok(
+    step4File.includes('truncate w-full') && step4File.includes('min-w-0'),
+    'Step 4 player cards must guard long names with min-w-0 and truncate'
+  );
+
+  // Verify Tabletop Spotlight controls and badge copy
+  assert.ok(
+    step4File.includes('Pick Random') &&
+      step4File.includes('Re-roll') &&
+      step4File.includes('GOES FIRST'),
+    'Step 4 must render Tabletop Spotlight actions and GOES FIRST badge'
+  );
+
+  // Verify step cards have responsive p-4 sm:p-6 md:p-8
+  let combinedWizard = sessionPage;
   const wizardDir = path.join(SRC_DIR, 'components/session/wizard');
   if (fs.existsSync(wizardDir)) {
     fs.readdirSync(wizardDir).forEach((f) => {
       if (f.endsWith('.tsx') || f.endsWith('.ts')) {
-        sessionPage += fs.readFileSync(path.join(wizardDir, f), 'utf8');
+        combinedWizard += fs.readFileSync(path.join(wizardDir, f), 'utf8');
       }
     });
   }
-
-  // Verify Step 4 first player tabs use grid grid-cols-2 (LuckyWheel removed)
-  assert.ok(
-    sessionPage.includes('grid grid-cols-2 gap-1 sm:gap-1.5'),
-    'Step 4 first player tabs must use responsive 2-column grid (grid grid-cols-2)'
-  );
-
-  // Verify labels have truncate
-  assert.ok(
-    sessionPage.includes('<span className="truncate">Card Shuffle</span>') ||
-    sessionPage.includes('<span className="truncate">Card</span>'),
-    'Step 4 Card tab must have truncate'
-  );
-  assert.ok(
-    sessionPage.includes('<span className="truncate">Manual</span>'),
-    'Step 4 Manual tab must have truncate'
-  );
-
-  // Verify step cards have responsive p-4 sm:p-6 md:p-8
-  const cardPaddingMatches = sessionPage.match(/p-4 sm:p-6 md:p-8/g);
+  const cardPaddingMatches = combinedWizard.match(/p-4 sm:p-6 md:p-8/g);
   assert.ok(
     cardPaddingMatches && cardPaddingMatches.length >= 6,
     `NewSessionPage step cards must use responsive padding (found ${cardPaddingMatches?.length ?? 0} matches)`

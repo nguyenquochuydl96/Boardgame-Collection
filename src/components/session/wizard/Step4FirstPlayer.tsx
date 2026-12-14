@@ -1,354 +1,270 @@
-import React, { useMemo, useState } from 'react';
-import { ArrowLeft, Flag, Zap, Trophy, Dices } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Flag, RotateCcw, Sparkles } from 'lucide-react';
 import { Card } from '../../ui/Card';
 import { Button } from '../../ui/Button';
-import { MysteryCardShuffle, PickerItem } from '../../picker/MysteryCardShuffle';
 import { PlayerAvatar } from '../../player/PlayerAvatar';
 import { cn } from '../../ui/cn';
-import { BoardGame, Player, FirstPlayerMethod } from '../../../types';
-import { findPreviousLoser, findPreviousWinner } from '../../../lib/utils';
-import { useSessionStore } from '../../../store/useSessionStore';
-import { useGameStore } from '../../../store/useGameStore';
+import { FirstPlayerMethod, Player } from '../../../types';
+import { buildSpotlightSequence } from '../../../lib/firstPlayerSpotlight';
 
 interface Step4FirstPlayerProps {
-  isRematchMode: boolean;
-  selectedGame?: BoardGame;
   activeSessionPlayers: Player[];
-  location: string;
-  firstPlayerAnimStyle: 'card_shuffle' | 'manual' | string;
-  setFirstPlayerAnimStyle: (style: any) => void;
-  playerPickerItems: PickerItem[];
   firstPlayerId?: string;
-  firstPlayerMethod: FirstPlayerMethod;
   setFirstPlayerId: (id: string) => void;
   setFirstPlayerMethod: (method: FirstPlayerMethod) => void;
-  firstPlayerObj?: Player;
   onBackToStep3: () => void;
-  onContinueToStep5: () => void;
 }
 
 export const Step4FirstPlayer: React.FC<Step4FirstPlayerProps> = React.memo(
   ({
-    isRematchMode,
-    selectedGame,
     activeSessionPlayers,
-    location,
-    firstPlayerAnimStyle,
-    setFirstPlayerAnimStyle,
-    playerPickerItems,
     firstPlayerId,
-    firstPlayerMethod,
     setFirstPlayerId,
     setFirstPlayerMethod,
-    firstPlayerObj: _firstPlayerObj,
     onBackToStep3,
-    onContinueToStep5,
   }) => {
-    const sessions = useSessionStore((s) => s.sessions);
-    const games = useGameStore((s) => s.games);
-    const gamesById = useMemo(
-      () => new Map(games.map((game) => [game.id, game])),
-      [games]
+    const [isSpinning, setIsSpinning] = useState(false);
+    const [activeSpotlightIdx, setActiveSpotlightIdx] = useState<number | null>(null);
+    const timeoutsRef = useRef<number[]>([]);
+
+    const clearSpotlightTimers = useCallback(() => {
+      if (timeoutsRef.current.length > 0) {
+        timeoutsRef.current.forEach((id) => window.clearTimeout(id));
+        timeoutsRef.current = [];
+      }
+    }, []);
+
+    const playerIdsKey = useMemo(
+      () => activeSessionPlayers.map((p) => p.id).join('|'),
+      [activeSessionPlayers]
     );
-    const [ruleReason, setRuleReason] = useState<string | null>(null);
 
-    const handleSelectPreviousLoser = () => {
-      const res = findPreviousLoser(activeSessionPlayers, sessions, selectedGame?.id, gamesById);
-      if (res) {
-        setFirstPlayerId(res.player.id);
-        setFirstPlayerMethod('previous_loser');
-        setRuleReason(`${res.player.name} — ${res.reason}`);
-      } else {
-        const randomPlayer = activeSessionPlayers[Math.floor(Math.random() * activeSessionPlayers.length)];
-        if (randomPlayer) {
-          setFirstPlayerId(randomPlayer.id);
-          setFirstPlayerMethod('previous_loser');
-          setRuleReason(`${randomPlayer.name} (no prior session found — picked randomly)`);
+    // Cancel any running spotlight timers on roster change or unmount
+    useEffect(() => {
+      clearSpotlightTimers();
+      setIsSpinning(false);
+      setActiveSpotlightIdx(null);
+
+      return () => {
+        clearSpotlightTimers();
+      };
+    }, [playerIdsKey, clearSpotlightTimers]);
+
+    // Auto-assign solo player cleanly without extra click
+    useEffect(() => {
+      if (activeSessionPlayers.length === 1) {
+        const solo = activeSessionPlayers[0];
+        if (solo && firstPlayerId !== solo.id) {
+          setFirstPlayerId(solo.id);
+          setFirstPlayerMethod('manual');
         }
       }
+    }, [activeSessionPlayers, firstPlayerId, setFirstPlayerId, setFirstPlayerMethod]);
+
+    const handleManualSelect = (playerId: string) => {
+      if (isSpinning) return;
+      setFirstPlayerId(playerId);
+      setFirstPlayerMethod('manual');
     };
 
-    const handleSelectPreviousWinner = () => {
-      const res = findPreviousWinner(activeSessionPlayers, sessions, selectedGame?.id);
-      if (res) {
-        setFirstPlayerId(res.player.id);
-        setFirstPlayerMethod('previous_winner');
-        setRuleReason(`${res.player.name} — ${res.reason}`);
-      } else {
-        const randomPlayer = activeSessionPlayers[Math.floor(Math.random() * activeSessionPlayers.length)];
-        if (randomPlayer) {
-          setFirstPlayerId(randomPlayer.id);
-          setFirstPlayerMethod('previous_winner');
-          setRuleReason(`${randomPlayer.name} (no prior session found — picked randomly)`);
-        }
-      }
-    };
+    const handlePickRandom = () => {
+      if (isSpinning || activeSessionPlayers.length < 2) return;
+      clearSpotlightTimers();
 
-    const handleRandomPick = () => {
-      const randomPlayer = activeSessionPlayers[Math.floor(Math.random() * activeSessionPlayers.length)];
-      if (randomPlayer) {
-        setFirstPlayerId(randomPlayer.id);
+      const existingIdx = activeSessionPlayers.findIndex((p) => p.id === firstPlayerId);
+      const sequence = buildSpotlightSequence(activeSessionPlayers.length, {
+        previousIndex: existingIdx >= 0 ? existingIdx : undefined,
+      });
+
+      const winner = activeSessionPlayers[sequence.winnerIndex];
+      if (!winner) return;
+
+      const prefersReducedMotion =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      if (prefersReducedMotion || sequence.steps.length <= 1) {
+        setFirstPlayerId(winner.id);
         setFirstPlayerMethod('random_wheel');
-        setRuleReason(`Randomly picked: ${randomPlayer.name}`);
+        return;
+      }
+
+      setIsSpinning(true);
+      setActiveSpotlightIdx(sequence.steps[0].playerIndex);
+
+      let elapsedMs = 0;
+      for (let i = 1; i < sequence.steps.length; i += 1) {
+        const step = sequence.steps[i];
+        elapsedMs += step.delayMs;
+        const isFinal = i === sequence.steps.length - 1;
+
+        const timerId = window.setTimeout(() => {
+          if (isFinal) {
+            timeoutsRef.current = [];
+            setActiveSpotlightIdx(null);
+            setIsSpinning(false);
+            setFirstPlayerId(winner.id);
+            setFirstPlayerMethod('random_wheel');
+          } else {
+            setActiveSpotlightIdx(step.playerIndex);
+          }
+        }, elapsedMs);
+
+        timeoutsRef.current.push(timerId);
       }
     };
+
+    const playerCount = activeSessionPlayers.length;
+    const useThreeColsDesktop = playerCount === 3 || playerCount >= 5;
 
     return (
-      <Card className="p-4 sm:p-6 md:p-8 space-y-6">
-        {isRematchMode && (
-          <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-500/15 via-purple-500/15 to-transparent border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[var(--ink)]">
-            <div className="flex items-center gap-2.5">
-              <span className="text-xl">🔄</span>
-              <span>
-                <strong className="text-[var(--warn)]">Rematch:</strong> Kept <strong>{selectedGame?.name}</strong>, <strong>{activeSessionPlayers.length} players</strong> and venue <strong>{location}</strong>. Draw cards or choose manually to pick a first player!
-              </span>
-            </div>
-            <span className="font-mono text-[var(--good)] font-bold shrink-0 flex items-center gap-1">
-              <span>⏱️</span> New timer running
-            </span>
-          </div>
-        )}
-
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-[var(--text-primary)] flex items-center gap-2.5">
-              <Flag className="w-6 h-6 text-amber-500 shrink-0" />
-              Step 4 — Who Goes First?
-            </h1>
-            <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-1">
-              Shuffle mystery cards or choose tabletop house rules for {activeSessionPlayers.length} players
-            </p>
-          </div>
-
-          {/* Mode Selector Tabs */}
-          <div className="grid grid-cols-2 gap-1 sm:gap-1.5 p-1 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] w-full sm:w-auto shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                setFirstPlayerAnimStyle('card_shuffle');
-                setRuleReason(null);
-              }}
-              className={cn(
-                'px-2.5 sm:px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1 sm:gap-1.5 select-none text-center',
-                firstPlayerAnimStyle !== 'manual'
-                  ? 'bg-amber-500/20 border border-amber-500/40 text-amber-950 dark:text-amber-200 font-extrabold shadow-sm'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              )}
-            >
-              <span>🎴</span>
-              <span className="truncate">Card Shuffle</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setFirstPlayerAnimStyle('manual');
-                setRuleReason(null);
-              }}
-              className={cn(
-                'px-2.5 sm:px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1 sm:gap-1.5 select-none text-center',
-                firstPlayerAnimStyle === 'manual'
-                  ? 'bg-[var(--accent-glow)] border border-[var(--border-glow)] text-[var(--ink)] font-extrabold shadow-sm'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              )}
-            >
-              <span>✋</span>
-              <span className="truncate">Manual</span>
-            </button>
-          </div>
+      <Card className="p-4 sm:p-6 md:p-8 space-y-5">
+        <div className="space-y-1">
+          <h1 className="font-display font-extrabold text-2xl sm:text-3xl tracking-tight text-[var(--ink)] flex items-center gap-2.5">
+            <Flag className="w-6 h-6 text-[var(--accent)] shrink-0" />
+            Step 4 — Who Goes First?
+          </h1>
+          <p className="text-xs sm:text-sm text-[var(--muted)]">
+            {playerCount <= 1
+              ? 'Confirm starting player before entering scores.'
+              : `Tap any player to choose manually, or spin the spotlight for ${playerCount} players.`}
+          </p>
         </div>
 
-        {/* Main Interactive Stage */}
-        {activeSessionPlayers.length === 0 ? (
-          <div className="p-8 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-center space-y-3">
-            <span className="text-3xl">⚠️</span>
-            <h3 className="font-bold text-base text-[var(--text-primary)]">No players at the table yet</h3>
-            <p className="text-xs text-[var(--text-secondary)] max-w-sm mx-auto">
-              Please return to Step 3 and select at least 1 player for this session.
+        {playerCount === 0 ? (
+          <div className="p-6 rounded-2xl bg-[var(--card-2)] border border-[var(--line)] text-center space-y-3">
+            <h3 className="font-display font-bold text-base text-[var(--ink)]">
+              No players at the table yet
+            </h3>
+            <p className="text-xs text-[var(--muted)] max-w-sm mx-auto">
+              Return to Step 3 and select at least 1 player for this session.
             </p>
             <Button variant="secondary" size="sm" onClick={onBackToStep3}>
               <ArrowLeft className="w-4 h-4 mr-1" /> Back to Step 3
             </Button>
           </div>
-        ) : activeSessionPlayers.length === 1 ? (
-          <div className="p-6 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-center space-y-4">
-            <div className="inline-flex items-center gap-3 p-3 rounded-2xl bg-amber-500/15 border border-amber-500/40">
-              <PlayerAvatar
-                avatar={activeSessionPlayers[0].avatar}
-                name={activeSessionPlayers[0].name}
-                color={activeSessionPlayers[0].color}
-                size="md"
-              />
-              <div className="text-left">
-                <span className="text-[10px] uppercase font-bold text-amber-500">Solo Mode</span>
-                <p className="font-bold text-[var(--text-primary)] text-sm">{activeSessionPlayers[0].name} goes first</p>
+        ) : playerCount === 1 ? (
+          <div className="flex justify-center py-2">
+            <div className="w-full max-w-[220px] flex flex-col items-center justify-center text-center gap-2.5 px-4 py-4 rounded-2xl border border-[var(--accent)] ring-2 ring-[var(--accent)]/35 bg-gradient-to-b from-[var(--accent)]/15 via-[var(--accent)]/6 to-[var(--card)] dark:from-[var(--accent)]/22 dark:via-[var(--accent)]/10 dark:to-[var(--card-2)] shadow-[0_10px_26px_-10px_rgba(229,115,79,0.45)]">
+              <div className="rounded-full ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-[var(--card)]">
+                <PlayerAvatar player={activeSessionPlayers[0]} size="md" />
               </div>
-            </div>
-            <div>
-              <Button variant="primary" onClick={onContinueToStep5}>
-                Continue to Score Entry (Step 5) 👉
-              </Button>
-            </div>
-          </div>
-        ) : firstPlayerAnimStyle === 'manual' ? (
-          /* TAB 2: MANUAL & HOUSE RULES STAGE (ISOLATED) */
-          <div className="p-4 sm:p-6 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-6">
-            <div className="text-center space-y-2">
-              <div className="w-12 h-12 rounded-2xl bg-amber-500/15 text-amber-500 flex items-center justify-center mx-auto shadow-inner">
-                <Flag className="w-6 h-6" />
-              </div>
-              <h3 className="font-bold text-base text-[var(--text-primary)]">
-                Manually Assign First Player
-              </h3>
-              <p className="text-xs text-[var(--text-secondary)] max-w-md mx-auto">
-                Select a player directly or use tabletop house rules from recent match history
-              </p>
-            </div>
-
-            {/* Quick Tabletop House Rules */}
-            <div className="p-3.5 rounded-xl bg-[var(--card)] border border-[var(--line)] space-y-2.5">
-              <div className="flex items-center justify-between text-xs font-semibold text-[var(--muted)]">
-                <span>Tabletop House Rules:</span>
-                {ruleReason && (
-                  <span className="text-[11px] text-amber-700 dark:text-amber-300 font-bold truncate max-w-[280px]">
-                    {ruleReason}
-                  </span>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={handleSelectPreviousLoser}
-                  className={cn(
-                    'p-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2',
-                    firstPlayerMethod === 'previous_loser'
-                      ? 'bg-amber-500/20 border-amber-400 text-amber-950 dark:text-amber-200 shadow-sm'
-                      : 'bg-[var(--card-2)] border-[var(--line)] text-[var(--ink-2)] hover:text-[var(--ink)] hover:border-[var(--line-2)]'
-                  )}
-                >
-                  <Zap className="w-4 h-4 text-amber-500 shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold truncate">Previous Loser</p>
-                    <p className="text-[10px] text-[var(--muted)] truncate">Last place in previous match</p>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleSelectPreviousWinner}
-                  className={cn(
-                    'p-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2',
-                    firstPlayerMethod === 'previous_winner'
-                      ? 'bg-amber-500/20 border-amber-400 text-amber-950 dark:text-amber-200 shadow-sm'
-                      : 'bg-[var(--card-2)] border-[var(--line)] text-[var(--ink-2)] hover:text-[var(--ink)] hover:border-[var(--line-2)]'
-                  )}
-                >
-                  <Trophy className="w-4 h-4 text-amber-500 shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold truncate">Previous Winner</p>
-                    <p className="text-[10px] text-[var(--muted)] truncate">Winner of previous match</p>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleRandomPick}
-                  className={cn(
-                    'p-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2',
-                    firstPlayerMethod === 'random_wheel'
-                      ? 'bg-amber-500/20 border-amber-400 text-amber-950 dark:text-amber-200 shadow-sm'
-                      : 'bg-[var(--card-2)] border-[var(--line)] text-[var(--ink-2)] hover:text-[var(--ink)] hover:border-[var(--line-2)]'
-                  )}
-                >
-                  <Dices className="w-4 h-4 text-amber-500 shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold truncate">Random Pick</p>
-                    <p className="text-[10px] text-[var(--muted)] truncate">Pick one player at random</p>
-                  </div>
-                </button>
-              </div>
-            </div>
-
-            {/* Direct Player Selection Chips */}
-            <div className="space-y-2">
-              <span className="text-xs font-semibold text-[var(--muted)] block text-center">
-                Or click directly to assign:
+              <span className="font-display font-bold text-sm text-[var(--ink)] truncate w-full">
+                {activeSessionPlayers[0].name}
               </span>
-              <div className="flex flex-wrap justify-center gap-2.5">
-                {activeSessionPlayers.map((p) => {
-                  const isChosen = firstPlayerId === p.id;
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => {
-                        setFirstPlayerId(p.id);
-                        setFirstPlayerMethod('manual');
-                        setRuleReason(null);
-                      }}
-                      className={cn(
-                        'flex items-center gap-2.5 px-3.5 py-2 rounded-xl border text-xs font-bold transition-all cursor-pointer',
-                        isChosen
-                          ? 'bg-amber-500/25 border-amber-400 text-[var(--ink)] shadow-lg ring-2 ring-amber-400/30'
-                          : 'bg-[var(--card)] border-[var(--line)] text-[var(--ink-2)] hover:text-[var(--ink)] hover:border-[var(--line-2)]'
-                      )}
-                    >
-                      <PlayerAvatar
-                        avatar={p.avatar}
-                        name={p.name}
-                        color={p.color}
-                        size="sm"
-                      />
-                      <span>{p.name}</span>
-                      {isChosen && (
-                        <span className="font-mono font-black text-[10px] px-1.5 py-0.5 rounded bg-amber-400 text-[#161311]">
-                          1ST
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--accent)] text-[var(--accent-ink)] text-[10px] font-extrabold uppercase tracking-wider shadow-xs">
+                <Sparkles className="w-2.5 h-2.5" />
+                GOES FIRST
+              </span>
             </div>
-
-            {/* Action continue button when player selected */}
-            {firstPlayerId && (
-              <div className="pt-4 border-t border-[var(--line)] flex justify-center">
-                <Button
-                  variant="primary"
-                  onClick={onContinueToStep5}
-                  className="bg-amber-500 hover:bg-amber-400 text-[#161311] font-extrabold shadow-lg px-6"
-                >
-                  Enter Scores 👉
-                </Button>
-              </div>
-            )}
           </div>
         ) : (
-          /* TAB 1: CARD SHUFFLE STAGE (100% CLEAN - ZERO DUPLICATION) */
-          <div className="p-4 sm:p-6 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex flex-col items-center justify-center min-h-[380px] relative overflow-hidden">
-            <MysteryCardShuffle
-              items={playerPickerItems}
-              onSelect={(winner) => {
-                setFirstPlayerId(winner.id);
-                setFirstPlayerMethod('random_wheel');
-              }}
-              mode="first_player"
-            />
+          <div className="space-y-4">
+            <div
+              className={cn(
+                'grid grid-cols-2 gap-2.5 sm:gap-3 p-0.5',
+                useThreeColsDesktop ? 'sm:grid-cols-3' : 'sm:grid-cols-2'
+              )}
+            >
+              {activeSessionPlayers.map((player, idx) => {
+                const isLit = isSpinning && activeSpotlightIdx === idx;
+                const isWinner = !isSpinning && firstPlayerId === player.id;
+                const isDimmed =
+                  (isSpinning && activeSpotlightIdx !== idx) ||
+                  (!isSpinning && Boolean(firstPlayerId) && firstPlayerId !== player.id);
+                const isLastOdd = playerCount % 2 === 1 && idx === playerCount - 1;
 
-            {/* Clean, Non-Duplicated Action Button when First Player is Drawn */}
-            {firstPlayerId && (
-              <div className="mt-4 flex flex-col items-center gap-1.5">
-                <Button
-                  variant="primary"
-                  size="md"
-                  onClick={onContinueToStep5}
-                  className="bg-amber-500 hover:bg-amber-400 text-[#161311] font-extrabold shadow-lg px-6"
-                >
-                  Enter Scores 👉
-                </Button>
-              </div>
-            )}
+                return (
+                  <button
+                    key={player.id}
+                    type="button"
+                    disabled={isSpinning}
+                    aria-pressed={isWinner}
+                    data-player-id={player.id}
+                    data-spotlight-state={isLit ? 'active' : isWinner ? 'winner' : 'idle'}
+                    onClick={() => handleManualSelect(player.id)}
+                    className={cn(
+                      'relative flex flex-col items-center justify-center text-center gap-2 px-3 py-3.5 rounded-2xl border transition-all duration-150 select-none min-w-0',
+                      isLastOdd &&
+                        'col-span-2 justify-self-center w-[calc(50%-0.3125rem)] sm:col-span-1 sm:w-full',
+                      isLit
+                        ? 'bg-[var(--accent)]/16 dark:bg-[var(--accent)]/24 border-[var(--accent)] ring-2 ring-[var(--accent)]/55 shadow-[0_0_24px_-4px_rgba(229,115,79,0.6)] scale-[1.03] z-10'
+                        : isWinner
+                        ? 'bg-gradient-to-b from-[var(--accent)]/16 via-[var(--accent)]/6 to-[var(--card)] dark:from-[var(--accent)]/22 dark:via-[var(--accent)]/10 dark:to-[var(--card-2)] border-[var(--accent)] ring-2 ring-[var(--accent)]/40 shadow-[0_10px_26px_-10px_rgba(229,115,79,0.45)] cursor-pointer'
+                        : isDimmed
+                        ? isSpinning
+                          ? 'bg-[var(--card-2)]/70 border-[var(--line)]/70 opacity-55 cursor-wait'
+                          : 'bg-[var(--card-2)]/85 border-[var(--line)] opacity-65 hover:opacity-100 hover:border-[var(--line-2)] cursor-pointer'
+                        : 'bg-[var(--card-2)] border-[var(--line)] hover:border-[var(--accent)]/60 hover:bg-[var(--card-3)] cursor-pointer'
+                    )}
+                  >
+                    <div
+                      className={cn(
+                        'rounded-full transition-all duration-150',
+                        (isLit || isWinner) &&
+                          'ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-[var(--card)]'
+                      )}
+                    >
+                      <PlayerAvatar player={player} size="md" />
+                    </div>
+
+                    <span className="font-display font-bold text-sm text-[var(--ink)] truncate w-full">
+                      {player.name}
+                    </span>
+
+                    <div className="min-h-[20px] flex items-center justify-center">
+                      {isWinner ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--accent)] text-[var(--accent-ink)] text-[10px] font-extrabold uppercase tracking-wider shadow-xs">
+                          <Sparkles className="w-2.5 h-2.5" />
+                          GOES FIRST
+                        </span>
+                      ) : isLit ? (
+                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--accent)]">
+                          Spotlight
+                        </span>
+                      ) : !isSpinning ? (
+                        <span className="text-[10px] font-medium text-[var(--muted)]">
+                          {firstPlayerId ? 'Tap to switch' : 'Tap to pick'}
+                        </span>
+                      ) : (
+                        <span className="text-[10px] opacity-0 select-none" aria-hidden="true">
+                          Spotlight
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="pt-1 flex justify-center">
+              <Button
+                type="button"
+                variant="primary"
+                size="lg"
+                disabled={isSpinning}
+                onClick={handlePickRandom}
+                className="w-full sm:w-auto sm:min-w-[220px] font-extrabold shadow-md"
+              >
+                {isSpinning ? (
+                  <>
+                    <Sparkles className="w-4 h-4 animate-pulse" />
+                    Picking...
+                  </>
+                ) : firstPlayerId ? (
+                  <>
+                    <RotateCcw className="w-4 h-4" />
+                    Re-roll
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-4 h-4" />
+                    Pick Random
+                  </>
+                )}
+              </Button>
+            </div>
           </div>
         )}
       </Card>
