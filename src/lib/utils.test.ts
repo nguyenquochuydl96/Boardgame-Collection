@@ -1973,10 +1973,11 @@ test('buildRematchDraftFromSession sets targetStep=4 for Competitive game, reset
     now: fixedNow,
   });
 
-  // 1. Competitive game -> Step 4 (First Player)
+  // 1. Competitive game -> Step 4 (First Player), default Quick Total
   assert.equal(result.targetStep, 4);
   assert.equal(result.isCoop, false);
   assert.equal(result.gameExists, true);
+  assert.equal(result.draft.scoringMode, 'quick');
 
   // 2. First player must be reset clean to undefined
   assert.equal(result.draft.firstPlayerId, undefined);
@@ -2069,6 +2070,8 @@ test('buildRematchDraftFromSession resets custom categories for Ark Nova and han
   assert.equal(result.targetStep, 4);
   assert.equal(result.isCoop, false);
   assert.equal(result.gameExists, false); // Deleted game identified safely
+  assert.equal(result.draft.firstPlayerId, undefined);
+  assert.equal(result.draft.scoringMode, 'quick'); // Always defaults to Quick Total even for Ark Nova template
   assert.equal(result.draft.location, ''); // Handled safely when missing
   assert.deepEqual(result.draft.breakdownsByPlayerId, {});
   assert.deepEqual(result.draft.scoresByPlayerId, {});

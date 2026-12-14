@@ -1,0 +1,162 @@
+/**
+ * Safe pure TypeScript arithmetic expression parser for Quick Total scoring.
+ * Never uses eval() or new Function().
+ */
+
+const MAX_EXPRESSION_LENGTH = 120;
+
+/**
+ * Normalize Unicode operators and trim surrounding whitespace.
+ */
+export function normalizeScoreExpression(raw: string): string {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .trim()
+    .replace(/[\u2212\u2013\u2014]/g, '-')
+    .replace(/[\u00D7\u00B7xX]/g, '*');
+}
+
+function cleanScoreNumber(value: number): number | null {
+  if (!Number.isFinite(value)) return null;
+  const cleaned = Math.round(value * 1e6) / 1e6;
+  return Object.is(cleaned, -0) ? 0 : cleaned;
+}
+
+/**
+ * Format a numeric score without floating-point noise or "-0".
+ */
+export function formatScoreNumber(value: number): string {
+  const cleaned = cleanScoreNumber(value);
+  return cleaned === null ? '' : String(cleaned);
+}
+
+/**
+ * Returns true if the normalized expression contains an operator at index >= 1,
+ * distinguishing expressions like "-20+55-3" or "12+5" from standalone numbers like "-20".
+ */
+export function isScoreExpression(raw: string): boolean {
+  const compact = normalizeScoreExpression(raw).replace(/\s+/g, '');
+  if (compact.length < 2) return false;
+  for (let i = 1; i < compact.length; i += 1) {
+    const ch = compact[i];
+    if (ch === '+' || ch === '-' || ch === '*') {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Safely evaluate a Quick Total arithmetic expression supporting +, -, *, unary +/-,
+ * integers, and decimals. Returns null for empty or invalid expressions.
+ */
+export function evaluateScoreExpression(raw: string): number | null {
+  if (typeof raw !== 'string') return null;
+  const normalized = normalizeScoreExpression(raw);
+  if (!normalized || normalized.length > MAX_EXPRESSION_LENGTH) return null;
+
+  const compact = normalized.replace(/\s+/g, '');
+  if (!compact || !/^[0-9.+\-*]+$/.test(compact)) return null;
+
+  let index = 0;
+
+  const parseNumber = (): number | null => {
+    const start = index;
+    let sawDigitBeforeDot = false;
+    let sawDot = false;
+    let sawDigitAfterDot = false;
+
+    while (index < compact.length) {
+      const ch = compact[index];
+      if (ch >= '0' && ch <= '9') {
+        if (sawDot) {
+          sawDigitAfterDot = true;
+        } else {
+          sawDigitBeforeDot = true;
+        }
+        index += 1;
+      } else if (ch === '.') {
+        if (sawDot) {
+          return null;
+        }
+        sawDot = true;
+        index += 1;
+      } else {
+        break;
+      }
+    }
+
+    if (sawDot && !sawDigitBeforeDot && !sawDigitAfterDot) return null;
+    if (!sawDigitBeforeDot && !sawDigitAfterDot) return null;
+    // Reject trailing dot without digits like "12." if immediately followed by end? Wait: allow "12."? No, wait: keep strict Number: digits ('.' digits)? | '.' digits
+    if (sawDot && !sawDigitAfterDot) return null;
+
+    const numStr = compact.slice(start, index);
+    const parsed = Number(numStr);
+    return Number.isFinite(parsed) ? parsed : null;
+  };
+
+  const parseUnary = (): number | null => {
+    if (index >= compact.length) return null;
+    const ch = compact[index];
+    if (ch === '+') {
+      index += 1;
+      return parseUnary();
+    }
+    if (ch === '-') {
+      index += 1;
+      const operand = parseUnary();
+      return operand === null ? null : -operand;
+    }
+    return parseNumber();
+  };
+
+  const parseTerm = (): number | null => {
+    let left = parseUnary();
+    if (left === null) return null;
+
+    while (index < compact.length && compact[index] === '*') {
+      index += 1;
+      const right = parseUnary();
+      if (right === null) return null;
+      left = left * right;
+      if (!Number.isFinite(left)) return null;
+    }
+
+    return left;
+  };
+
+  const parseExpr = (): number | null => {
+    let left = parseTerm();
+    if (left === null) return null;
+
+    while (index < compact.length && (compact[index] === '+' || compact[index] === '-')) {
+      const op = compact[index];
+      index += 1;
+      const right = parseTerm();
+      if (right === null) return null;
+      left = op === '+' ? left + right : left - right;
+      if (!Number.isFinite(left)) return null;
+    }
+
+    return left;
+  };
+
+  const result = parseExpr();
+  if (result === null || index !== compact.length) return null;
+  return cleanScoreNumber(result);
+}
+
+/**
+ * Evaluate a score expression while editing: if strict evaluation fails because of
+ * trailing operators (e.g. "40+" or "-20+55-"), strip trailing operators and evaluate.
+ */
+export function evaluateScoreExpressionLoose(raw: string): number | null {
+  const strict = evaluateScoreExpression(raw);
+  if (strict !== null) return strict;
+
+  const compact = normalizeScoreExpression(raw).replace(/\s+/g, '');
+  const trimmedTrailingOps = compact.replace(/[+\-*.]+$/, '');
+  if (!trimmedTrailingOps) return null;
+  return evaluateScoreExpression(trimmedTrailingOps);
+}

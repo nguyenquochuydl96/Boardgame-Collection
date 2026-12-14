@@ -1,6 +1,5 @@
 import { BoardGame, GameStatus, GameScoringMode, PlaySession, Player, SessionDraft, GameLocation } from '../types';
 import { EXPANDED_BGG_CATALOG } from './bggCatalogData';
-import { getScoringTemplateForGame } from './scoringPresets';
 import { isPendingPointsResult, resolveSessionLowestScoreWins } from './sessionResults';
 import {
   GAME_SCORING_PRESETS,
@@ -2016,7 +2015,6 @@ export function buildRematchDraftFromSession(
   const scoringMode: GameScoringMode = session.scoringMode || (isCoop ? 'coop' : resolveGameScoringMode(matchedGame));
   const quickJump = Boolean(options?.quickJumpToScoring);
   const targetStep: 4 | 5 = isCoop || quickJump ? 5 : 4;
-  const template = getScoringTemplateForGame(session.gameName);
   const lowScoreWins = resolveSessionLowestScoreWins(session, matchedGame);
   const firstPlayerSuggestion = quickJump && !isCoop
     ? resolveRematchFirstPlayer(session, matchedGame)
@@ -2086,7 +2084,7 @@ export function buildRematchDraftFromSession(
     coopOutcome: 'won', // Reset to default clean state
     hasManualDuration: false,
     lowScoreWins,
-    scoringMode: (template && template.categories && template.categories.length > 0) ? 'detailed' : 'quick',
+    scoringMode: 'quick',
     gameScoringMode: scoringMode,
     logTeamScore: false,
     photos: [], // Reset clean

@@ -243,7 +243,6 @@ export const NewSessionPage: React.FC = () => {
       games,
       players: savedPlayers,
       locations: useLocationStore.getState().locations,
-      quickJumpToScoring: true,
     });
 
     const { draft, targetStep } = result;
@@ -300,25 +299,11 @@ export const NewSessionPage: React.FC = () => {
     setCurrentStep(targetStep);
     setExistingDraft(null);
 
-    const suggestedFirstPlayerName = result.suggestedFirstPlayerId
-      ? savedPlayers.find((p) => p.id === result.suggestedFirstPlayerId)?.name ||
-        draft.oneOffPlayers.find((p) => p.id === result.suggestedFirstPlayerId)?.name ||
-        sourceSession.players?.find((p) => p.playerId === result.suggestedFirstPlayerId)?.playerName
-      : undefined;
-    const reasonLabel =
-      result.suggestedFirstPlayerReason === 'last_place'
-        ? 'last place'
-        : result.suggestedFirstPlayerReason === 'rotated_seat'
-        ? 'next seat'
-        : undefined;
-
     setRematchBanner({
       isCoop: result.isCoop,
       message: result.isCoop
         ? 'Co-op rematch ready · Ready to record outcome'
-        : suggestedFirstPlayerName
-        ? `Rematch ready · First player: ${suggestedFirstPlayerName}${reasonLabel ? ` (${reasonLabel})` : ''}`
-        : 'Rematch ready · Ready to enter scores',
+        : 'Rematch ready · Pick who goes first',
     });
 
     navigate('/sessions/new', { replace: true });
@@ -600,6 +585,7 @@ export const NewSessionPage: React.FC = () => {
     const targetGame = games.find((g) => g.id === id);
     const resolvedMode = resolveGameScoringMode(targetGame, sessions);
     setActiveScoringMode(resolvedMode);
+    setScoringMode('quick');
     setLowScoreWins(resolveLowestScoreWins(targetGame));
     setCoopOutcome('won');
     setManualWinnerIds([]);

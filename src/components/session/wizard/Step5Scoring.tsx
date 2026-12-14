@@ -66,6 +66,13 @@ export const Step5Scoring: React.FC<Step5ScoringProps> = React.memo(
     onSelectTieBreakerWinner,
   }) => {
     const scoreInputRefs = React.useRef<Array<HTMLInputElement | null>>([]);
+    const [openCalculatorPlayerId, setOpenCalculatorPlayerId] = React.useState<string | null>(null);
+
+    React.useEffect(() => {
+      if (scoringMode !== 'quick') {
+        setOpenCalculatorPlayerId(null);
+      }
+    }, [scoringMode]);
     const tiedLeaderInfo = React.useMemo(
       () =>
         gameScoringMode === 'points'
@@ -341,6 +348,9 @@ export const Step5Scoring: React.FC<Step5ScoringProps> = React.memo(
               </div>
             ) : (
               <div className="space-y-3 pt-1">
+                <p className="text-[11px] text-[var(--muted)]">
+                  Tip: Enter negative scores or math like <span className="font-mono text-[var(--ink)]">-20+55-3</span> directly, or tap the calculator icon.
+                </p>
                 {computedPlayerScores.map((ps, index) => {
                   const pl = allAvailablePlayers.find((x) => x.id === ps.playerId);
                   const isLast = index === computedPlayerScores.length - 1;
@@ -351,6 +361,17 @@ export const Step5Scoring: React.FC<Step5ScoringProps> = React.memo(
                       player={pl}
                       isCoop={false}
                       winnerReadOnly={true}
+                      isCalculatorOpen={openCalculatorPlayerId === ps.playerId}
+                      onToggleCalculator={() =>
+                        setOpenCalculatorPlayerId((prev) =>
+                          prev === ps.playerId ? null : ps.playerId
+                        )
+                      }
+                      onInputFocus={() => {
+                        if (openCalculatorPlayerId && openCalculatorPlayerId !== ps.playerId) {
+                          setOpenCalculatorPlayerId(null);
+                        }
+                      }}
                       inputRef={(el) => {
                         scoreInputRefs.current[index] = el;
                       }}
