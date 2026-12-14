@@ -34,8 +34,8 @@ test('buildSpotlightSequence handles invalid, 0, and 1 player edge cases safely'
   });
 });
 
-test('buildSpotlightSequence never repeats consecutive players and decelerates cleanly for 2 to 8 players', () => {
-  for (const playerCount of [2, 3, 4, 6, 8]) {
+test('buildSpotlightSequence sweeps circularly with smooth convex deceleration for 2 to 8 players', () => {
+  for (const playerCount of [2, 3, 4, 5, 6, 8]) {
     for (let seed = 1; seed <= 12; seed += 1) {
       const previousIndex = seed % playerCount;
       const result = buildSpotlightSequence(playerCount, {
@@ -48,22 +48,30 @@ test('buildSpotlightSequence never repeats consecutive players and decelerates c
       assert.equal(result.indices.length, result.delaysMs.length);
       assert.equal(result.steps.length, result.indices.length);
 
-      // Hop count in [16, 18] and total duration in [3000, 3400] ms
+      // Step count in [14, 18] and total duration in [2800, 3200] ms
       assert.ok(
-        result.delaysMs.length >= 16 && result.delaysMs.length <= 18,
-        `Expected 16-18 hops, got ${result.delaysMs.length}`
+        result.delaysMs.length >= 14 && result.delaysMs.length <= 18,
+        `Expected 14-18 steps, got ${result.delaysMs.length}`
       );
       assert.ok(
-        result.totalDurationMs >= 3000 && result.totalDurationMs <= 3400,
-        `Expected totalDurationMs in [3000, 3400], got ${result.totalDurationMs}`
+        result.totalDurationMs >= 2800 && result.totalDurationMs <= 3200,
+        `Expected totalDurationMs in [2800, 3200], got ${result.totalDurationMs}`
       );
 
-      // First hop moves away from previousIndex when provided
+      // Starts away from previousIndex (and cleanly at (prev+1)%N when <= 5 players)
       assert.notEqual(result.indices[0], previousIndex);
+      if (playerCount <= 5) {
+        assert.equal(result.indices[0], (previousIndex + 1) % playerCount);
+      }
 
-      // No back-to-back duplicate player index & strict continuous ease-out deceleration
+      // Strict clockwise circular sweep & strict convex deceleration
       for (let i = 1; i < result.indices.length; i += 1) {
         assert.notEqual(result.indices[i], result.indices[i - 1]);
+        assert.equal(
+          result.indices[i],
+          (result.indices[i - 1] + 1) % playerCount,
+          `Expected circular step at index ${i}`
+        );
         assert.ok(
           result.delaysMs[i] > result.delaysMs[i - 1],
           `Expected strictly increasing delay at hop ${i}: ${result.delaysMs[i - 1]} -> ${result.delaysMs[i]}`
@@ -73,14 +81,14 @@ test('buildSpotlightSequence never repeats consecutive players and decelerates c
           const currDelta = result.delaysMs[i] - result.delaysMs[i - 1];
           assert.ok(
             currDelta >= prevDelta,
-            `Expected smooth convex deceleration delta at hop ${i}: ${prevDelta} -> ${currDelta}`
+            `Expected convex deceleration delta at hop ${i}: ${prevDelta} -> ${currDelta}`
           );
         }
       }
 
-      // Opening delay ~95ms and final delay >= 420ms
-      assert.ok(result.delaysMs[0] >= 90 && result.delaysMs[0] <= 105);
-      assert.ok(result.delaysMs[result.delaysMs.length - 1] >= 420);
+      // Opening delay ~90ms and final delay >= 440ms
+      assert.ok(result.delaysMs[0] >= 85 && result.delaysMs[0] <= 95);
+      assert.ok(result.delaysMs[result.delaysMs.length - 1] >= 440);
     }
   }
 });

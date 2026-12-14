@@ -16,9 +16,19 @@ export interface BuildSpotlightOptions {
   previousIndex?: number;
 }
 
-const BASE_DELAYS_MS = [
-  95, 98, 102, 107, 113, 121, 131, 143, 158, 176, 198, 224, 255, 292, 336, 388, 448,
-] as const;
+/**
+ * Smooth convex ease-out delay curves (~3.05s–3.17s) across 14–18 steps.
+ * Every adjacent delta grows monotonically for crisp deceleration into the winner.
+ */
+const DELAY_TABLES: Record<number, readonly number[]> = {
+  14: [90, 96, 104, 114, 127, 144, 165, 191, 222, 259, 302, 352, 409, 473],
+  15: [90, 94, 99, 106, 115, 127, 142, 161, 184, 212, 246, 287, 336, 394, 462],
+  16: [90, 92, 95, 99, 105, 113, 123, 136, 153, 174, 201, 235, 277, 329, 392, 467],
+  17: [90, 91, 93, 96, 100, 106, 114, 124, 137, 153, 174, 201, 235, 277, 328, 389, 461],
+  18: [88, 89, 90, 92, 95, 99, 104, 111, 120, 131, 146, 166, 192, 225, 266, 316, 376, 448],
+};
+
+const CANDIDATE_STEP_COUNTS = [16, 15, 17, 14, 18] as const;
 
 function randomInt(max: number, rng: () => number): number {
   const raw = rng();
@@ -26,28 +36,9 @@ function randomInt(max: number, rng: () => number): number {
   return Math.floor(clamped * max);
 }
 
-function pickExcluding(
-  playerCount: number,
-  excludedA: number | undefined,
-  excludedB: number | undefined,
-  rng: () => number
-): number {
-  const candidates: number[] = [];
-  for (let i = 0; i < playerCount; i += 1) {
-    if (i !== excludedA && i !== excludedB) {
-      candidates.push(i);
-    }
-  }
-  if (candidates.length === 0) {
-    return 0;
-  }
-  return candidates[randomInt(candidates.length, rng)];
-}
-
 /**
- * Generates a smooth convex ease-out Tabletop Spotlight hop sequence for Step 4.
- * Guarantees valid indices, no back-to-back repeats when >= 2 players,
- * and continuously increasing delays (~3.29s–3.39s total duration).
+ * Generates a clockwise circular Tabletop Spotlight sweep (~2.8s–3.2s)
+ * landing on a uniformly chosen winnerIndex with smooth convex deceleration.
  */
 export function buildSpotlightSequence(
   playerCount: number,
@@ -76,38 +67,6 @@ export function buildSpotlightSequence(
   const rng = options?.rng ?? Math.random;
   const winnerIndex = randomInt(playerCount, rng);
 
-  if (playerCount === 2) {
-    let delaysMs = [...BASE_DELAYS_MS];
-    let firstIdx = (winnerIndex + (delaysMs.length - 1)) % 2;
-    if (options?.previousIndex !== undefined && options.previousIndex === firstIdx) {
-      delaysMs = BASE_DELAYS_MS.slice(1);
-      firstIdx = (winnerIndex + (delaysMs.length - 1)) % 2;
-    }
-
-    const indices: number[] = new Array(delaysMs.length);
-    for (let i = 0; i < delaysMs.length; i += 1) {
-      indices[i] = (winnerIndex + (delaysMs.length - 1 - i)) % 2;
-    }
-
-    const steps: SpotlightStep[] = indices.map((playerIndex, i) => ({
-      playerIndex,
-      delayMs: delaysMs[i],
-    }));
-
-    return {
-      indices,
-      delaysMs,
-      steps,
-      winnerIndex,
-      totalDurationMs: delaysMs.reduce((sum, d) => sum + d, 0),
-    };
-  }
-
-  // playerCount >= 3
-  const delaysMs = [...BASE_DELAYS_MS];
-  const stepCount = delaysMs.length;
-  const indices: number[] = new Array(stepCount);
-
   const prev =
     options?.previousIndex !== undefined &&
     Number.isInteger(options.previousIndex) &&
@@ -116,12 +75,33 @@ export function buildSpotlightSequence(
       ? options.previousIndex
       : undefined;
 
-  indices[0] = pickExcluding(playerCount, prev, undefined, rng);
-  for (let i = 1; i <= stepCount - 3; i += 1) {
-    indices[i] = pickExcluding(playerCount, indices[i - 1], undefined, rng);
+  let stepCount = 16;
+  let startIndex =
+    (((winnerIndex - (stepCount - 1)) % playerCount) + playerCount) % playerCount;
+
+  if (prev !== undefined) {
+    let matchedPrev = false;
+    for (const candidateCount of CANDIDATE_STEP_COUNTS) {
+      if ((prev + candidateCount) % playerCount === winnerIndex) {
+        stepCount = candidateCount;
+        startIndex = (prev + 1) % playerCount;
+        matchedPrev = true;
+        break;
+      }
+    }
+
+    if (!matchedPrev && startIndex === prev) {
+      stepCount = 17;
+      startIndex =
+        (((winnerIndex - (stepCount - 1)) % playerCount) + playerCount) % playerCount;
+    }
   }
-  indices[stepCount - 2] = pickExcluding(playerCount, indices[stepCount - 3], winnerIndex, rng);
-  indices[stepCount - 1] = winnerIndex;
+
+  const delaysMs = [...DELAY_TABLES[stepCount]];
+  const indices: number[] = new Array(stepCount);
+  for (let i = 0; i < stepCount; i += 1) {
+    indices[i] = (startIndex + i) % playerCount;
+  }
 
   const steps: SpotlightStep[] = indices.map((playerIndex, i) => ({
     playerIndex,

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Flag, RotateCcw, Sparkles } from 'lucide-react';
 import { Card } from '../../ui/Card';
 import { Button } from '../../ui/Button';
@@ -18,6 +18,21 @@ interface Step4FirstPlayerProps {
 interface StageSpotlightOverlayProps {
   variant: 'active' | 'winner';
   burstKey?: number;
+}
+
+interface SpotlightRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+function getPrefersReducedMotion(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
 }
 
 const StageSpotlightOverlay: React.FC<StageSpotlightOverlayProps> = ({
@@ -78,7 +93,12 @@ export const Step4FirstPlayer: React.FC<Step4FirstPlayerProps> = React.memo(
     const [isSpinning, setIsSpinning] = useState(false);
     const [activeSpotlightIdx, setActiveSpotlightIdx] = useState<number | null>(null);
     const [winnerBurstKey, setWinnerBurstKey] = useState(0);
+    const [spotlightRect, setSpotlightRect] = useState<SpotlightRect | null>(null);
+    const [glideDurationMs, setGlideDurationMs] = useState(0);
+
     const timeoutsRef = useRef<number[]>([]);
+    const gridRef = useRef<HTMLDivElement | null>(null);
+    const cardRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
     const clearSpotlightTimers = useCallback(() => {
       if (timeoutsRef.current.length > 0) {
@@ -97,6 +117,7 @@ export const Step4FirstPlayer: React.FC<Step4FirstPlayerProps> = React.memo(
       clearSpotlightTimers();
       setIsSpinning(false);
       setActiveSpotlightIdx(null);
+      setGlideDurationMs(0);
 
       return () => {
         clearSpotlightTimers();
@@ -114,8 +135,86 @@ export const Step4FirstPlayer: React.FC<Step4FirstPlayerProps> = React.memo(
       }
     }, [activeSessionPlayers, firstPlayerId, setFirstPlayerId, setFirstPlayerMethod]);
 
+    const winnerIdx = useMemo(
+      () => activeSessionPlayers.findIndex((p) => p.id === firstPlayerId),
+      [activeSessionPlayers, firstPlayerId]
+    );
+
+    const targetIdx = isSpinning
+      ? activeSpotlightIdx
+      : winnerIdx >= 0
+      ? winnerIdx
+      : null;
+
+    const targetIdxRef = useRef<number | null>(targetIdx);
+    targetIdxRef.current = targetIdx;
+
+    const measureCard = useCallback((idx: number): SpotlightRect | null => {
+      const el = cardRefs.current[idx];
+      if (!el) return null;
+      return {
+        x: el.offsetLeft,
+        y: el.offsetTop,
+        width: el.offsetWidth,
+        height: el.offsetHeight,
+      };
+    }, []);
+
+    // Measure untransformed card box for GPU translate3d positioning
+    useLayoutEffect(() => {
+      if (targetIdx === null || activeSessionPlayers.length < 2) {
+        setSpotlightRect(null);
+        return;
+      }
+      const next = measureCard(targetIdx);
+      if (next) {
+        setSpotlightRect(next);
+      }
+    }, [targetIdx, playerIdsKey, activeSessionPlayers.length, measureCard]);
+
+    // Snap gliding overlay cleanly ONLY when container size or viewport changes
+    useEffect(() => {
+      if (typeof window === 'undefined' || activeSessionPlayers.length < 2) return;
+
+      const gridEl = gridRef.current;
+      let lastWidth = gridEl?.clientWidth ?? 0;
+      let lastHeight = gridEl?.clientHeight ?? 0;
+
+      const snapToCurrentTarget = () => {
+        const idx = targetIdxRef.current;
+        if (idx === null) return;
+        const next = measureCard(idx);
+        if (next) {
+          setGlideDurationMs(0);
+          setSpotlightRect(next);
+        }
+      };
+
+      window.addEventListener('resize', snapToCurrentTarget);
+      let observer: ResizeObserver | null = null;
+      if (typeof ResizeObserver === 'function' && gridEl) {
+        observer = new ResizeObserver((entries) => {
+          const entry = entries[0];
+          const nextW = entry ? Math.round(entry.contentRect.width) : gridEl.clientWidth;
+          const nextH = entry ? Math.round(entry.contentRect.height) : gridEl.clientHeight;
+          if (nextW === lastWidth && nextH === lastHeight) return;
+          lastWidth = nextW;
+          lastHeight = nextH;
+          snapToCurrentTarget();
+        });
+        observer.observe(gridEl);
+      }
+
+      return () => {
+        window.removeEventListener('resize', snapToCurrentTarget);
+        observer?.disconnect();
+      };
+    }, [playerIdsKey, activeSessionPlayers.length, measureCard]);
+
     const handleManualSelect = (playerId: string) => {
       if (isSpinning) return;
+      const reduced = getPrefersReducedMotion();
+      setGlideDurationMs(!reduced && spotlightRect !== null ? 260 : 0);
       setFirstPlayerId(playerId);
       setFirstPlayerMethod('manual');
       setWinnerBurstKey((k) => k + 1);
@@ -133,12 +232,9 @@ export const Step4FirstPlayer: React.FC<Step4FirstPlayerProps> = React.memo(
       const winner = activeSessionPlayers[sequence.winnerIndex];
       if (!winner) return;
 
-      const prefersReducedMotion =
-        typeof window !== 'undefined' &&
-        typeof window.matchMedia === 'function' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-      if (prefersReducedMotion || sequence.steps.length <= 1) {
+      const reduced = getPrefersReducedMotion();
+      if (reduced || sequence.steps.length <= 1) {
+        setGlideDurationMs(0);
         setFirstPlayerId(winner.id);
         setFirstPlayerMethod('random_wheel');
         setWinnerBurstKey((k) => k + 1);
@@ -146,6 +242,9 @@ export const Step4FirstPlayer: React.FC<Step4FirstPlayerProps> = React.memo(
       }
 
       setIsSpinning(true);
+      setGlideDurationMs(
+        spotlightRect !== null ? Math.round(sequence.steps[0].delayMs * 0.8) : 0
+      );
       setActiveSpotlightIdx(sequence.steps[0].playerIndex);
 
       let elapsedMs = 0;
@@ -153,8 +252,10 @@ export const Step4FirstPlayer: React.FC<Step4FirstPlayerProps> = React.memo(
         const step = sequence.steps[i];
         elapsedMs += step.delayMs;
         const isFinal = i === sequence.steps.length - 1;
+        const stepGlideMs = Math.round(step.delayMs * 0.8);
 
         const timerId = window.setTimeout(() => {
+          setGlideDurationMs(stepGlideMs);
           if (isFinal) {
             timeoutsRef.current = [];
             setActiveSpotlightIdx(null);
@@ -173,6 +274,7 @@ export const Step4FirstPlayer: React.FC<Step4FirstPlayerProps> = React.memo(
 
     const playerCount = activeSessionPlayers.length;
     const useThreeColsDesktop = playerCount === 3 || playerCount >= 5;
+    const reducedMotion = getPrefersReducedMotion();
 
     return (
       <Card className="p-4 sm:p-6 md:p-8 space-y-5">
@@ -212,7 +314,7 @@ export const Step4FirstPlayer: React.FC<Step4FirstPlayerProps> = React.memo(
                 <span
                   aria-hidden="true"
                   data-avatar-ring="true"
-                  className="pointer-events-none absolute inset-0 rounded-full border-2 border-amber-400 scale-105 shadow-[0_0_14px_rgba(251,146,60,0.65)] transition-all duration-300"
+                  className="pointer-events-none absolute inset-0 rounded-full border-2 border-amber-400 scale-105 shadow-[0_0_14px_rgba(251,146,60,0.65)] transition-[opacity,transform,border-color] duration-200"
                 />
                 <PlayerAvatar
                   player={activeSessionPlayers[0]}
@@ -234,8 +336,9 @@ export const Step4FirstPlayer: React.FC<Step4FirstPlayerProps> = React.memo(
         ) : (
           <div className="space-y-4">
             <div
+              ref={gridRef}
               className={cn(
-                'grid grid-cols-2 gap-2.5 sm:gap-3 p-1.5',
+                'relative grid grid-cols-2 gap-2.5 sm:gap-3 p-1.5',
                 useThreeColsDesktop ? 'sm:grid-cols-3' : 'sm:grid-cols-2'
               )}
             >
@@ -250,6 +353,9 @@ export const Step4FirstPlayer: React.FC<Step4FirstPlayerProps> = React.memo(
                 return (
                   <button
                     key={player.id}
+                    ref={(el) => {
+                      cardRefs.current[idx] = el;
+                    }}
                     type="button"
                     disabled={isSpinning}
                     aria-pressed={isWinner}
@@ -257,29 +363,21 @@ export const Step4FirstPlayer: React.FC<Step4FirstPlayerProps> = React.memo(
                     data-spotlight-state={isLit ? 'active' : isWinner ? 'winner' : 'idle'}
                     onClick={() => handleManualSelect(player.id)}
                     className={cn(
-                      'relative flex flex-col items-center justify-center text-center gap-2 px-3 py-4 rounded-2xl select-none min-w-0',
-                      isSpinning ? 'transition-none' : 'transition-all duration-200',
+                      'relative flex flex-col items-center justify-center text-center gap-2 px-3 py-4 rounded-2xl border select-none min-w-0 transition-[opacity,transform]',
+                      isSpinning ? 'duration-[120ms]' : 'duration-[250ms]',
                       isLastOdd &&
                         'col-span-2 justify-self-center w-[calc(50%-0.3125rem)] sm:col-span-1 sm:w-full',
                       isLit
-                        ? 'border-2 border-amber-500/80 dark:border-amber-400/90 scale-[1.03] z-10 bg-[#FFFDF8] dark:bg-[#231914] shadow-[0_0_20px_rgba(251,146,60,0.35)] dark:shadow-[0_0_26px_rgba(251,146,60,0.48)]'
+                        ? 'z-10 scale-[1.03] border-transparent bg-[#FFFDF8] dark:bg-[#231914]'
                         : isWinner
-                        ? 'border-2 border-amber-500 dark:border-amber-400 z-10 spotlight-winner-card bg-[#FFFDF7] dark:bg-[#261A13] shadow-[0_0_0_2px_rgba(245,158,11,0.28),0_12px_32px_-4px_rgba(251,146,60,0.42)] dark:shadow-[0_0_0_2px_rgba(251,191,36,0.35),0_14px_40px_-2px_rgba(251,146,60,0.62)] cursor-pointer'
+                        ? 'z-10 border-transparent spotlight-winner-pop bg-[#FFFDF7] dark:bg-[#261A13] cursor-pointer'
                         : isDimmedSpinning
-                        ? 'border border-[var(--line)]/60 bg-[var(--card-2)]/60 opacity-35 dark:opacity-25 saturate-[0.45] scale-[0.97] cursor-wait'
+                        ? 'border-[var(--line)]/60 bg-[var(--card-2)]/60 opacity-35 dark:opacity-25 saturate-[0.45] scale-[0.97] cursor-wait'
                         : isDimmedSettled
-                        ? 'border border-[var(--line)] bg-[var(--card-2)]/70 opacity-35 dark:opacity-25 saturate-[0.5] scale-[0.96] hover:opacity-85 hover:saturate-100 hover:scale-[0.99] hover:border-[var(--line-2)] active:opacity-95 cursor-pointer'
-                        : 'border border-[var(--line)] bg-[var(--card-2)] hover:border-amber-500/50 hover:bg-[var(--card-3)] cursor-pointer'
+                        ? 'border-[var(--line)] bg-[var(--card-2)]/70 opacity-35 dark:opacity-25 saturate-[0.5] scale-[0.96] hover:opacity-85 hover:saturate-100 hover:scale-[0.99] hover:border-[var(--line-2)] active:opacity-95 cursor-pointer'
+                        : 'border-[var(--line)] bg-[var(--card-2)] hover:border-amber-500/50 hover:bg-[var(--card-3)] cursor-pointer'
                     )}
                   >
-                    {isLit && <StageSpotlightOverlay variant="active" />}
-                    {isWinner && (
-                      <StageSpotlightOverlay
-                        variant="winner"
-                        burstKey={winnerBurstKey}
-                      />
-                    )}
-
                     <div
                       data-avatar-frame="true"
                       className="relative z-10 flex items-center justify-center w-16 h-16 mx-auto shrink-0"
@@ -288,7 +386,8 @@ export const Step4FirstPlayer: React.FC<Step4FirstPlayerProps> = React.memo(
                         aria-hidden="true"
                         data-avatar-ring="true"
                         className={cn(
-                          'pointer-events-none absolute inset-0 rounded-full border-2 transition-all duration-300',
+                          'pointer-events-none absolute inset-0 rounded-full border-2 transition-[opacity,transform,border-color]',
+                          isSpinning ? 'duration-[120ms]' : 'duration-[220ms]',
                           isLit || isWinner
                             ? 'border-amber-400 scale-105 shadow-[0_0_14px_rgba(251,146,60,0.65)]'
                             : 'border-transparent'
@@ -328,6 +427,38 @@ export const Step4FirstPlayer: React.FC<Step4FirstPlayerProps> = React.memo(
                   </button>
                 );
               })}
+
+              {/* Single GPU-gliding Stage Spotlight Overlay */}
+              {spotlightRect !== null && targetIdx !== null && (
+                <div
+                  aria-hidden="true"
+                  data-gliding-spotlight="true"
+                  data-gliding-state={isSpinning ? 'active' : 'winner'}
+                  className="pointer-events-none absolute top-0 left-0 z-20 will-change-transform"
+                  style={{
+                    transform: `translate3d(${spotlightRect.x}px, ${spotlightRect.y}px, 0)`,
+                    width: `${spotlightRect.width}px`,
+                    height: `${spotlightRect.height}px`,
+                    transitionProperty: 'transform, width, height',
+                    transitionDuration: `${reducedMotion ? 0 : glideDurationMs}ms`,
+                    transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                  }}
+                >
+                  <div
+                    className={cn(
+                      'relative w-full h-full rounded-2xl transition-transform duration-150',
+                      isSpinning
+                        ? 'border-2 border-amber-500/85 dark:border-amber-400/95 scale-[1.03] shadow-[0_0_20px_rgba(251,146,60,0.38)] dark:shadow-[0_0_28px_rgba(251,146,60,0.52)]'
+                        : 'border-2 border-amber-500 dark:border-amber-400 spotlight-winner-pop shadow-[0_0_0_2px_rgba(245,158,11,0.28),0_12px_32px_-4px_rgba(251,146,60,0.44)] dark:shadow-[0_0_0_2px_rgba(251,191,36,0.35),0_14px_40px_-2px_rgba(251,146,60,0.65)]'
+                    )}
+                  >
+                    <StageSpotlightOverlay
+                      variant={isSpinning ? 'active' : 'winner'}
+                      burstKey={winnerBurstKey}
+                    />
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="pt-1 flex justify-center">
