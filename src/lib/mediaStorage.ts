@@ -141,30 +141,6 @@ export async function getMediaImage(ref: string, options?: { requireStored?: boo
   return null;
 }
 
-/**
- * Delete an image by reference
- */
-export async function deleteMediaImage(ref: string): Promise<void> {
-  if (!isIdbMediaRef(ref)) return;
-  const id = ref.replace('idb://', '');
-  lruDelete(id);
-
-  if (hasIndexedDB()) {
-    try {
-      const db = await openMediaDB();
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, 'readwrite');
-        const store = tx.objectStore(STORE_NAME);
-        const req = store.delete(id);
-        req.onsuccess = () => resolve();
-        req.onerror = () => reject(req.error);
-      });
-    } catch {
-      // ignore
-    }
-  }
-}
-
 function isLargeBase64Image(val?: string | null): val is string {
   return Boolean(
     val &&

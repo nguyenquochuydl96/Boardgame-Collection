@@ -334,13 +334,6 @@ export function getGameThumbnail(game?: Partial<BoardGame> | null): string {
   return game.image || game.thumbnail || '';
 }
 
-/**
- * Returns the best cover image URL for a boardgame.
- */
-export function getGameCoverImage(game?: Partial<BoardGame> | null): string {
-  return getGameThumbnail(game);
-}
-
 const playCountsCache = new WeakMap<PlaySession[], Record<string, number>>();
 
 /**

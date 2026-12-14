@@ -151,41 +151,6 @@ test('CHALLENGE 3.1: Modal container has responsive padding providing >= 296px u
 });
 
 // ============================================================================
-// CHALLENGE 4: PickerPage Mode & Style Switcher Responsive Fit
-// ============================================================================
-test('CHALLENGE 4.1: PickerPage mode switcher and style switcher wrap/grid cleanly without horizontal overflow', () => {
-  const picker = readSourceFile('pages/PickerPage.tsx');
-
-  // Verify mode switcher is grid-cols-2
-  assert.ok(
-    picker.includes('grid grid-cols-2') && picker.includes('max-w-md'),
-    'PickerPage mode switcher must use responsive 2-column grid (grid grid-cols-2 p-1.5 w-full max-w-md)'
-  );
-
-  // Verify mobile labels
-  assert.ok(
-    picker.includes('sm:hidden') && picker.includes('First Player'),
-    'PickerPage mode switcher must have compact mobile label "First Player"'
-  );
-  assert.ok(
-    picker.includes('sm:hidden') && picker.includes('What to Play?'),
-    'PickerPage mode switcher must have compact mobile label "What to Play?"'
-  );
-
-  // Verify Mystery Card Shuffle banner / animation is present (LuckyWheel removed)
-  assert.ok(
-    picker.includes('MysteryCardShuffle') || picker.includes('Mystery Card Shuffle'),
-    'PickerPage must feature Mystery Card Shuffle picker'
-  );
-
-  // Verify stage card padding
-  assert.ok(
-    picker.includes('p-4 sm:p-6 flex flex-col items-center justify-center min-h-[440px] relative overflow-hidden'),
-    'PickerPage stage card must have responsive padding p-4 sm:p-6 and overflow-hidden'
-  );
-});
-
-// ============================================================================
 // CHALLENGE 5: StatsPage Date Range Filter & Chart Overflow Protection
 // ============================================================================
 test('CHALLENGE 5.1: StatsPage date filter wraps cleanly and charts are horizontally contained', () => {

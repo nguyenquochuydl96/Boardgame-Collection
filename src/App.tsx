@@ -39,9 +39,6 @@ const PlayerDetailPage = React.lazy(() =>
 const StatsPage = React.lazy(() =>
   import('./pages/StatsPage').then((m) => ({ default: m.StatsPage }))
 );
-const PickerPage = React.lazy(() =>
-  import('./pages/PickerPage').then((m) => ({ default: m.PickerPage }))
-);
 const SpectatorShell = React.lazy(() =>
   import('./components/public/SpectatorShell').then((m) => ({ default: m.SpectatorShell }))
 );
@@ -123,8 +120,6 @@ const AnimatedRoutes: React.FC = () => {
         <Route path="/stats" element={<StatsPage />} />
         <Route path="/recap" element={<YearRecapPage />} />
         <Route path="/recap/:year" element={<YearRecapPage />} />
-        <Route path="/picker" element={<PickerPage />} />
-        <Route path="/tools" element={<PickerPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Suspense>

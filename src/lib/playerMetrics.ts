@@ -830,5 +830,3 @@ export function getPlayerRivalrySpotlight(
     minSharedPlays,
   };
 }
-
-export const computeRivalrySpotlight = getPlayerRivalrySpotlight;
