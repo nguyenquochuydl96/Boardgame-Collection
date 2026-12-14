@@ -17,8 +17,7 @@ export interface BuildSpotlightOptions {
 }
 
 const BASE_DELAYS_MS = [
-  65, 65, 68, 70, 72, 74, 76, 78, 80, 82, 85,
-  115, 160, 230, 320, 420,
+  95, 98, 102, 107, 113, 121, 131, 143, 158, 176, 198, 224, 255, 292, 336, 388, 448,
 ] as const;
 
 function randomInt(max: number, rng: () => number): number {
@@ -46,9 +45,9 @@ function pickExcluding(
 }
 
 /**
- * Generates an ease-out Tabletop Spotlight hop sequence for Step 4 (First Player).
+ * Generates a smooth convex ease-out Tabletop Spotlight hop sequence for Step 4.
  * Guarantees valid indices, no back-to-back repeats when >= 2 players,
- * and monotonically increasing delays (~1.9s–2.1s total duration).
+ * and continuously increasing delays (~3.29s–3.39s total duration).
  */
 export function buildSpotlightSequence(
   playerCount: number,

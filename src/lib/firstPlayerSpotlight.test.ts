@@ -48,24 +48,39 @@ test('buildSpotlightSequence never repeats consecutive players and decelerates c
       assert.equal(result.indices.length, result.delaysMs.length);
       assert.equal(result.steps.length, result.indices.length);
 
-      // Total duration should stay inside 1.8s–2.2s
+      // Hop count in [16, 18] and total duration in [3000, 3400] ms
       assert.ok(
-        result.totalDurationMs >= 1800 && result.totalDurationMs <= 2200,
-        `Expected totalDurationMs in [1800, 2200], got ${result.totalDurationMs}`
+        result.delaysMs.length >= 16 && result.delaysMs.length <= 18,
+        `Expected 16-18 hops, got ${result.delaysMs.length}`
+      );
+      assert.ok(
+        result.totalDurationMs >= 3000 && result.totalDurationMs <= 3400,
+        `Expected totalDurationMs in [3000, 3400], got ${result.totalDurationMs}`
       );
 
       // First hop moves away from previousIndex when provided
       assert.notEqual(result.indices[0], previousIndex);
 
-      // No back-to-back duplicate player index & delays non-decreasing
+      // No back-to-back duplicate player index & strict continuous ease-out deceleration
       for (let i = 1; i < result.indices.length; i += 1) {
         assert.notEqual(result.indices[i], result.indices[i - 1]);
-        assert.ok(result.delaysMs[i] >= result.delaysMs[i - 1]);
+        assert.ok(
+          result.delaysMs[i] > result.delaysMs[i - 1],
+          `Expected strictly increasing delay at hop ${i}: ${result.delaysMs[i - 1]} -> ${result.delaysMs[i]}`
+        );
+        if (i >= 2) {
+          const prevDelta = result.delaysMs[i - 1] - result.delaysMs[i - 2];
+          const currDelta = result.delaysMs[i] - result.delaysMs[i - 1];
+          assert.ok(
+            currDelta >= prevDelta,
+            `Expected smooth convex deceleration delta at hop ${i}: ${prevDelta} -> ${currDelta}`
+          );
+        }
       }
 
-      // Final ease-out tension delays are significantly slower than opening rapid delays
-      assert.ok(result.delaysMs[0] <= 80);
-      assert.ok(result.delaysMs[result.delaysMs.length - 1] >= 350);
+      // Opening delay ~95ms and final delay >= 420ms
+      assert.ok(result.delaysMs[0] >= 90 && result.delaysMs[0] <= 105);
+      assert.ok(result.delaysMs[result.delaysMs.length - 1] >= 420);
     }
   }
 });

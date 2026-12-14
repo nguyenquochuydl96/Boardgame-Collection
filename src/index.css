@@ -351,3 +351,117 @@
 ::-webkit-scrollbar-thumb:hover {
   background: var(--accent);
 }
+
+/* =========================================================================
+   Step 4 — Tabletop Spotlight Glow, Winner Pop & One-Shot Shimmer
+   ========================================================================= */
+@keyframes spotlightWinnerPop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.06);
+  }
+  100% {
+    transform: scale(1.02);
+  }
+}
+
+@keyframes spotlightShimmerOnce {
+  0% {
+    transform: translateX(-130%) skewX(-18deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateX(150%) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+.spotlight-winner-card {
+  transform: scale(1.02);
+  animation: spotlightWinnerPop 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.spotlight-active-radial {
+  background: radial-gradient(
+    ellipse 88% 78% at 50% 16%,
+    rgba(229, 115, 79, 0.24) 0%,
+    rgba(229, 115, 79, 0.08) 54%,
+    transparent 82%
+  );
+}
+
+.dark .spotlight-active-radial {
+  background: radial-gradient(
+    ellipse 88% 78% at 50% 16%,
+    rgba(229, 115, 79, 0.36) 0%,
+    rgba(229, 115, 79, 0.14) 54%,
+    transparent 82%
+  );
+}
+
+.spotlight-winner-radial {
+  background: radial-gradient(
+    ellipse 92% 82% at 50% 14%,
+    rgba(229, 115, 79, 0.28) 0%,
+    rgba(229, 115, 79, 0.1) 56%,
+    transparent 85%
+  );
+}
+
+.dark .spotlight-winner-radial {
+  background: radial-gradient(
+    ellipse 92% 82% at 50% 14%,
+    rgba(229, 115, 79, 0.42) 0%,
+    rgba(229, 115, 79, 0.16) 56%,
+    transparent 85%
+  );
+}
+
+.spotlight-winner-shimmer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.spotlight-winner-shimmer::after {
+  content: "";
+  position: absolute;
+  top: -15%;
+  bottom: -15%;
+  left: 0;
+  width: 65%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.45) 50%,
+    transparent 100%
+  );
+  animation: spotlightShimmerOnce 780ms ease-out 60ms 1 forwards;
+}
+
+.dark .spotlight-winner-shimmer::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 232, 214, 0.28) 50%,
+    transparent 100%
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spotlight-winner-card {
+    animation: none !important;
+    transform: scale(1.02);
+  }
+  .spotlight-winner-shimmer::after {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+}
