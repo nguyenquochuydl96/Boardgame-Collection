@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Crown, Flag, RotateCcw, Sparkles } from 'lucide-react';
+import { ArrowLeft, Flag, RotateCcw, Sparkles } from 'lucide-react';
 import { Card } from '../../ui/Card';
 import { Button } from '../../ui/Button';
 import { PlayerAvatar } from '../../player/PlayerAvatar';
@@ -14,6 +14,58 @@ interface Step4FirstPlayerProps {
   setFirstPlayerMethod: (method: FirstPlayerMethod) => void;
   onBackToStep3: () => void;
 }
+
+interface StageSpotlightOverlayProps {
+  variant: 'active' | 'winner';
+  burstKey?: number;
+}
+
+const StageSpotlightOverlay: React.FC<StageSpotlightOverlayProps> = ({
+  variant,
+  burstKey = 0,
+}) => (
+  <span
+    aria-hidden="true"
+    className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]"
+  >
+    {/* Top stage lamp emitter */}
+    <span className="absolute top-0 left-1/2 -translate-x-1/2 w-14 h-1 bg-amber-300 dark:bg-amber-200 blur-[2px] opacity-90 rounded-full shadow-[0_0_10px_#f59e0b]" />
+    <span className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-[2px] bg-white/85 rounded-full" />
+
+    {/* Volumetric cone beam pouring downward */}
+    <span
+      className={variant === 'winner' ? 'stage-spotlight-cone-winner' : 'stage-spotlight-cone'}
+    />
+
+    {/* Warm pool of light around the center avatar */}
+    <span
+      className={variant === 'winner' ? 'stage-spotlight-pool-winner' : 'stage-spotlight-pool'}
+    />
+
+    {/* Subtle floating stage dust motes */}
+    <span
+      className="stage-dust-mote w-[2px] h-[2px]"
+      style={{ top: '22%', left: '36%', animationDelay: '0s' }}
+    />
+    <span
+      className="stage-dust-mote w-[3px] h-[3px]"
+      style={{ top: '34%', left: '62%', animationDelay: '0.65s' }}
+    />
+    <span
+      className="stage-dust-mote w-[2px] h-[2px]"
+      style={{ top: '52%', left: '30%', animationDelay: '1.15s' }}
+    />
+    <span
+      className="stage-dust-mote w-[2px] h-[2px]"
+      style={{ top: '48%', left: '68%', animationDelay: '1.7s' }}
+    />
+
+    {/* One-shot winner shimmer sweep */}
+    {variant === 'winner' && (
+      <span key={`shimmer-${burstKey}`} className="spotlight-winner-shimmer" />
+    )}
+  </span>
+);
 
 export const Step4FirstPlayer: React.FC<Step4FirstPlayerProps> = React.memo(
   ({
@@ -150,25 +202,32 @@ export const Step4FirstPlayer: React.FC<Step4FirstPlayerProps> = React.memo(
           </div>
         ) : playerCount === 1 ? (
           <div className="flex justify-center py-2">
-            <div className="relative w-full max-w-[220px] flex flex-col items-center justify-center text-center gap-2.5 px-4 py-4 rounded-2xl border-2 border-[var(--accent)] bg-[var(--card)] dark:bg-[#332018] spotlight-winner-card shadow-[0_0_0_3px_rgba(229,115,79,0.28),0_12px_32px_-4px_rgba(229,115,79,0.48)] dark:shadow-[0_0_0_3px_rgba(229,115,79,0.4),0_14px_38px_-2px_rgba(229,115,79,0.65)]">
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 rounded-[inherit] spotlight-winner-radial"
-              />
-              <span
-                key={`shimmer-solo-${activeSessionPlayers[0].id}-${winnerBurstKey}`}
-                aria-hidden="true"
-                className="spotlight-winner-shimmer"
-              />
-              <div className="relative z-10 rounded-full ring-[3px] ring-[var(--accent)] ring-offset-2 ring-offset-[var(--card)] shadow-[0_0_16px_rgba(229,115,79,0.6)]">
-                <PlayerAvatar player={activeSessionPlayers[0]} size="md" />
+            <div className="relative w-full max-w-[220px] flex flex-col items-center justify-center text-center gap-2.5 px-4 py-4 rounded-2xl border-2 border-amber-500 dark:border-amber-400 bg-[#FFFDF7] dark:bg-[#261A13] spotlight-winner-card shadow-[0_0_0_2px_rgba(245,158,11,0.28),0_12px_32px_-4px_rgba(251,146,60,0.42)] dark:shadow-[0_0_0_2px_rgba(251,191,36,0.35),0_14px_40px_-2px_rgba(251,146,60,0.62)]">
+              <StageSpotlightOverlay variant="winner" burstKey={winnerBurstKey} />
+
+              <div
+                data-avatar-frame="true"
+                className="relative z-10 flex items-center justify-center w-16 h-16 mx-auto shrink-0"
+              >
+                <span
+                  aria-hidden="true"
+                  data-avatar-ring="true"
+                  className="pointer-events-none absolute inset-0 rounded-full border-2 border-amber-400 scale-105 shadow-[0_0_14px_rgba(251,146,60,0.65)] transition-all duration-300"
+                />
+                <PlayerAvatar
+                  player={activeSessionPlayers[0]}
+                  size="lg"
+                  className="!flex w-14 h-14 rounded-full object-cover border border-white/10 z-10"
+                />
               </div>
+
               <span className="relative z-10 font-display font-bold text-sm text-[var(--ink)] truncate w-full">
                 {activeSessionPlayers[0].name}
               </span>
-              <span className="relative z-10 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--accent)] text-[var(--accent-ink)] text-[10px] font-black uppercase tracking-wider shadow-sm">
-                <Crown className="w-3 h-3 fill-current" />
-                GOES FIRST
+
+              <span className="relative z-10 inline-flex items-center justify-center gap-1 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 text-[#18120E] text-[10px] font-black uppercase tracking-wider shadow-sm">
+                <span aria-hidden="true">👑</span>
+                <span>GOES FIRST</span>
               </span>
             </div>
           </div>
@@ -198,65 +257,62 @@ export const Step4FirstPlayer: React.FC<Step4FirstPlayerProps> = React.memo(
                     data-spotlight-state={isLit ? 'active' : isWinner ? 'winner' : 'idle'}
                     onClick={() => handleManualSelect(player.id)}
                     className={cn(
-                      'relative flex flex-col items-center justify-center text-center gap-2 px-3 py-3.5 rounded-2xl select-none min-w-0',
+                      'relative flex flex-col items-center justify-center text-center gap-2 px-3 py-4 rounded-2xl select-none min-w-0',
                       isSpinning ? 'transition-none' : 'transition-all duration-200',
                       isLastOdd &&
                         'col-span-2 justify-self-center w-[calc(50%-0.3125rem)] sm:col-span-1 sm:w-full',
                       isLit
-                        ? 'border-2 border-[var(--accent)] scale-[1.03] z-10 bg-[var(--card)] dark:bg-[#2F2019] shadow-[0_0_0_2px_rgba(229,115,79,0.35),0_0_28px_2px_rgba(229,115,79,0.52)] dark:shadow-[0_0_0_2px_rgba(229,115,79,0.45),0_0_32px_4px_rgba(229,115,79,0.68)]'
+                        ? 'border-2 border-amber-500/80 dark:border-amber-400/90 scale-[1.03] z-10 bg-[#FFFDF8] dark:bg-[#231914] shadow-[0_0_20px_rgba(251,146,60,0.35)] dark:shadow-[0_0_26px_rgba(251,146,60,0.48)]'
                         : isWinner
-                        ? 'border-2 border-[var(--accent)] z-10 spotlight-winner-card bg-[var(--card)] dark:bg-[#332018] shadow-[0_0_0_3px_rgba(229,115,79,0.28),0_12px_32px_-4px_rgba(229,115,79,0.48)] dark:shadow-[0_0_0_3px_rgba(229,115,79,0.4),0_14px_38px_-2px_rgba(229,115,79,0.65)] cursor-pointer'
+                        ? 'border-2 border-amber-500 dark:border-amber-400 z-10 spotlight-winner-card bg-[#FFFDF7] dark:bg-[#261A13] shadow-[0_0_0_2px_rgba(245,158,11,0.28),0_12px_32px_-4px_rgba(251,146,60,0.42)] dark:shadow-[0_0_0_2px_rgba(251,191,36,0.35),0_14px_40px_-2px_rgba(251,146,60,0.62)] cursor-pointer'
                         : isDimmedSpinning
-                        ? 'border border-[var(--line)]/60 bg-[var(--card-2)]/60 opacity-45 scale-[0.98] cursor-wait'
+                        ? 'border border-[var(--line)]/60 bg-[var(--card-2)]/60 opacity-35 dark:opacity-25 saturate-[0.45] scale-[0.97] cursor-wait'
                         : isDimmedSettled
-                        ? 'border border-[var(--line)] bg-[var(--card-2)]/70 opacity-35 saturate-[0.55] scale-[0.96] hover:opacity-80 hover:saturate-100 hover:scale-[0.99] hover:border-[var(--line-2)] active:opacity-90 cursor-pointer'
-                        : 'border border-[var(--line)] bg-[var(--card-2)] hover:border-[var(--accent)]/60 hover:bg-[var(--card-3)] cursor-pointer'
+                        ? 'border border-[var(--line)] bg-[var(--card-2)]/70 opacity-35 dark:opacity-25 saturate-[0.5] scale-[0.96] hover:opacity-85 hover:saturate-100 hover:scale-[0.99] hover:border-[var(--line-2)] active:opacity-95 cursor-pointer'
+                        : 'border border-[var(--line)] bg-[var(--card-2)] hover:border-amber-500/50 hover:bg-[var(--card-3)] cursor-pointer'
                     )}
                   >
-                    {isLit && (
-                      <span
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-0 rounded-[inherit] spotlight-active-radial"
-                      />
-                    )}
+                    {isLit && <StageSpotlightOverlay variant="active" />}
                     {isWinner && (
-                      <>
-                        <span
-                          aria-hidden="true"
-                          className="pointer-events-none absolute inset-0 rounded-[inherit] spotlight-winner-radial"
-                        />
-                        <span
-                          key={`shimmer-${player.id}-${winnerBurstKey}`}
-                          aria-hidden="true"
-                          className="spotlight-winner-shimmer"
-                        />
-                      </>
+                      <StageSpotlightOverlay
+                        variant="winner"
+                        burstKey={winnerBurstKey}
+                      />
                     )}
 
                     <div
-                      className={cn(
-                        'relative z-10 rounded-full transition-all duration-150',
-                        isLit &&
-                          'ring-[3px] ring-[var(--accent)] ring-offset-2 ring-offset-[var(--card)] shadow-[0_0_14px_rgba(229,115,79,0.65)]',
-                        isWinner &&
-                          'ring-[3px] ring-[var(--accent)] ring-offset-2 ring-offset-[var(--card)] shadow-[0_0_16px_rgba(229,115,79,0.6)]'
-                      )}
+                      data-avatar-frame="true"
+                      className="relative z-10 flex items-center justify-center w-16 h-16 mx-auto shrink-0"
                     >
-                      <PlayerAvatar player={player} size="md" />
+                      <span
+                        aria-hidden="true"
+                        data-avatar-ring="true"
+                        className={cn(
+                          'pointer-events-none absolute inset-0 rounded-full border-2 transition-all duration-300',
+                          isLit || isWinner
+                            ? 'border-amber-400 scale-105 shadow-[0_0_14px_rgba(251,146,60,0.65)]'
+                            : 'border-transparent'
+                        )}
+                      />
+                      <PlayerAvatar
+                        player={player}
+                        size="lg"
+                        className="!flex w-14 h-14 rounded-full object-cover border border-white/10 z-10"
+                      />
                     </div>
 
                     <span className="relative z-10 font-display font-bold text-sm text-[var(--ink)] truncate w-full">
                       {player.name}
                     </span>
 
-                    <div className="relative z-10 min-h-[20px] flex items-center justify-center">
+                    <div className="relative z-10 min-h-[22px] flex items-center justify-center">
                       {isWinner ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--accent)] text-[var(--accent-ink)] text-[10px] font-black uppercase tracking-wider shadow-sm">
-                          <Crown className="w-3 h-3 fill-current" />
-                          GOES FIRST
+                        <span className="inline-flex items-center justify-center gap-1 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 text-[#18120E] text-[10px] font-black uppercase tracking-wider shadow-sm">
+                          <span aria-hidden="true">👑</span>
+                          <span>GOES FIRST</span>
                         </span>
                       ) : isLit ? (
-                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--accent)]">
+                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-600 dark:text-amber-300">
                           Spotlight
                         </span>
                       ) : !isSpinning ? (
