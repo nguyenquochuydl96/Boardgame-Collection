@@ -10,7 +10,7 @@ import { correspondent, drawFolio, musicDesk } from './shareCardFolio';
 import { drawMagazine } from './shareCardMagazine';
 import { drawPoster } from './shareCardPoster';
 import { drawBlueprint } from './shareCardBlueprint';
-import { fitCoverBox } from './shareCardEditorial';
+import { computeEditorialDensityTier, computeMatchVitals, fitCoverBox } from './shareCardEditorial';
 import { DOT_RADIUS, leaders } from './shareCardLedger';
 import { pressMasthead, TEXT, type, W, H } from './shareCardPrint';
 import { BoardGame, PlaySession, Player, GameLocation } from '../types';
@@ -2985,10 +2985,16 @@ test('2-pass adaptive layout eliminates dead gaps (<= 52px) across 2p-8p and sca
         const metrics = draw(ctx, card, plateImg, false, cameos);
         assert.deepEqual(violations, [], `${name} ${playerCount}p img=${Boolean(plateImg)} overflowed canvas bounds`);
         assert.ok(metrics.bottomY <= H, `${name} ${playerCount}p bottomY ${metrics.bottomY} exceeds ${H}`);
+        if (playerCount === 3) {
+          assert.ok(
+            metrics.maxGap <= 44,
+            `${name} 3p img=${Boolean(plateImg)} maxGap=${metrics.maxGap}px exceeds 44px (${JSON.stringify(metrics.gaps)})`
+          );
+        }
         if (name === 'Magazine') {
           const hero = metrics.sections.find((s) => s.name === 'emeraldHero');
-          assert.ok(hero && hero.height >= 410 && hero.height <= 500, `Magazine ${playerCount}p emeraldHero=${hero?.height} out of 410..500`);
-          if (playerCount === 4 || playerCount >= 6) {
+          assert.ok(hero && hero.height >= 380 && hero.height <= 500, `Magazine ${playerCount}p emeraldHero=${hero?.height} out of 380..500`);
+          if (playerCount >= 3) {
             assert.ok(
               metrics.maxGap <= 52,
               `${name} ${playerCount}p img=${Boolean(plateImg)} has excessive dead gap ${metrics.maxGap}px (${JSON.stringify(metrics.gaps)})`
@@ -3071,10 +3077,11 @@ test('fitCoverBox preserves exact aspect ratio across portrait, square, and land
   assert.deepEqual(ls, { x: 0, y: 197, w: 360, h: 203 });
 });
 
-test('Magazine style locks 1:1 mockup geometry: weight-900 masthead, 24px subhead->winner gap, 82px cameo, zero runners-up progress bars', () => {
+test('Magazine Tier 1 locks 1:1 mockup geometry: weight-900 masthead, 22px subhead->winner gap, Match Vitals split, horizontal runner cards, and lore', () => {
   const cover = { naturalWidth: 900, naturalHeight: 1200 } as HTMLImageElement;
   const avatar = { naturalWidth: 400, naturalHeight: 400 } as HTMLImageElement;
   const draws: Array<{ kind: string; text?: string; font?: string; tracking?: string; fill?: string; x: number; y: number; w: number; h: number }> = [];
+  const texts: string[] = [];
   const auditState: {
     minCardY: number;
     subheadBottomY: number;
@@ -3130,6 +3137,7 @@ test('Magazine style locks 1:1 mockup geometry: weight-900 masthead, 24px subhea
       return { width: Array.from(text).length * size * 0.48, actualBoundingBoxAscent: size * 0.72, actualBoundingBoxDescent: size * 0.2 };
     },
     fillText(text: string, _x: number, baseline: number) {
+      texts.push(text);
       if (text === 'TABLETOP') auditState.mastRecord = { font: ctx.font, tracking: ctx.letterSpacing };
       if (String(ctx.fillStyle).toUpperCase() === '#A7C4BC') {
         const size = Number(ctx.font.match(/([\d.]+)px/)?.[1] ?? 22);
@@ -3154,7 +3162,11 @@ test('Magazine style locks 1:1 mockup geometry: weight-900 masthead, 24px subhea
 
   const card = buildSessionShareCardData(session, { format: 'cover_extra' });
   const cameos = getShareCardHonourees(card).map((p) => ({ ...p, image: avatar }));
-  const metrics = drawMagazine(ctx as unknown as CanvasRenderingContext2D, card, cover, false, cameos);
+  const runnerAvatars = new Map<string, HTMLImageElement | null>([
+    ['p1', avatar],
+    ['p2', null],
+  ]);
+  const metrics = drawMagazine(ctx as unknown as CanvasRenderingContext2D, card, cover, false, cameos, runnerAvatars);
 
   assert.ok(auditState.mastRecord, 'Magazine must render TABLETOP masthead');
   assert.match(auditState.mastRecord.font, /\b900\b/, 'TABLETOP must use weight 900');
@@ -3164,18 +3176,207 @@ test('Magazine style locks 1:1 mockup geometry: weight-900 masthead, 24px subhea
 
   assert.ok(auditState.winnerCardY !== null && auditState.subheadBottomY > 0, 'Must locate subhead and winner card');
   const subToWinner = auditState.winnerCardY - auditState.subheadBottomY;
-  assert.ok(subToWinner >= 16 && subToWinner <= 32, `subhead->winnerCard gap (${subToWinner}px) must be 16..32px`);
+  assert.ok(subToWinner >= 14 && subToWinner <= 32, `subhead->winnerCard gap (${subToWinner}px) must be 14..32px`);
 
-  const runnersSec = metrics.sections.find((s) => s.name === 'runnersUp');
-  assert.ok(runnersSec, 'Magazine 3p must include runnersUp section');
-  const progressBars = draws.filter(
-    (item) =>
-      item.kind === 'fillPath' &&
-      ((item.fill ?? '').toUpperCase() === '#E5EAE8' ||
-        ((item.fill ?? '').toUpperCase() === '#133C32' && item.y >= runnersSec.top && item.y <= runnersSec.bottom))
-  );
-  assert.equal(progressBars.length, 0, 'RUNNERS-UP must contain ZERO progress bar tracks or fills');
+  assert.ok(texts.includes('MATCH VITALS'), 'Tier 1 Magazine Winner card must render MATCH VITALS pane');
+  assert.ok(texts.some((t) => t.includes(card.footer.slice(0, 12))), 'Tier 1 Magazine must render footer lore line');
+
+  const horizCards = draws.filter((item) => item.kind === 'fillPath' && (item.fill ?? '').toUpperCase() === '#F8FAF9');
+  assert.equal(horizCards.length, 2, '3p Tier 1 Magazine must draw 2 side-by-side horizontal runner cards');
 
   const emeraldHero = metrics.sections.find((s) => s.name === 'emeraldHero');
   assert.ok(emeraldHero && emeraldHero.height >= 440 && emeraldHero.height <= 500, `emeraldHero height=${emeraldHero?.height} must stay within 440..500px`);
+  assert.ok(metrics.maxGap <= 44, `3p Magazine maxGap=${metrics.maxGap}px exceeds 44px`);
+});
+
+test('computeEditorialDensityTier classifies rich, balanced, and compact tiers deterministically', () => {
+  const shortCard = buildSessionShareCardData({
+    ...arkShortNames,
+    id: 'tier-3p',
+    winnerIds: ['p0'],
+    players: [
+      { playerId: 'p0', playerName: 'Heo', score: 120, isWinner: true },
+      { playerId: 'p1', playerName: 'Hằng', score: 110, isWinner: false },
+      { playerId: 'p2', playerName: 'Lộc', score: 100, isWinner: false },
+    ],
+  }, { customDispatch: 'Short crisp dispatch.', format: 'cover_extra' });
+  assert.equal(computeEditorialDensityTier(shortCard, 2), 'rich');
+
+  const longMidCard = { ...shortCard, customDispatch: 'A'.repeat(205), historicalDrama: undefined };
+  assert.equal(computeEditorialDensityTier(longMidCard, 2), 'balanced');
+
+  assert.equal(computeEditorialDensityTier(shortCard, 4), 'balanced');
+  assert.equal(computeEditorialDensityTier(shortCard, 5), 'compact');
+
+  const maxCard = { ...shortCard, customDispatch: 'B'.repeat(260), historicalDrama: 'NEW RECORD BY +12' };
+  assert.equal(computeEditorialDensityTier(maxCard, 2), 'compact');
+  assert.equal(computeEditorialDensityTier({ ...shortCard, historicalDrama: 'CLOSE CALL' }, 4), 'compact');
+});
+
+test('computeMatchVitals calculates real points stats and provides NaN-free coop/win_only fallbacks', () => {
+  const ptsCard = buildSessionShareCardData({
+    ...arkShortNames,
+    id: 'vitals-pts',
+    winnerIds: ['p0'],
+    players: [
+      { playerId: 'p0', playerName: 'Heo', score: 212, isWinner: true },
+      { playerId: 'p1', playerName: 'Hằng', score: 203, isWinner: false },
+      { playerId: 'p2', playerName: 'Lộc', score: 203, isWinner: false },
+    ],
+  });
+  const ptsVitals = computeMatchVitals(ptsCard);
+  assert.equal(ptsVitals.tableAvg, 206);
+  assert.equal(ptsVitals.spread, 9);
+  assert.equal(ptsVitals.marginText, '+9');
+  assert.equal(ptsVitals.winModeLabel, 'HIGH WINS');
+  assert.deepEqual(ptsVitals.blueprintItems.map((i) => i.value), ['206 PTS', '9 PTS', 'HIGH WINS']);
+
+  const lowWinsCard = buildSessionShareCardData({
+    ...arkShortNames,
+    id: 'vitals-low',
+    lowestScoreWins: true,
+    winnerIds: ['p0'],
+    players: [
+      { playerId: 'p0', playerName: 'Heo', score: 12, isWinner: true },
+      { playerId: 'p1', playerName: 'Hằng', score: 19, isWinner: false },
+    ],
+  });
+  const lowVitals = computeMatchVitals(lowWinsCard);
+  assert.equal(lowVitals.winModeLabel, 'LOW WINS');
+  assert.equal(lowVitals.marginText, '-7');
+
+  const winOnlyCard = buildSessionShareCardData({
+    ...arkShortNames,
+    id: 'vitals-wo',
+    scoringMode: 'win_only',
+    winnerIds: ['p0'],
+    players: [
+      { playerId: 'p0', playerName: 'Heo', isWinner: true },
+      { playerId: 'p1', playerName: 'Hằng', isWinner: false },
+    ],
+  });
+  const woVitals = computeMatchVitals(winOnlyCard);
+  assert.equal(woVitals.winModeLabel, 'WIN / LOSS');
+  assert.ok(woVitals.magazineItems.every((i) => i.value && !i.value.includes('NaN')));
+
+  const coopCard = buildSessionShareCardData({
+    ...arkShortNames,
+    id: 'vitals-coop',
+    scoringMode: 'coop',
+    isCoop: true,
+    coopOutcome: 'lost',
+    teamScore: 74,
+    players: [
+      { playerId: 'p0', playerName: 'Heo', isWinner: false },
+      { playerId: 'p1', playerName: 'Hằng', isWinner: false },
+    ],
+  });
+  const coopVitals = computeMatchVitals(coopCard);
+  assert.equal(coopVitals.winModeLabel, 'CO-OP');
+  assert.ok(coopVitals.posterItems.some((i) => i.value === 'LOST'));
+  assert.ok(coopVitals.blueprintItems.every((i) => i.value && !i.value.includes('NaN')));
+});
+
+test('3-tier adaptive density handles 2p/3p/5p/8p/9p/ties/win_only/coop/260-char dispatch/null cover/null runnerAvatars cleanly', () => {
+  const image = (width: number, height: number) => ({ naturalWidth: width, naturalHeight: height } as HTMLImageElement);
+  const cover = image(900, 1200);
+  const avatar = image(400, 400);
+
+  const createCtx = () => {
+    const violations: string[] = [];
+    const texts: string[] = [];
+    const check = (kind: string, x: number, y: number, w: number, h: number) => {
+      if (x < -1 || y < -1 || x + w > W + 1 || y + h > H + 1) {
+        violations.push(`${kind}(${Math.round(x)},${Math.round(y)},${Math.round(w)}x${Math.round(h)})`);
+      }
+    };
+    let tx = 0, ty = 0, sx = 1, sy = 1;
+    const stack: Array<[number, number, number, number]> = [];
+    const surface = {
+      font: '', letterSpacing: '', fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1,
+      shadowColor: '', shadowBlur: 0, textAlign: 'left' as CanvasTextAlign, textBaseline: 'alphabetic' as CanvasTextBaseline,
+      save() { stack.push([tx, ty, sx, sy]); },
+      restore() { [tx, ty, sx, sy] = stack.pop() ?? [0, 0, 1, 1]; },
+      translate(dx: number, dy: number) { tx += dx * sx; ty += dy * sy; },
+      scale(fx: number, fy: number) { sx *= fx; sy *= fy; },
+      beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, bezierCurveTo() {}, arc() {}, fill() {}, stroke() {}, clip() {},
+      strokeRect(x: number, y: number, w: number, h: number) { check('strokeRect', tx + x * sx, ty + y * sy, w * sx, h * sy); },
+      fillRect(x: number, y: number, w: number, h: number) { check('fillRect', tx + x * sx, ty + y * sy, w * sx, h * sy); },
+      measureText(t: string) {
+        const size = Number(this.font.match(/([\d.]+)px/)?.[1] ?? 20);
+        return { width: Array.from(t).length * size * 0.48, actualBoundingBoxAscent: size * 0.72, actualBoundingBoxDescent: size * 0.2 };
+      },
+      ellipse(cx: number, cy: number, rx: number, ry: number) {
+        check('ellipse', tx + (cx - rx) * sx, ty + (cy - ry) * sy, rx * 2 * sx, ry * 2 * sy);
+      },
+      drawImage(...args: unknown[]) {
+        const [x, y, w, h] = args.length === 9 ? (args.slice(5, 9) as number[]) : (args.slice(1, 5) as number[]);
+        check('drawImage', tx + x * sx, ty + y * sy, w * sx, h * sy);
+      },
+      fillText(t: string, x: number, baseline: number) {
+        texts.push(t);
+        const m = this.measureText(t);
+        const w = m.width * sx;
+        const left = tx + x * sx - (this.textAlign === 'center' ? w / 2 : this.textAlign === 'right' ? w : 0);
+        const top = ty + (baseline - m.actualBoundingBoxAscent) * sy;
+        const h = (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) * sy;
+        check(`text(${t.slice(0, 12)})`, left, top, w, h);
+      },
+    };
+    return { ctx: surface as unknown as CanvasRenderingContext2D, violations, texts };
+  };
+
+  const mkPlayers = (n: number, winners = 1) =>
+    Array.from({ length: n }, (_, i) => ({
+      playerId: `p${i}`,
+      playerName: i === 0 ? 'Heo' : `Player ${i + 1}`,
+      score: 212 - (i < winners ? 0 : i * 9),
+      isWinner: i < winners,
+      rank: i < winners ? 1 : i + 1,
+    }));
+
+  const matrix: Array<{ label: string; session: PlaySession; customDispatch?: string; useCover: boolean; nullAvatars: boolean }> = [
+    { label: '2p', session: { ...arkShortNames, id: 'm-2p', winnerIds: ['p0'], players: mkPlayers(2) }, useCover: true, nullAvatars: false },
+    { label: '3p', session: { ...arkShortNames, id: 'm-3p', winnerIds: ['p0'], players: mkPlayers(3) }, useCover: true, nullAvatars: false },
+    { label: '5p', session: { ...arkShortNames, id: 'm-5p', winnerIds: ['p0'], players: mkPlayers(5) }, useCover: true, nullAvatars: true },
+    { label: '8p-260', session: { ...arkShortNames, id: 'm-8p', winnerIds: ['p0'], players: mkPlayers(8) }, customDispatch: 'M'.repeat(260), useCover: true, nullAvatars: true },
+    { label: '9p', session: { ...arkShortNames, id: 'm-9p', winnerIds: ['p0'], players: mkPlayers(9) }, useCover: false, nullAvatars: true },
+    { label: 'tie2', session: { ...arkShortNames, id: 'm-tie2', winnerIds: ['p0', 'p1'], players: mkPlayers(4, 2) }, useCover: true, nullAvatars: false },
+    { label: 'tie3', session: { ...arkShortNames, id: 'm-tie3', winnerIds: ['p0', 'p1', 'p2'], players: mkPlayers(4, 3) }, useCover: false, nullAvatars: true },
+    { label: 'win_only', session: { ...arkShortNames, id: 'm-wo', scoringMode: 'win_only', winnerIds: ['p0'], players: mkPlayers(4).map(({ playerId, playerName, isWinner }) => ({ playerId, playerName, isWinner })) }, useCover: true, nullAvatars: true },
+    { label: 'coop', session: { ...arkShortNames, id: 'm-coop', scoringMode: 'coop', isCoop: true, coopOutcome: 'won', teamScore: 88, players: mkPlayers(4).map(({ playerId, playerName }) => ({ playerId, playerName, isWinner: true })) }, useCover: true, nullAvatars: true },
+  ];
+
+  const drawers = [
+    { name: 'Magazine', format: 'cover_extra' as ShareCardFormat, draw: drawMagazine },
+    { name: 'Poster', format: 'gazette' as ShareCardFormat, draw: drawPoster },
+    { name: 'Blueprint', format: 'almanac' as ShareCardFormat, draw: drawBlueprint },
+  ];
+
+  for (const item of matrix) {
+    for (const { name, format, draw } of drawers) {
+      const { ctx, violations, texts } = createCtx();
+      const card = buildSessionShareCardData(item.session, { format, customDispatch: item.customDispatch });
+      const cameos = getShareCardHonourees(card).map((p) => ({ ...p, image: item.nullAvatars ? null : avatar }));
+      const runnerAvatars = new Map<string, HTMLImageElement | null>(
+        item.session.players.map((p, idx) => [p.playerId, item.nullAvatars || idx % 2 === 1 ? null : avatar])
+      );
+      const metrics = draw(ctx, card, item.useCover ? cover : null, false, cameos, runnerAvatars);
+
+      assert.deepEqual(violations, [], `${name} [${item.label}] overflowed bounds: ${violations.join(', ')}`);
+      assert.ok(metrics.bottomY <= H, `${name} [${item.label}] bottomY=${metrics.bottomY} > ${H}`);
+
+      if (item.label === '3p') {
+        assert.ok(metrics.maxGap <= 44, `${name} 3p maxGap=${metrics.maxGap}px exceeds 44px (${JSON.stringify(metrics.gaps)})`);
+        if (name === 'Blueprint') assert.ok(texts.includes('FIG. 02 // MATCH METRICS'), 'Blueprint 3p Tier 1 must render FIG. 02 // MATCH METRICS');
+        if (name === 'Magazine') assert.ok(texts.includes('MATCH VITALS'), 'Magazine 3p Tier 1 must render MATCH VITALS');
+        if (name === 'Poster') assert.ok(texts.includes('MARGIN') && texts.includes('AVG'), 'Poster 3p Tier 1 must render MARGIN | AVG | PLAY');
+      }
+      if (item.label === '8p-260') {
+        if (name === 'Blueprint') assert.ok(!texts.includes('FIG. 02 // MATCH METRICS'), 'Blueprint 8p-260 Tier 3 must hide FIG. 02 // MATCH METRICS');
+        if (name === 'Magazine') assert.ok(!texts.includes('MATCH VITALS'), 'Magazine 8p-260 Tier 3 must hide MATCH VITALS');
+        if (name === 'Poster') assert.ok(!texts.includes('MARGIN'), 'Poster 8p-260 Tier 3 must hide Match Vitals strip');
+      }
+    }
+  }
 });

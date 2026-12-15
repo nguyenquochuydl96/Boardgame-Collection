@@ -655,12 +655,216 @@ export interface HeroWinnerDisplay {
 }
 
 export interface BoardRowDisplay {
+  playerId?: string;
   rankText: string;
   playerName: string;
   scoreFormatted?: string;
   deltaText?: string;
   scorePercentage?: number;
   isWinner?: boolean;
+  color?: string;
+  monogram?: string;
+  avatarEmoji?: string;
+  avatarUrl?: string;
+}
+
+export type EditorialDensityTier = 'rich' | 'balanced' | 'compact';
+export type RunnerAvatarMap = ReadonlyMap<string, HTMLImageElement | null>;
+
+export interface MatchVitalItem {
+  label: string;
+  value: string;
+}
+
+export interface MatchVitals {
+  playLabel: string;
+  tableAvg?: number;
+  spread?: number;
+  marginText?: string;
+  winModeLabel: string;
+  magazineItems: MatchVitalItem[];
+  posterItems: MatchVitalItem[];
+  blueprintItems: MatchVitalItem[];
+}
+
+export function computeEditorialDensityTier(
+  d: SessionShareCardData,
+  runnerCount: number
+): EditorialDensityTier {
+  const dispatchLen = (d.customDispatch || d.dispatch || '').trim().length;
+  const dramaLen = d.historicalDrama?.trim().length ?? 0;
+
+  if (
+    runnerCount >= 5 ||
+    dispatchLen >= 230 ||
+    (runnerCount >= 4 && (dispatchLen > 190 || dramaLen > 0))
+  ) {
+    return 'compact';
+  }
+  if (runnerCount <= 3 && dispatchLen <= 190 && dramaLen <= 75) {
+    return 'rich';
+  }
+  return 'balanced';
+}
+
+export function computeMatchVitals(d: SessionShareCardData): MatchVitals {
+  const playLabel = d.playNumber > 0 ? `#${d.playNumber}` : d.playerCountFormatted || '—';
+  const winModeLabel = d.lowestScoreWins ? 'LOW WINS' : 'HIGH WINS';
+
+  if (d.mode === 'points' && d.leaderboard && d.leaderboard.length > 0) {
+    const valid = d.leaderboard.filter((p) => Number.isFinite(p.score));
+    if (valid.length > 0) {
+      const scores = valid.map((p) => p.score);
+      const sum = scores.reduce((acc, v) => acc + v, 0);
+      const tableAvg = Math.round(sum / scores.length);
+      const spread = Math.max(0, Math.max(...scores) - Math.min(...scores));
+      const winners = valid.filter((p) => p.isWinner);
+      const nonWinners = valid.filter((p) => !p.isWinner);
+
+      let marginText = `${spread} PTS`;
+      if (winners.length === 1 && nonWinners.length >= 1) {
+        const diff = Math.abs(winners[0].score - nonWinners[0].score);
+        marginText = `${d.lowestScoreWins ? '-' : '+'}${diff}`;
+      } else if (winners.length >= 2) {
+        marginText = 'TIED';
+      }
+
+      return {
+        playLabel,
+        tableAvg,
+        spread,
+        marginText,
+        winModeLabel,
+        magazineItems: [
+          { label: 'PLAY', value: playLabel },
+          { label: 'TABLE AVG', value: String(tableAvg) },
+          { label: 'SPREAD', value: `${spread} PTS` },
+        ],
+        posterItems: [
+          { label: 'MARGIN', value: marginText },
+          { label: 'AVG', value: String(tableAvg) },
+          { label: 'PLAY', value: playLabel },
+        ],
+        blueprintItems: [
+          { label: 'TABLE AVG', value: `${tableAvg} PTS` },
+          { label: 'SPREAD', value: `${spread} PTS` },
+          { label: 'WIN MODE', value: winModeLabel },
+        ],
+      };
+    }
+  }
+
+  if (d.mode === 'coop') {
+    const outcomeFull = d.coopOutcome === 'won' ? 'CO-OP WON' : 'CO-OP LOST';
+    const outcomeShort = d.coopOutcome === 'won' ? 'WON' : 'LOST';
+    const durVal = d.durationFormatted || d.playerCountFormatted || '—';
+    const squadVal = d.playerCountFormatted || 'SQUAD';
+    return {
+      playLabel,
+      winModeLabel: 'CO-OP',
+      magazineItems: [
+        { label: 'PLAY', value: playLabel },
+        { label: 'STATUS', value: outcomeFull },
+        { label: 'TABLE', value: squadVal },
+      ],
+      posterItems: [
+        { label: 'STATUS', value: outcomeShort },
+        { label: 'TIME', value: durVal },
+        { label: 'PLAY', value: playLabel },
+      ],
+      blueprintItems: [
+        { label: 'STATUS', value: outcomeFull },
+        { label: 'SQUAD', value: squadVal },
+        { label: 'PLAY', value: playLabel },
+      ],
+    };
+  }
+
+  const durVal = d.durationFormatted || 'STANDARD';
+  const pVal = d.playerCountFormatted || '—';
+  return {
+    playLabel,
+    winModeLabel: 'WIN / LOSS',
+    magazineItems: [
+      { label: 'PLAY', value: playLabel },
+      { label: 'DURATION', value: durVal },
+      { label: 'TABLE', value: pVal },
+    ],
+    posterItems: [
+      { label: 'PLAYERS', value: pVal },
+      { label: 'TIME', value: durVal },
+      { label: 'PLAY', value: playLabel },
+    ],
+    blueprintItems: [
+      { label: 'PLAY', value: playLabel },
+      { label: 'PLAYERS', value: pVal },
+      { label: 'MODE', value: 'WIN / LOSS' },
+    ],
+  };
+}
+
+export function drawRunnerAvatar(
+  c: Ink,
+  row: Pick<BoardRowDisplay, 'playerName' | 'color' | 'monogram' | 'avatarEmoji'>,
+  avatarImg: HTMLImageElement | null | undefined,
+  cx: number,
+  cy: number,
+  radius: number,
+  options: {
+    ringColor: string;
+    ringWidth?: number;
+    fallbackBg?: string;
+    textColor?: string;
+  }
+): void {
+  const ringW = options.ringWidth ?? 2;
+  const innerR = Math.max(3, radius - ringW - 1);
+  c.save();
+
+  const fillBg = row.color?.trim() || options.fallbackBg || '#475569';
+  c.beginPath();
+  c.ellipse(cx, cy, radius, radius, 0, 0, Math.PI * 2);
+  c.fillStyle = fillBg;
+  c.fill();
+
+  c.save();
+  c.beginPath();
+  c.ellipse(cx, cy, innerR, innerR, 0, 0, Math.PI * 2);
+  c.clip();
+
+  if (avatarImg && avatarImg.naturalWidth > 0 && avatarImg.naturalHeight > 0) {
+    const { naturalWidth: iw, naturalHeight: ih } = avatarImg;
+    const d = innerR * 2;
+    const scale = Math.max(d / iw, d / ih);
+    const sw = d / scale;
+    const sh = d / scale;
+    c.drawImage(avatarImg, (iw - sw) / 2, (ih - sh) / 2, sw, sh, cx - innerR, cy - innerR, d, d);
+  } else {
+    const fallbackChar = row.playerName.trim().charAt(0).toUpperCase() || '?';
+    const glyph = row.monogram || row.avatarEmoji || fallbackChar;
+    if (!row.monogram && row.avatarEmoji) {
+      c.font = `${Math.round(innerR * 1.05)}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
+      if ('letterSpacing' in c) c.letterSpacing = '0px';
+    } else {
+      const f = edFit(c, glyph, innerR * 1.45, edFont(DISPLAY_FONT, Math.round(innerR * 0.96), 800), 9);
+      edSet(c, f);
+    }
+    c.fillStyle = options.textColor ?? '#FFFFFF';
+    c.textAlign = 'center';
+    c.textBaseline = 'alphabetic';
+    const m = c.measureText(glyph);
+    const baseline = cy + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
+    c.fillText(glyph, cx, baseline);
+  }
+  c.restore();
+
+  c.beginPath();
+  c.ellipse(cx, cy, radius, radius, 0, 0, Math.PI * 2);
+  c.strokeStyle = options.ringColor;
+  c.lineWidth = ringW;
+  c.stroke();
+
+  c.restore();
 }
 
 export interface PartitionedPlayers {
@@ -783,8 +987,13 @@ export function partitionSharePlayers(d: SessionShareCardData, cameos: readonly 
   if (d.mode === 'coop') {
     const won = d.coopOutcome === 'won';
     const rows: BoardRowDisplay[] = (d.teamPlayers ?? []).map((p, idx) => ({
+      playerId: p.playerId,
       rankText: String(idx + 1).padStart(2, '0'),
       playerName: p.playerName,
+      color: p.color,
+      monogram: p.monogram,
+      avatarEmoji: p.avatarEmoji,
+      avatarUrl: p.avatarUrl,
     }));
     const overflow = d.overflowTeamCount ?? 0;
     return {
@@ -807,8 +1016,13 @@ export function partitionSharePlayers(d: SessionShareCardData, cameos: readonly 
     const others = d.otherPlayers ?? [];
     const overflow = d.overflowOtherCount ?? 0;
     const rows: BoardRowDisplay[] = others.map((p) => ({
+      playerId: p.playerId,
       rankText: '—',
       playerName: p.playerName,
+      color: p.color,
+      monogram: p.monogram,
+      avatarEmoji: p.avatarEmoji,
+      avatarUrl: p.avatarUrl,
     }));
     const heroWinners: HeroWinnerDisplay[] = winners.map((w) => ({
       playerId: w.playerId,
@@ -837,12 +1051,17 @@ export function partitionSharePlayers(d: SessionShareCardData, cameos: readonly 
   if (winners.length >= 3 || winners.length === 0) {
     // 3+ way tie: Hero shows shared win summary only; full standings shown once below (zero duplication).
     const rows: BoardRowDisplay[] = all.map((p) => ({
+      playerId: p.playerId,
       rankText: String(p.rank || 1).padStart(2, '0'),
       playerName: p.playerName,
       scoreFormatted: p.scoreFormatted,
       deltaText: p.gapFromLeaderText,
       scorePercentage: p.scorePercentage,
       isWinner: p.isWinner,
+      color: p.color,
+      monogram: p.monogram,
+      avatarEmoji: p.avatarEmoji,
+      avatarUrl: p.avatarUrl,
     }));
     return {
       heroKind: 'multi_tie',
@@ -876,11 +1095,16 @@ export function partitionSharePlayers(d: SessionShareCardData, cameos: readonly 
   }
 
   const rows: BoardRowDisplay[] = nonWinners.map((p) => ({
+    playerId: p.playerId,
     rankText: String(p.rank || 2).padStart(2, '0'),
     playerName: p.playerName,
     scoreFormatted: p.scoreFormatted,
     deltaText: p.gapFromLeaderText,
     scorePercentage: p.scorePercentage,
+    color: p.color,
+    monogram: p.monogram,
+    avatarEmoji: p.avatarEmoji,
+    avatarUrl: p.avatarUrl,
   }));
 
   return {

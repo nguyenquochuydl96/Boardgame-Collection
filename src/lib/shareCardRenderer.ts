@@ -212,10 +212,30 @@ export async function renderSessionShareCard(d: Card, options: RenderShareCardOp
       image: (url && await portraits.get(url)) || null };
   }));
   const isNewspaper = !d.format || d.format === 'broadsheet';
-  const [, image, cameos] = await Promise.all([
+  const loadRunnerAvatars = async (): Promise<Map<string, HTMLImageElement | null>> => {
+    const map = new Map<string, HTMLImageElement | null>();
+    if (isNewspaper) return map;
+    const allPlayers = [...(d.leaderboard ?? []), ...(d.otherPlayers ?? []), ...(d.teamPlayers ?? [])];
+    await Promise.all(
+      allPlayers.map(async (p) => {
+        const url = p.avatarUrl?.trim();
+        if (!url) {
+          map.set(p.playerId, null);
+          return;
+        }
+        if (!portraits.has(url)) {
+          portraits.set(url, loadCanvasImageSafe(url, 2500, { directOnly: true }).catch(() => null));
+        }
+        map.set(p.playerId, (await portraits.get(url)) ?? null);
+      })
+    );
+    return map;
+  };
+  const [, image, cameos, runnerAvatars] = await Promise.all([
     isNewspaper ? readyFonts() : readyEditorialFonts(),
     loadPlate(),
     loadCameos(),
+    loadRunnerAvatars(),
   ]);
   const canvas=document.createElement('canvas');canvas.width=W;canvas.height=H;
   const c=canvas.getContext('2d',{alpha:false});if(!c)throw new Error('Canvas 2D unavailable');
@@ -226,11 +246,11 @@ export async function renderSessionShareCard(d: Card, options: RenderShareCardOp
     drawBroadsheet(c,d,image,photo,bottom,cameos);
     pair(c,M,bottom+13,INNER);line(c,d.footer,center,bottom+25,fit(c,d.footer,INNER,type(29,600,TEXT,true),19),'center');
   } else if (d.format === 'cover_extra') {
-    drawMagazine(c, d, image, photo, cameos);
+    drawMagazine(c, d, image, photo, cameos, runnerAvatars);
   } else if (d.format === 'gazette') {
-    drawPoster(c, d, image, photo, cameos);
+    drawPoster(c, d, image, photo, cameos, runnerAvatars);
   } else {
-    drawBlueprint(c, d, image, photo, cameos);
+    drawBlueprint(c, d, image, photo, cameos, runnerAvatars);
   }
   return new Promise((ok,fail)=>canvas.toBlob(b=>b?ok(b):fail(new Error('PNG export failed')),'image/png'));
 }
