@@ -1099,7 +1099,7 @@ export function buildSessionShareCardData(
   const coverUrl = game?.image?.trim() || game?.thumbnail?.trim() || session.gameThumbnail?.trim() || '';
   const tablePhotoUrl = Array.isArray(session.photos)
     ? session.photos.find((photo) => typeof photo === 'string' && photo.trim())?.trim() : undefined;
-  const hasPlate = typeof allowPhotoFormat === 'boolean' ? allowPhotoFormat : Boolean(coverUrl || tablePhotoUrl);
+  const hasPlate = typeof allowPhotoFormat === 'boolean' ? allowPhotoFormat : true;
   const calendarDate = extractCalendarDate(session.datePlayed);
   const [dateYear, dateMonth, dateDay] = calendarDate.split('-').map(Number);
   const dateFormatted = calendarDate && MONTHS[dateMonth - 1] ? `${MONTHS[dateMonth - 1]} ${dateDay}, ${dateYear}` : 'Date unknown';

@@ -1,7 +1,10 @@
 import type { SessionShareCardData as Card } from './shareCard';
-import { W, M, INNER, FACE, TEXT, LABEL, INK, RED, GREEN, TEAM_RESULT, teamVerdict, pressMasthead, type Ink, type Type, type, set, line, lines, width, fit, wrap, safeLeading, rule, pair, diamond, dramaWireBlock } from './shareCardPrint';
+import { FACE, TEXT, LABEL, INK, RED, GREEN, TEAM_RESULT, teamVerdict, type Ink, type Type, type, set, line, lines, width, fit, wrap, safeLeading, rule, diamond } from './shareCardPrint';
 import { drawCameo, engravedMusic, type Cameo } from './shareCardOrnaments';
 import { scoreRows, type Row, honoursSeal, ledgerFigures, leaders, wrapLedgerName } from './shareCardLedger';
+import { drawMagazine } from './shareCardMagazine';
+import { drawPoster } from './shareCardPoster';
+import { drawBlueprint } from './shareCardBlueprint';
 
 // A block owns its ink bounds. Measuring a second possible setting never paints a
 // second impression; a long roster and an unusually tall accent are both real space.
@@ -239,147 +242,8 @@ export function ledger(c: Ink, d: Card, w: number, size: number, broad = false, 
   return stack(broad ? 18 : 22, honours(c, d, w, size, broad, cameos, portraitLayout), standings(c, d, w, size, broad));
 }
 
-function headline(c: Ink, d: Card, w: number, h: number, size: number, align: 'left'|'center'): Block {
-  const head = fitBlock(c, size, h, s => stack(12,
-    paragraph(c, d.customHeadline || d.headline, w, type(s, 700, FACE), align, 1.14, INK, true),
-    paragraph(c, d.subhead, w, type(Math.min(35, s * .55), 600, TEXT, true), align)));
-  const drama = dramaWireBlock(c, d.historicalDrama, w);
-  return drama.h > 0 ? stack(8, head, drama) : head;
-}
-// All plates use the original aspect ratio. Their block height follows the actual
-// mounted print: the next story isn't laid out against an invisible slot or caption.
-function plate(c: Ink, img: HTMLImageElement, w: number, maxH: number, photo = false): Block {
-  const maxW = w - 12, frameH = Math.max(1, maxH - 12);
-  if (!photo) {
-    const scale = Math.min(maxW / img.naturalWidth, frameH / img.naturalHeight);
-    const dw = img.naturalWidth * scale, dh = img.naturalHeight * scale;
-    return { h: dh + 12, draw(x, y) {
-      const left = x + (w - dw) / 2, top = y + 6;
-      c.strokeStyle = INK; c.lineWidth = 1; c.strokeRect(left - 5, top - 5, dw + 10, dh + 10);
-      c.drawImage(img, left, top, dw, dh);
-      c.lineWidth = 1.5; c.strokeRect(left - 1, top - 1, dw + 2, dh + 2);
-    } };
-  }
-  // Table photographs fill a purposeful frame. Crop centrally, never stretch.
-  const scale = Math.max(maxW / img.naturalWidth, frameH / img.naturalHeight);
-  const sw = maxW / scale, sh = frameH / scale, sx = (img.naturalWidth - sw) / 2, sy = (img.naturalHeight - sh) / 2;
-  return { h: frameH + 12, draw(x, y) {
-    const left = x + 6, top = y + 6;
-    c.strokeStyle = INK; c.lineWidth = 1; c.strokeRect(left - 5, top - 5, maxW + 10, frameH + 10);
-    c.drawImage(img, sx, sy, sw, sh, left, top, maxW, frameH);
-    c.lineWidth = 1.5; c.strokeRect(left - 1, top - 1, maxW + 2, frameH + 2);
-  } };
-}
-function columns(a: Block, b: Block, offset: number, middle = false): Block {
-  const h = Math.max(a.h, b.h);
-  return { h, draw(x, y) {
-    a.draw(x, y + (middle ? (h - a.h) / 2 : 0));
-    b.draw(x + offset, y + (middle ? (h - b.h) / 2 : 0));
-  } };
-}
-function coverExtra(c: Ink, d: Card, img: HTMLImageElement | null, photo: boolean, bottom: number, cameos: readonly Cameo[]) {
-  const top = pressMasthead(c, 'cover_extra', d) + 14;
-  const head = headline(c, d, INNER, 176, 65, 'center'); head.draw(M, top);
-  const y = top + head.h + 18, h = bottom - y, gutter = 40;
-  // A landscape table gets a wider uninterrupted print; the box itself is never cropped.
-  // A portrait cover needs a narrow, tall column. Giving it banner width leaves paper either side.
-  const split = photo && img && img.naturalWidth / img.naturalHeight >= 1.42 ? .65 : .50;
-  const pw = Math.round((INNER - gutter) * split), aw = img ? INNER - pw - gutter : INNER;
-  const hasField = standings(c, d, 450, 32).h > 0;
-  const standingsRows = d.teamPlayers?.length ?? scoreRows(d).filter(r => !r.winner).length;
-  // Four-player scoreboards need enough measure for a two-word Vietnamese name plus its score.
-  const wideLedger = standingsRows >= 3;
-  const lw = Math.round((INNER - gutter) * (hasField ? wideLedger ? .47 : .40 : .51)), rw = INNER - gutter - lw;
-  const first = (s: number) => hasField ? standings(c, d, lw, s) : correspondent(c, d, lw, s);
-  const second = (s: number) => hasField ? editorial(c, d, rw, s) : musicDesk(c, d, rw, s);
-  const lowerNeed = Math.max(first(39).h, second(36).h);
-  // Let the actual score, dispatch and soundtrack depth set this band. Portrait
-  // covers receive the remaining height instead of losing it to an empty minimum.
-  const lowerRoom = Math.min(h * .56, lowerNeed);
-  const upperRoom = h - lowerRoom - 31;
-  const award = fitBlock(c, 54, upperRoom, s => honours(c, d, aw, s, !img, cameos, 'hero'));
-  const upper = img ? columns(plate(c, img, pw, upperRoom, photo), award, pw + gutter, true) : award;
-  upper.draw(M, y);
-  const fold = y + upper.h + 16; pair(c, M, fold, INNER);
-  const start = fold + 21, room = bottom - start;
-  const a = fitBlock(c, 44, room, first), b = fitBlock(c, 40, room, second);
-  const lower = columns(a, b, lw + gutter, true);
-  const lowerY = start + Math.max(0, room - lower.h) * .50;
-  lower.draw(M, lowerY);
-  rule(c, M + lw + gutter / 2, lowerY, M + lw + gutter / 2, lowerY + lower.h);
-}
-function gazette(c: Ink, d: Card, img: HTMLImageElement | null, photo: boolean, bottom: number, cameos: readonly Cameo[]) {
-  const top = pressMasthead(c, 'gazette', d) + 14;
-  const head = headline(c, d, INNER, 178, 65, 'center'); head.draw(M, top);
-  const fold = top + head.h + 14; rule(c, M, fold, W - M, fold, 2);
-  const y = fold + 20, h = bottom - y, gutter = 42;
-  const lw = Math.round((INNER - gutter) * .50), rw = INNER - lw - gutter;
-  if (!img) {
-    const a = fitBlock(c, 44, h, s => ledger(c, d, lw, s, false, cameos, 'stacked'));
-    const b = fitBlock(c, 40, h, s => editorial(c, d, rw, s));
-    const group = columns(a, b, lw + gutter, true); group.draw(M, y + (h - group.h) / 2); return;
-  }
-  // Balance both columns cleanly: stack ledger + ruled soundtrack in the left
-  // column, and center cover plate + dispatch in the right column without voids.
-  const song = (s: number) => musicDesk(c, d, lw, Math.min(42, s));
-  const left = fitBlock(c, 49, h, s => {
-    const l = ledger(c, d, lw, s, false, cameos, 'stacked');
-    const m = song(s);
-    if (!m.h) return l;
-    const slack = Math.max(0, h - l.h - m.h);
-    const dividerGap = Math.min(52, Math.max(26, slack * 0.45));
-    return {
-      h: l.h + dividerGap + m.h,
-      draw(x, yy) {
-        l.draw(x, yy);
-        rule(c, x, yy + l.h + dividerGap / 2, x + lw, yy + l.h + dividerGap / 2);
-        m.draw(x, yy + l.h + dividerGap);
-      },
-    };
-  });
-  const article = fitBlock(c, 43, h * .42, s => correspondent(c, d, rw, s));
-  const art = plate(c, img, rw, h - article.h - 32, photo);
-  const rightSlack = Math.max(0, h - art.h - article.h);
-  const rightGap = Math.min(rightSlack, Math.min(48, Math.max(28, rightSlack * 0.45)));
-  const rightY = y + Math.max(0, (h - art.h - rightGap - article.h) / 2);
-  const rx = M + lw + gutter;
-  left.draw(M, y + Math.max(0, (h - left.h) / 2));
-  art.draw(rx, rightY);
-  article.draw(rx, rightY + art.h + rightGap);
-  rule(c, M + lw + gutter / 2, y, M + lw + gutter / 2, bottom);
-}
-function almanac(c: Ink, d: Card, img: HTMLImageElement | null, photo: boolean, bottom: number, cameos: readonly Cameo[]) {
-  const left = M + 20, w = INNER - 40, gutter = 44;
-  const top = pressMasthead(c, 'almanac', d) + 14;
-  const head = headline(c, d, w, 168, 59, 'center'); head.draw(left, top);
-  const fold = top + head.h + 14; pair(c, left, fold, w);
-  const y = fold + 20, h = bottom - y;
-  // Balanced hero split so winner cameo and cover share commanding visual weight.
-  const artW = 390, aw = img ? w - artW - gutter : w;
-  const fieldW = Math.round((w - gutter) * .51), storyW = w - gutter - fieldW;
-  const build = (s: number) => {
-    const award = honours(c, d, aw, s * 1.16, aw >= 620, cameos, 'hero');
-    const art = img ? plate(c, img, artW, Math.min(450, Math.round(s * 10.6)), photo) : blank;
-    const upper = columns(award, art, aw + gutter, true);
-    const field = standings(c, d, fieldW, s);
-    const report = correspondent(c, d, field.h ? storyW : w, Math.min(40, s));
-    const middle = field.h ? columns(field, report, fieldW + gutter) : report;
-    const music = musicDesk(c, d, w, Math.min(43, s + 3), true);
-    const bands = [upper, middle, music].filter(b => b.h);
-    const inkHeight = bands.reduce((n, b) => n + b.h, 0);
-    // Spread concise copy through the page instead of leaving a vacant footer well.
-    const bandGap = bands.length > 1 ? Math.min(72, Math.max(28, (h - inkHeight) / (bands.length - 1))) : 0;
-    return { h: inkHeight + (bands.length - 1) * bandGap, draw(x: number, yy: number) {
-      for (const [i, b] of bands.entries()) {
-        if (i) { rule(c, x, yy + bandGap / 2, x + w, yy + bandGap / 2); yy += bandGap; }
-        b.draw(x, yy); yy += b.h;
-      }
-    } };
-  };
-  const page = fitBlock(c, 54, h, build); page.draw(left, y);
-}
-export function drawFolio(c: Ink, d: Card, img: HTMLImageElement | null, photo: boolean, bottom: number, cameos: readonly Cameo[] = []) {
-  if (d.format === 'cover_extra') coverExtra(c, d, img, photo, bottom, cameos);
-  else if (d.format === 'gazette') gazette(c, d, img, photo, bottom, cameos);
-  else almanac(c, d, img, photo, bottom, cameos);
+export function drawFolio(c: Ink, d: Card, img: HTMLImageElement | null, photo: boolean, _bottom: number, cameos: readonly Cameo[] = []) {
+  if (d.format === 'cover_extra') drawMagazine(c, d, img, photo, cameos);
+  else if (d.format === 'gazette') drawPoster(c, d, img, photo, cameos);
+  else drawBlueprint(c, d, img, photo, cameos);
 }

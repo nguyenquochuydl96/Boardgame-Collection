@@ -4,7 +4,11 @@ import { W, H, M, INNER, INK, GREEN, RED, TEAM_RESULT, teamVerdict, plateCaption
 
 import { scoreRows } from './shareCardLedger';
 import type { Cameo } from './shareCardOrnaments';
-import { drawFolio, musicDesk, correspondent, editorial, fitBlock, ledger, companyRoll } from './shareCardFolio';
+import { musicDesk, correspondent, editorial, fitBlock, ledger, companyRoll } from './shareCardFolio';
+import { readyEditorialFonts } from './shareCardEditorial';
+import { drawMagazine } from './shareCardMagazine';
+import { drawPoster } from './shareCardPoster';
+import { drawBlueprint } from './shareCardBlueprint';
 
 export interface RenderShareCardOptions { useTablePhoto?: boolean }
 type Card = SessionShareCardData;
@@ -207,13 +211,26 @@ export async function renderSessionShareCard(d: Card, options: RenderShareCardOp
     return { playerId: p.playerId, monogram: p.monogram, avatarEmoji: url ? undefined : p.avatarEmoji,
       image: (url && await portraits.get(url)) || null };
   }));
-  const [, image, cameos] = await Promise.all([readyFonts(), loadPlate(), loadCameos()]);
+  const isNewspaper = !d.format || d.format === 'broadsheet';
+  const [, image, cameos] = await Promise.all([
+    isNewspaper ? readyFonts() : readyEditorialFonts(),
+    loadPlate(),
+    loadCameos(),
+  ]);
   const canvas=document.createElement('canvas');canvas.width=W;canvas.height=H;
   const c=canvas.getContext('2d',{alpha:false});if(!c)throw new Error('Canvas 2D unavailable');
-  c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';newsprint(c);
-  const bottom=H-82;
-  if(d.format==='gazette' || d.format==='almanac' || d.format==='cover_extra') drawFolio(c,d,image,photo,bottom,cameos);
-  else drawBroadsheet(c,d,image,photo,bottom,cameos);
-  pair(c,M,bottom+13,INNER);line(c,d.footer,center,bottom+25,fit(c,d.footer,INNER,type(29,600,TEXT,true),19),'center');
+  c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';
+  if (isNewspaper) {
+    newsprint(c);
+    const bottom=H-82;
+    drawBroadsheet(c,d,image,photo,bottom,cameos);
+    pair(c,M,bottom+13,INNER);line(c,d.footer,center,bottom+25,fit(c,d.footer,INNER,type(29,600,TEXT,true),19),'center');
+  } else if (d.format === 'cover_extra') {
+    drawMagazine(c, d, image, photo, cameos);
+  } else if (d.format === 'gazette') {
+    drawPoster(c, d, image, photo, cameos);
+  } else {
+    drawBlueprint(c, d, image, photo, cameos);
+  }
   return new Promise((ok,fail)=>canvas.toBlob(b=>b?ok(b):fail(new Error('PNG export failed')),'image/png'));
 }

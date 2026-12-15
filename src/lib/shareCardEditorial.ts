@@ -1,0 +1,657 @@
+import type { SessionShareCardData } from './shareCard';
+import { W, H, type Ink } from './shareCardPrint';
+import type { Cameo } from './shareCardOrnaments';
+
+export const ED_W = W;
+export const ED_H = H;
+
+export const DISPLAY_FONT = '"Be Vietnam Pro", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
+export const BODY_FONT = '"Plus Jakarta Sans", "Be Vietnam Pro", system-ui, -apple-system, sans-serif';
+export const MONO_FONT = '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
+
+export interface EdFont {
+  family: string;
+  size: number;
+  weight: number;
+  italic?: boolean;
+  trackingEm?: number;
+}
+
+export function edFont(family: string, size: number, weight = 600, italic = false, trackingEm = 0): EdFont {
+  return { family, size, weight, italic, trackingEm };
+}
+
+function formatCssFont(t: EdFont): string {
+  return `${t.italic ? 'italic ' : ''}${t.weight} ${t.size}px ${t.family}`;
+}
+
+export function edSet(c: Ink, t: EdFont): void {
+  c.font = formatCssFont(t);
+  if ('letterSpacing' in c) {
+    c.letterSpacing = `${(t.trackingEm ?? 0) * t.size}px`;
+  }
+}
+
+export function edWidth(c: Ink, text: string, t: EdFont): number {
+  edSet(c, t);
+  return c.measureText(text).width;
+}
+
+export function edFit(c: Ink, text: string, maxW: number, t: EdFont, minSize = 11): EdFont {
+  const fitted = { ...t };
+  while (fitted.size > minSize && edWidth(c, text, fitted) > maxW) {
+    fitted.size -= 1;
+  }
+  return fitted;
+}
+
+export function edTruncate(c: Ink, text: string, maxW: number, t: EdFont): string {
+  edSet(c, t);
+  const clean = text.normalize('NFC').trim().replace(/\s+/g, ' ');
+  if (!clean || c.measureText(clean).width <= maxW) return clean;
+  const chars = Array.from(clean);
+  while (chars.length > 1 && c.measureText(`${chars.join('').trimEnd()}…`).width > maxW) {
+    chars.pop();
+  }
+  return `${chars.join('').trimEnd()}…`;
+}
+
+export function edWrap(
+  c: Ink,
+  text: string,
+  maxW: number,
+  t: EdFont,
+  options: { balanced?: boolean; maxLines?: number } = {}
+): string[] {
+  edSet(c, t);
+  const measure = (s: string) => c.measureText(s).width;
+  const tokens = text.normalize('NFC').trim().split(/\s+/).filter(Boolean);
+  if (!tokens.length) return [];
+
+  const words: string[] = [];
+  for (const token of tokens) {
+    if (measure(token) <= maxW) {
+      words.push(token);
+      continue;
+    }
+    let chunk = '';
+    for (const ch of Array.from(token)) {
+      if (chunk && measure(chunk + ch) > maxW) {
+        words.push(chunk);
+        chunk = '';
+      }
+      chunk += ch;
+    }
+    if (chunk) words.push(chunk);
+  }
+
+  const rows: string[] = [];
+  let current = '';
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word;
+    if (current && measure(candidate) > maxW) {
+      rows.push(current);
+      current = word;
+    } else {
+      current = candidate;
+    }
+  }
+  if (current) rows.push(current);
+
+  if (options.balanced && rows.length >= 2 && (!options.maxLines || rows.length <= options.maxLines)) {
+    for (let i = rows.length - 2; i >= 0; i -= 1) {
+      for (;;) {
+        const parts = rows[i].split(' ');
+        if (parts.length < 2) break;
+        const shifted = `${parts.pop()} ${rows[i + 1]}`;
+        const trimmed = parts.join(' ');
+        if (
+          measure(shifted) > maxW ||
+          Math.abs(measure(trimmed) - measure(shifted)) >= Math.abs(measure(rows[i]) - measure(rows[i + 1]))
+        ) {
+          break;
+        }
+        rows[i] = trimmed;
+        rows[i + 1] = shifted;
+      }
+    }
+  }
+
+  if (options.maxLines && rows.length > options.maxLines) {
+    const capped = rows.slice(0, options.maxLines);
+    const tail = rows.slice(options.maxLines - 1).join(' ');
+    capped[options.maxLines - 1] = edTruncate(c, tail, maxW, t);
+    return capped;
+  }
+
+  return rows;
+}
+
+export function edSafeLeading(c: Ink, rows: readonly string[], t: EdFont, nominal: number): number {
+  edSet(c, t);
+  let step = nominal;
+  let prev: TextMetrics | undefined;
+  for (const row of rows) {
+    const m = c.measureText(row);
+    if (prev) {
+      step = Math.max(step, Math.ceil(prev.actualBoundingBoxDescent + m.actualBoundingBoxAscent + 4));
+    }
+    prev = m;
+  }
+  return step;
+}
+
+export function edMeasureLines(
+  c: Ink,
+  rows: readonly string[],
+  t: EdFont,
+  leadingRatio = 1.24
+): { step: number; ascent: number; descent: number; height: number } {
+  if (!rows.length) return { step: 0, ascent: 0, descent: 0, height: 0 };
+  edSet(c, t);
+  const first = c.measureText(rows[0] || '');
+  const last = c.measureText(rows[rows.length - 1] || '');
+  const ascent = Math.max(first.actualBoundingBoxAscent, t.size * 0.78);
+  const descent = Math.max(last.actualBoundingBoxDescent, t.size * 0.22);
+  const step = edSafeLeading(c, rows, t, Math.ceil(t.size * leadingRatio));
+  const height = Math.ceil(ascent + Math.max(0, rows.length - 1) * step + descent);
+  return { step, ascent, descent, height };
+}
+
+export function edDrawLine(
+  c: Ink,
+  text: string,
+  x: number,
+  topY: number,
+  t: EdFont,
+  align: CanvasTextAlign = 'left',
+  color = '#111111'
+): number {
+  edSet(c, t);
+  const m = c.measureText(text);
+  const ascent = Math.max(m.actualBoundingBoxAscent, t.size * 0.78);
+  const descent = Math.max(m.actualBoundingBoxDescent, t.size * 0.22);
+  c.fillStyle = color;
+  c.textAlign = align;
+  c.textBaseline = 'alphabetic';
+  c.fillText(text, x, topY + ascent);
+  return Math.ceil(ascent + descent);
+}
+
+export function edDrawLines(
+  c: Ink,
+  rows: readonly string[],
+  x: number,
+  topY: number,
+  t: EdFont,
+  align: CanvasTextAlign = 'left',
+  color = '#111111',
+  leadingRatio = 1.24
+): number {
+  if (!rows.length) return 0;
+  const { step, ascent, height } = edMeasureLines(c, rows, t, leadingRatio);
+  edSet(c, t);
+  c.fillStyle = color;
+  c.textAlign = align;
+  c.textBaseline = 'alphabetic';
+  rows.forEach((row, idx) => {
+    c.fillText(row, x, topY + ascent + idx * step);
+  });
+  return height;
+}
+
+export function edMeasureBox(c: Ink, text: string, t: EdFont): { width: number; ascent: number; descent: number; height: number } {
+  edSet(c, t);
+  const m = c.measureText(text);
+  const ascent = Math.max(m.actualBoundingBoxAscent, t.size * 0.78);
+  const descent = Math.max(m.actualBoundingBoxDescent, t.size * 0.22);
+  return { width: m.width, ascent, descent, height: Math.ceil(ascent + descent) };
+}
+
+/** Draw a rounded rectangle path using moveTo/lineTo/bezierCurveTo only (mock-canvas compatible). */
+export function drawRoundedRectPath(c: Ink, x: number, y: number, w: number, h: number, radius: number): void {
+  const r = Math.max(0, Math.min(radius, w / 2, h / 2));
+  const k = r * 0.55228475;
+  c.beginPath();
+  c.moveTo(x + r, y);
+  c.lineTo(x + w - r, y);
+  c.bezierCurveTo(x + w - r + k, y, x + w, y + r - k, x + w, y + r);
+  c.lineTo(x + w, y + h - r);
+  c.bezierCurveTo(x + w, y + h - r + k, x + w - r + k, y + h, x + w - r, y + h);
+  c.lineTo(x + r, y + h);
+  c.bezierCurveTo(x + r - k, y + h, x, y + h - r + k, x, y + h - r);
+  c.lineTo(x, y + r);
+  c.bezierCurveTo(x, y + r - k, x + r - k, y, x + r, y);
+  c.closePath();
+}
+
+export function fillRoundedRect(
+  c: Ink,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  radius: number,
+  fillStyle: string,
+  strokeStyle?: string,
+  lineWidth = 1
+): void {
+  c.save();
+  drawRoundedRectPath(c, x, y, w, h, radius);
+  c.fillStyle = fillStyle;
+  c.fill();
+  if (strokeStyle) {
+    c.strokeStyle = strokeStyle;
+    c.lineWidth = lineWidth;
+    c.stroke();
+  }
+  c.restore();
+}
+
+export function drawRule(c: Ink, x1: number, y1: number, x2: number, y2: number, color: string, lineWidth = 1): void {
+  c.save();
+  c.beginPath();
+  c.moveTo(x1, y1);
+  c.lineTo(x2, y2);
+  c.strokeStyle = color;
+  c.lineWidth = lineWidth;
+  c.stroke();
+  c.restore();
+}
+
+export function drawLinearFill(
+  c: Ink,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  stops: ReadonlyArray<[number, string]>,
+  horizontal = false
+): void {
+  c.save();
+  if (typeof c.createLinearGradient === 'function') {
+    const grad = horizontal ? c.createLinearGradient(x, y, x + w, y) : c.createLinearGradient(x, y, x, y + h);
+    for (const [offset, color] of stops) grad.addColorStop(offset, color);
+    c.fillStyle = grad;
+    c.fillRect(x, y, w, h);
+  } else if (stops.length > 0) {
+    c.fillStyle = stops[stops.length - 1][1];
+    c.fillRect(x, y, w, h);
+  }
+  c.restore();
+}
+
+export function drawRadialFill(
+  c: Ink,
+  cx: number,
+  cy: number,
+  rOuter: number,
+  stops: ReadonlyArray<[number, string]>,
+  bounds: { x: number; y: number; w: number; h: number }
+): void {
+  c.save();
+  if (typeof c.createRadialGradient === 'function') {
+    const grad = c.createRadialGradient(cx, cy, 0, cx, cy, rOuter);
+    for (const [offset, color] of stops) grad.addColorStop(offset, color);
+    c.fillStyle = grad;
+    c.fillRect(bounds.x, bounds.y, bounds.w, bounds.h);
+  }
+  c.restore();
+}
+
+/** Mathematically concentric circular avatar using c.ellipse for test bounds & precision. */
+export function drawCircularAvatar(
+  c: Ink,
+  cameo: Cameo,
+  cx: number,
+  cy: number,
+  radius: number,
+  options: {
+    ringColor: string;
+    ringWidth?: number;
+    bgColor: string;
+    textColor: string;
+    glowColor?: string;
+    glowBlur?: number;
+  }
+): void {
+  const ringW = options.ringWidth ?? Math.max(2.5, radius * 0.06);
+  const innerR = Math.max(4, radius - ringW - 1.5);
+  c.save();
+
+  if (options.glowColor && options.glowBlur) {
+    c.save();
+    c.shadowColor = options.glowColor;
+    c.shadowBlur = options.glowBlur;
+    c.beginPath();
+    c.ellipse(cx, cy, radius, radius, 0, 0, Math.PI * 2);
+    c.fillStyle = options.bgColor;
+    c.fill();
+    c.restore();
+  }
+
+  c.beginPath();
+  c.ellipse(cx, cy, radius, radius, 0, 0, Math.PI * 2);
+  c.fillStyle = options.bgColor;
+  c.fill();
+
+  c.save();
+  c.beginPath();
+  c.ellipse(cx, cy, innerR, innerR, 0, 0, Math.PI * 2);
+  c.clip();
+
+  if (cameo.image && cameo.image.naturalWidth > 0 && cameo.image.naturalHeight > 0) {
+    const { naturalWidth: iw, naturalHeight: ih } = cameo.image;
+    const d = innerR * 2;
+    const scale = Math.max(d / iw, d / ih);
+    const sw = d / scale;
+    const sh = d / scale;
+    c.drawImage(cameo.image, (iw - sw) / 2, (ih - sh) / 2, sw, sh, cx - innerR, cy - innerR, d, d);
+  } else {
+    const glyph = cameo.avatarEmoji || cameo.monogram || '?';
+    if (cameo.avatarEmoji) {
+      c.font = `${Math.round(innerR * 1.1)}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
+      if ('letterSpacing' in c) c.letterSpacing = '0px';
+    } else {
+      const f = edFit(c, glyph, innerR * 1.45, edFont(DISPLAY_FONT, Math.round(innerR * 0.92), 800), 10);
+      edSet(c, f);
+    }
+    c.fillStyle = options.textColor;
+    c.textAlign = 'center';
+    c.textBaseline = 'alphabetic';
+    const m = c.measureText(glyph);
+    const baseline = cy + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
+    c.fillText(glyph, cx, baseline);
+  }
+  c.restore();
+
+  c.beginPath();
+  c.ellipse(cx, cy, radius, radius, 0, 0, Math.PI * 2);
+  c.strokeStyle = options.ringColor;
+  c.lineWidth = ringW;
+  c.stroke();
+
+  c.restore();
+}
+
+/**
+ * Draws the cover or table photo inside (x, y, maxW, maxH).
+ * Box covers (photo = false) keep exact natural aspect ratio via 5-arg drawImage (zero title crop).
+ * Table photos (photo = true) center-crop cleanly via 9-arg drawImage.
+ */
+export function drawFittedPlate(
+  c: Ink,
+  img: HTMLImageElement,
+  x: number,
+  y: number,
+  maxW: number,
+  maxH: number,
+  photo: boolean,
+  options: {
+    borderRadius?: number;
+    borderColor?: string;
+    borderWidth?: number;
+    shadowColor?: string;
+    shadowBlur?: number;
+    padding?: number;
+    bgColor?: string;
+  } = {}
+): { x: number; y: number; w: number; h: number } {
+  const pad = options.padding ?? 0;
+  const availW = Math.max(10, maxW - pad * 2);
+  const availH = Math.max(10, maxH - pad * 2);
+  const radius = options.borderRadius ?? 0;
+
+  let dw = availW;
+  let dh = availH;
+  if (!photo && img.naturalWidth > 0 && img.naturalHeight > 0) {
+    const scale = Math.min(availW / img.naturalWidth, availH / img.naturalHeight);
+    dw = img.naturalWidth * scale;
+    dh = img.naturalHeight * scale;
+  }
+
+  const dx = x + (maxW - dw) / 2;
+  const dy = y + (maxH - dh) / 2;
+
+  c.save();
+  if (options.bgColor) {
+    fillRoundedRect(c, dx - pad, dy - pad, dw + pad * 2, dh + pad * 2, radius + pad, options.bgColor);
+  }
+  if (options.shadowColor && options.shadowBlur) {
+    c.save();
+    c.shadowColor = options.shadowColor;
+    c.shadowBlur = options.shadowBlur;
+    drawRoundedRectPath(c, dx, dy, dw, dh, radius);
+    c.fillStyle = '#000000';
+    c.fill();
+    c.restore();
+  }
+
+  c.save();
+  if (radius > 0) {
+    drawRoundedRectPath(c, dx, dy, dw, dh, radius);
+    c.clip();
+  }
+  if (photo && img.naturalWidth > 0 && img.naturalHeight > 0) {
+    const scale = Math.max(dw / img.naturalWidth, dh / img.naturalHeight);
+    const sw = dw / scale;
+    const sh = dh / scale;
+    c.drawImage(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) / 2, sw, sh, dx, dy, dw, dh);
+  } else {
+    c.drawImage(img, dx, dy, dw, dh);
+  }
+  c.restore();
+
+  if (options.borderColor && (options.borderWidth ?? 2) > 0) {
+    c.save();
+    drawRoundedRectPath(c, dx - pad, dy - pad, dw + pad * 2, dh + pad * 2, radius + pad);
+    c.strokeStyle = options.borderColor;
+    c.lineWidth = options.borderWidth ?? 2;
+    c.stroke();
+    c.restore();
+  }
+  c.restore();
+
+  return { x: dx - pad, y: dy - pad, w: dw + pad * 2, h: dh + pad * 2 };
+}
+
+export type HeroKind = 'single_winner' | 'co_winners' | 'multi_tie' | 'win_only' | 'coop';
+
+export interface HeroWinnerDisplay {
+  playerId: string;
+  playerName: string;
+  scoreFormatted?: string;
+  cameo: Cameo;
+}
+
+export interface BoardRowDisplay {
+  rankText: string;
+  playerName: string;
+  scoreFormatted?: string;
+  deltaText?: string;
+  isWinner?: boolean;
+}
+
+export interface PartitionedPlayers {
+  heroKind: HeroKind;
+  heroBadge: string;
+  heroWinners: HeroWinnerDisplay[];
+  heroScoreFormatted?: string;
+  heroLeadText: string;
+  coopWon?: boolean;
+  boardTitle: string;
+  boardRows: BoardRowDisplay[];
+  boardOverflow: number;
+  twoColumnBoard: boolean;
+}
+
+export function partitionSharePlayers(d: SessionShareCardData, cameos: readonly Cameo[]): PartitionedPlayers {
+  const cameoMap = new Map<string, Cameo>();
+  for (const cm of cameos) cameoMap.set(cm.playerId, cm);
+
+  const cameoFor = (p: { playerId: string; monogram: string; avatarEmoji?: string }): Cameo =>
+    cameoMap.get(p.playerId) ?? {
+      playerId: p.playerId,
+      monogram: p.monogram,
+      avatarEmoji: p.avatarEmoji,
+      image: null,
+    };
+
+  if (d.mode === 'coop') {
+    const won = d.coopOutcome === 'won';
+    const rows: BoardRowDisplay[] = (d.teamPlayers ?? []).map((p, idx) => ({
+      rankText: String(idx + 1).padStart(2, '0'),
+      playerName: p.playerName,
+    }));
+    const overflow = d.overflowTeamCount ?? 0;
+    return {
+      heroKind: 'coop',
+      heroBadge: won ? 'CO-OP VICTORY' : 'CO-OP DEFEAT',
+      heroWinners: [],
+      heroScoreFormatted: d.teamScoreFormatted,
+      heroLeadText: won ? 'All players prevailed together' : 'The table fell short together',
+      coopWon: won,
+      boardTitle: 'THE SQUAD',
+      boardRows: rows,
+      boardOverflow: overflow,
+      twoColumnBoard: rows.length >= 4,
+    };
+  }
+
+  if (d.mode === 'win_only') {
+    const winners = d.winners ?? [];
+    const others = d.otherPlayers ?? [];
+    const overflow = d.overflowOtherCount ?? 0;
+    const rows: BoardRowDisplay[] = others.map((p) => ({
+      rankText: '—',
+      playerName: p.playerName,
+    }));
+    const heroWinners: HeroWinnerDisplay[] = winners.map((w) => ({
+      playerId: w.playerId,
+      playerName: w.playerName,
+      cameo: cameoFor(w),
+    }));
+    return {
+      heroKind: 'win_only',
+      heroBadge: winners.length > 1 ? `SHARED WIN · ${winners.length}` : 'WINNER',
+      heroWinners,
+      heroLeadText: winners.length > 1 ? `${winners.length} players claimed victory` : 'Table victory',
+      boardTitle: 'ALSO AT THE TABLE',
+      boardRows: rows,
+      boardOverflow: overflow,
+      twoColumnBoard: rows.length >= 4,
+    };
+  }
+
+  // Points mode
+  const all = d.leaderboard ?? [];
+  const winners = all.filter((p) => p.isWinner);
+  const nonWinners = all.filter((p) => !p.isWinner);
+  const overflow = d.overflowPlayerCount ?? 0;
+
+  if (winners.length >= 3 || winners.length === 0) {
+    // 3+ way tie: Hero shows shared win summary only; full standings shown once below (zero duplication).
+    const rows: BoardRowDisplay[] = all.map((p) => ({
+      rankText: String(p.rank || 1).padStart(2, '0'),
+      playerName: p.playerName,
+      scoreFormatted: p.scoreFormatted,
+      deltaText: p.gapFromLeaderText,
+      isWinner: p.isWinner,
+    }));
+    return {
+      heroKind: 'multi_tie',
+      heroBadge: winners.length >= 3 ? `SHARED WIN · ${winners.length} TIED` : 'FINAL RESULTS',
+      heroWinners: [],
+      heroScoreFormatted: winners[0]?.scoreFormatted,
+      heroLeadText: winners.length >= 3 ? `${winners.length}-way tie for 1st place` : '',
+      boardTitle: 'STANDINGS',
+      boardRows: rows,
+      boardOverflow: overflow,
+      twoColumnBoard: rows.length >= 4,
+    };
+  }
+
+  // 1 or 2 winners: showcased in Hero, strictly OMITTED from scoreboard below.
+  const firstNonWinnerGap = nonWinners[0]?.gapFromLeaderText ?? '';
+  let leadText = winners[0]?.microTag ?? '';
+  if (winners.length === 1 && firstNonWinnerGap) {
+    if (d.lowestScoreWins && firstNonWinnerGap.startsWith('+')) {
+      leadText = `${firstNonWinnerGap.slice(1)} pts lower`;
+    } else if (!d.lowestScoreWins && firstNonWinnerGap.startsWith('-')) {
+      leadText = `${firstNonWinnerGap.slice(1)} pts ahead`;
+    }
+  } else if (winners.length === 2) {
+    leadText = 'Shared 1st place';
+  }
+
+  const rows: BoardRowDisplay[] = nonWinners.map((p) => ({
+    rankText: String(p.rank || 2).padStart(2, '0'),
+    playerName: p.playerName,
+    scoreFormatted: p.scoreFormatted,
+    deltaText: p.gapFromLeaderText,
+  }));
+
+  return {
+    heroKind: winners.length === 2 ? 'co_winners' : 'single_winner',
+    heroBadge: winners.length === 2 ? 'SHARED WIN' : 'WINNER',
+    heroWinners: winners.map((w) => ({
+      playerId: w.playerId,
+      playerName: w.playerName,
+      scoreFormatted: w.scoreFormatted,
+      cameo: cameoFor(w),
+    })),
+    heroScoreFormatted: winners[0]?.scoreFormatted,
+    heroLeadText: leadText,
+    boardTitle: 'RUNNERS-UP',
+    boardRows: rows,
+    boardOverflow: overflow,
+    twoColumnBoard: rows.length >= 4,
+  };
+}
+
+let editorialFontsPromise: Promise<void> | null = null;
+
+/** Preload sans-serif & monospace fonts with full Vietnamese stacked diacritics without touching readyFonts(). */
+export async function readyEditorialFonts(): Promise<void> {
+  if (typeof document === 'undefined' || !document.fonts) return;
+  if (editorialFontsPromise) return editorialFontsPromise;
+
+  const sample = 'Nguyễn Trần Đỗ Bảo Lộc Hằng Thủy Đặng ẮẲẴẶẦỄỒỞỰỴ';
+  const load = async () => {
+    const sheet = document.querySelector<HTMLLinkElement>('#app-fonts');
+    if (sheet && sheet.media === 'print' && !sheet.sheet) {
+      await new Promise<void>((resolve, reject) => {
+        sheet.addEventListener('load', () => resolve(), { once: true });
+        sheet.addEventListener('error', () => reject(new Error('Font stylesheet unavailable')), { once: true });
+      });
+    }
+    const specs = [
+      '600 32px "Be Vietnam Pro"',
+      '700 44px "Be Vietnam Pro"',
+      '800 64px "Be Vietnam Pro"',
+      '400 26px "Plus Jakarta Sans"',
+      '600 28px "Plus Jakarta Sans"',
+      '700 30px "Plus Jakarta Sans"',
+      '400 22px "JetBrains Mono"',
+      '600 24px "JetBrains Mono"',
+      '700 30px "JetBrains Mono"',
+    ];
+    await Promise.all(specs.map((spec) => document.fonts.load(spec, sample)));
+  };
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  editorialFontsPromise = Promise.race([
+    load(),
+    new Promise<void>((done) => {
+      timer = setTimeout(done, 2500);
+    }),
+  ])
+    .catch(() => {
+      /* Offline fallback: system UI sans & monospace */
+    })
+    .finally(() => {
+      clearTimeout(timer);
+    });
+
+  return editorialFontsPromise;
+}

@@ -1162,7 +1162,7 @@ test('custom headlines keep literal tokens and dollars under the existing normal
 
 const formats: ShareCardFormat[] = ['broadsheet', 'cover_extra', 'gazette', 'almanac'];
 
-test('each format can be proofed explicitly; auto cycles only through formats with usable media', () => {
+test('each format can be proofed explicitly; auto cycles through all 4 unlocked styles unless allowPhotoFormat=false', () => {
   const blank = { ...editionSession, gameThumbnail: '  ', photos: [''] };
   for (const format of formats) {
     for (const shuffleSeed of [0, 1, 19]) {
@@ -1170,12 +1170,15 @@ test('each format can be proofed explicitly; auto cycles only through formats wi
     }
   }
   for (const session of [blank, { ...blank, gameThumbnail: '/cover.jpg' }, { ...blank, photos: ['idb://photo'] }]) {
-    const pool = session === blank ? formats.filter((f) => f !== 'cover_extra') : formats;
+    const pool = formats;
     const actual = Array.from({ length: 2 * pool.length }, (_, shuffleSeed) =>
       buildSessionShareCardData(session, { shuffleSeed }).format);
     assert.deepEqual(new Set(actual.slice(0, pool.length)), new Set(pool));
     assert.deepEqual(actual.slice(0, pool.length), actual.slice(pool.length));
   }
+  const lockedOut = Array.from({ length: 12 }, (_, shuffleSeed) =>
+    buildSessionShareCardData(blank, { shuffleSeed, allowPhotoFormat: false }).format);
+  assert.ok(!lockedOut.includes('cover_extra'));
   const openings = Array.from({ length: 64 }, (_, i) => buildSessionShareCardData({
     ...editionSession, id: `format-${i}`, gameThumbnail: '/cover.jpg',
   }).format);
@@ -1276,9 +1279,9 @@ test('all 4 chronicle formats enlarge winner portraits cleanly and keep every el
   const avatar = image(400, 400);
   const formatsToCheck: Array<{ format: ShareCardFormat; minHeight: number }> = [
     { format: 'broadsheet', minHeight: 135 },
-    { format: 'cover_extra', minHeight: 145 },
+    { format: 'cover_extra', minHeight: 90 },
     { format: 'gazette', minHeight: 135 },
-    { format: 'almanac', minHeight: 145 },
+    { format: 'almanac', minHeight: 85 },
   ];
   const makeSurface = () => {
     const ellipses: Array<{ cx: number; cy: number; rx: number; ry: number }> = [];
@@ -1976,7 +1979,7 @@ test('every article/song pairing eventually prints in each available format', ()
   for (const gameThumbnail of ['/cover.jpg', '']) {
     const session = { ...base, gameThumbnail };
     const seen = new Set<string>();
-    const runs = (gameThumbnail ? 4 : 3) * editions.close.length * candidateTracks(session, 'close').length;
+    const runs = 4 * editions.close.length * candidateTracks(session, 'close').length;
     for (let shuffleSeed = 0; shuffleSeed < runs; shuffleSeed++) {
       const { editionId, musicTitle, format } = buildSessionShareCardData(session, { shuffleSeed });
       seen.add(JSON.stringify([editionId, musicTitle, format]));
@@ -2683,4 +2686,210 @@ test('2-axis soundtrack covers all 49 games cleanly, blocks override leaks, and 
   };
   const closeCards = Array.from({ length: 9 }, (_, shuffleSeed) => buildSessionShareCardData(closeSession, { shuffleSeed }));
   assert.ok(closeCards.some(c => c.musicTitle === 'Một Bước Yêu Vạn Dặm Đau' && c.musicQuote === 'Chỉ còn vài gang tấc nhưng lại xa xôi'));
+});
+
+test('4 distinct share card styles isolate palettes, omit duplicated hero winners, and handle 3-9p, ties, win_only, coop, and img=null cleanly', () => {
+  const image = (width: number, height: number) => ({ naturalWidth: width, naturalHeight: height } as HTMLImageElement);
+  const cover = image(900, 1200);
+  const avatar = image(400, 400);
+
+  const createTrackingSurface = () => {
+    const boundsViolations: string[] = [];
+    const fillRectCalls: Array<{ fillStyle: string; x: number; y: number; w: number; h: number }> = [];
+    const textCalls: Array<{ text: string; x: number; y: number; baseline: number; color: string }> = [];
+    const checkRect = (kind: string, x: number, y: number, w: number, h: number) => {
+      if (x < -1 || y < -1 || x + w > W + 1 || y + h > H + 1) {
+        boundsViolations.push(`${kind}(${Math.round(x)},${Math.round(y)},${Math.round(w)}x${Math.round(h)})`);
+      }
+    };
+    let tx = 0, ty = 0, sx = 1, sy = 1;
+    const stateStack: Array<[number, number, number, number]> = [];
+    const surface = {
+      font: '', letterSpacing: '', fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1,
+      shadowColor: '', shadowBlur: 0,
+      textAlign: 'left' as CanvasTextAlign, textBaseline: 'alphabetic' as CanvasTextBaseline,
+      save() { stateStack.push([tx, ty, sx, sy]); },
+      restore() { [tx, ty, sx, sy] = stateStack.pop() ?? [0, 0, 1, 1]; },
+      translate(dx: number, dy: number) { tx += dx * sx; ty += dy * sy; },
+      scale(fx: number, fy: number) { sx *= fx; sy *= fy; },
+      beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, bezierCurveTo() {}, arc() {}, fill() {}, stroke() {}, clip() {},
+      strokeRect(x: number, y: number, w: number, h: number) { checkRect('strokeRect', tx + x * sx, ty + y * sy, w * sx, h * sy); },
+      fillRect(x: number, y: number, w: number, h: number) {
+        checkRect('fillRect', tx + x * sx, ty + y * sy, w * sx, h * sy);
+        fillRectCalls.push({ fillStyle: String(this.fillStyle), x: tx + x * sx, y: ty + y * sy, w: w * sx, h: h * sy });
+      },
+      measureText(text: string) {
+        const size = Number(this.font.match(/([\d.]+)px/)?.[1] ?? 20);
+        return { width: Array.from(text).length * size * 0.48, actualBoundingBoxAscent: size * 0.72, actualBoundingBoxDescent: size * 0.20 };
+      },
+      ellipse(cx: number, cy: number, rx: number, ry: number) {
+        const ax = tx + cx * sx, ay = ty + cy * sy, arx = rx * sx, ary = ry * sy;
+        checkRect('ellipse', ax - arx, ay - ary, arx * 2, ary * 2);
+      },
+      drawImage(...args: unknown[]) {
+        const [x, y, w, h] = args.length === 9 ? (args.slice(5, 9) as number[]) : (args.slice(1, 5) as number[]);
+        checkRect('drawImage', tx + x * sx, ty + y * sy, w * sx, h * sy);
+      },
+      fillText(text: string, x: number, baseline: number) {
+        const m = this.measureText(text);
+        const w = m.width * sx;
+        const left = tx + x * sx - (this.textAlign === 'center' ? w / 2 : this.textAlign === 'right' ? w : 0);
+        const top = ty + (baseline - m.actualBoundingBoxAscent) * sy;
+        const h = (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) * sy;
+        checkRect(`text(${text.slice(0, 16)})`, left, top, w, h);
+        textCalls.push({ text, x: left, y: top, baseline, color: String(this.fillStyle) });
+      },
+    };
+    return { surface, boundsViolations, fillRectCalls, textCalls };
+  };
+
+  // 1. Distinct background palettes for the 3 new styles + Newspaper baseline (#F1E9D6)
+  const threePlayer = buildSessionShareCardData({
+    ...arkShortNames,
+    id: 'style-3p',
+    winnerIds: ['hang'],
+    players: [
+      { playerId: 'hang', playerName: 'Hằng Nguyễn', score: 212, isWinner: true, rank: 1 },
+      { playerId: 'huy', playerName: 'Anh Huy', score: 203, isWinner: false, rank: 2 },
+      { playerId: 'loc', playerName: 'Bảo Lộc', score: 185, isWinner: false, rank: 3 },
+    ],
+  });
+  const styleBgExpectations: Array<[ShareCardFormat, string]> = [
+    ['cover_extra', '#FFFFFF'],
+    ['gazette', '#0B0D12'],
+    ['almanac', '#0D243A'],
+  ];
+  for (const [format, expectedBg] of styleBgExpectations) {
+    const { surface, boundsViolations, fillRectCalls, textCalls } = createTrackingSurface();
+    const ctx = surface as unknown as CanvasRenderingContext2D;
+    const card = { ...threePlayer, format };
+    const cameos = getShareCardHonourees(card).map((p) => ({ playerId: p.playerId, monogram: p.monogram, avatarEmoji: p.avatarEmoji, image: avatar }));
+    drawFolio(ctx, card, cover, false, H - 82, cameos);
+    assert.deepEqual(boundsViolations, [], `${format} 3p bounds violation`);
+    assert.ok(
+      fillRectCalls.some((r) => r.w === W && r.h === H && r.fillStyle.toUpperCase() === expectedBg),
+      `${format} must fill 1080x1350 background with ${expectedBg}`
+    );
+    // Zero winner duplication: Hero renders exact player name once, never repeated in the scoreboard
+    assert.equal(
+      textCalls.filter((t) => t.text === 'Hằng Nguyễn').length,
+      1,
+      `${format} must render hero winner Hằng Nguyễn exactly once (zero scoreboard duplication)`
+    );
+    assert.ok(textCalls.some((t) => t.text === 'Anh Huy'), `${format} scoreboard must show runner-up Anh Huy`);
+    assert.ok(textCalls.some((t) => t.text === 'Bảo Lộc'), `${format} scoreboard must show Bảo Lộc`);
+  }
+
+  // 2. Scenario matrix across all 4 styles & img=null: 6p, 9p overflow, 2-way tie, 3-way tie, win_only, coop (won/lost, with/without score)
+  const scenarios: PlaySession[] = [
+    {
+      ...arkShortNames,
+      id: 'sc-6p',
+      winnerIds: ['p0'],
+      players: Array.from({ length: 6 }, (_, i) => ({
+        playerId: `p${i}`,
+        playerName: `Người Chơi ${i + 1}`,
+        score: 120 - i * 7,
+        isWinner: i === 0,
+      })),
+    },
+    {
+      ...arkShortNames,
+      id: 'sc-9p',
+      winnerIds: ['p0'],
+      players: Array.from({ length: 9 }, (_, i) => ({
+        playerId: `p${i}`,
+        playerName: `Player Ắ${i + 1}`,
+        score: 150 - i * 9,
+        isWinner: i === 0,
+      })),
+    },
+    {
+      ...arkShortNames,
+      id: 'sc-tie2',
+      winnerIds: ['p0', 'p1'],
+      players: [
+        { playerId: 'p0', playerName: 'Hằng', score: 95, isWinner: true },
+        { playerId: 'p1', playerName: 'Anh Huy', score: 95, isWinner: true },
+        { playerId: 'p2', playerName: 'Lộc', score: 88, isWinner: false },
+        { playerId: 'p3', playerName: 'Heo', score: 80, isWinner: false },
+      ],
+    },
+    {
+      ...arkShortNames,
+      id: 'sc-tie3',
+      winnerIds: ['p0', 'p1', 'p2'],
+      players: [
+        { playerId: 'p0', playerName: 'Hằng', score: 95, isWinner: true },
+        { playerId: 'p1', playerName: 'Anh Huy', score: 95, isWinner: true },
+        { playerId: 'p2', playerName: 'Lộc', score: 95, isWinner: true },
+        { playerId: 'p3', playerName: 'Heo', score: 80, isWinner: false },
+      ],
+    },
+    {
+      ...arkShortNames,
+      id: 'sc-winonly',
+      scoringMode: 'win_only',
+      winnerIds: ['p0'],
+      players: [
+        { playerId: 'p0', playerName: 'Hằng', isWinner: true },
+        { playerId: 'p1', playerName: 'Anh Huy', isWinner: false },
+        { playerId: 'p2', playerName: 'Lộc', isWinner: false },
+      ],
+    },
+    {
+      ...arkShortNames,
+      id: 'sc-coop-won',
+      scoringMode: 'coop',
+      coopOutcome: 'won',
+      teamScore: 145,
+      players: Array.from({ length: 5 }, (_, i) => ({
+        playerId: `p${i}`,
+        playerName: `Squad ${i + 1}`,
+        isWinner: true,
+      })),
+    },
+    {
+      ...arkShortNames,
+      id: 'sc-coop-lost',
+      scoringMode: 'coop',
+      coopOutcome: 'lost',
+      winnerIds: [],
+      players: Array.from({ length: 3 }, (_, i) => ({
+        playerId: `p${i}`,
+        playerName: `Hero ${i + 1}`,
+        isWinner: false,
+      })),
+    },
+  ];
+
+  for (const session of scenarios) {
+    for (const format of formats) {
+      for (const plateImg of [cover, null]) {
+        const { surface, boundsViolations, textCalls } = createTrackingSurface();
+        const ctx = surface as unknown as CanvasRenderingContext2D;
+        const card = buildSessionShareCardData(session, { format });
+        const cameos = getShareCardHonourees(card).map((p) => ({
+          playerId: p.playerId,
+          monogram: p.monogram,
+          avatarEmoji: p.avatarEmoji,
+          image: plateImg ? avatar : null,
+        }));
+        if (format === 'broadsheet') drawBroadsheet(ctx, card, plateImg, false, H - 82, cameos);
+        else drawFolio(ctx, card, plateImg, false, H - 82, cameos);
+        assert.deepEqual(boundsViolations, [], `${session.id}/${format}/img=${Boolean(plateImg)} out of bounds`);
+
+        if (format !== 'broadsheet' && session.id === 'sc-tie2') {
+          assert.equal(textCalls.filter((t) => t.text === 'Hằng').length, 1, `${format} tie2 must not repeat co-winner Hằng`);
+          assert.equal(textCalls.filter((t) => t.text === 'Anh Huy').length, 1, `${format} tie2 must not repeat co-winner Anh Huy`);
+        }
+        if (format !== 'broadsheet' && session.id === 'sc-tie3') {
+          assert.equal(textCalls.filter((t) => t.text === 'Hằng').length, 1, `${format} tie3 lists Hằng once in standings`);
+        }
+        if (format !== 'broadsheet' && session.id === 'sc-9p') {
+          assert.ok(textCalls.some((t) => t.text.toLowerCase().includes('+2 more')), `${format} 9p must show +2 more overflow`);
+        }
+      }
+    }
+  }
 });

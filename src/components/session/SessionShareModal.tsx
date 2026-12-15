@@ -7,7 +7,6 @@ import {
   FileText,
   Image as ImageIcon,
   Loader2,
-  Lock,
   Music,
   PenLine,
   RefreshCw,
@@ -36,11 +35,11 @@ export interface SessionShareModalProps {
   game?: BoardGame | null;
 }
 
-const FORMAT_OPTIONS: ReadonlyArray<{ id: ShareCardFormat; label: string; requiresPhoto?: boolean }> = [
-  { id: 'broadsheet', label: 'Front Page' },
-  { id: 'cover_extra', label: 'Photo', requiresPhoto: true },
-  { id: 'gazette', label: 'Special' },
-  { id: 'almanac', label: 'Almanac' },
+const FORMAT_OPTIONS: ReadonlyArray<{ id: ShareCardFormat; label: string }> = [
+  { id: 'broadsheet', label: 'Newspaper' },
+  { id: 'cover_extra', label: 'Magazine' },
+  { id: 'gazette', label: 'Poster' },
+  { id: 'almanac', label: 'Blueprint' },
 ];
 
 export const SessionShareModal: React.FC<SessionShareModalProps> = ({
@@ -138,15 +137,14 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
       setError(null);
       try {
         const useTablePhoto = photoSource === 'table' && hasPhotos;
-        const effectiveFormat = lockedFormat === 'cover_extra' && !hasPhotos ? undefined : lockedFormat;
         const data = buildSessionShareCardData(session, {
           game,
           allSessions,
           players,
           locations,
           useTablePhoto,
-          format: effectiveFormat,
-          allowPhotoFormat: hasPhotos,
+          format: lockedFormat,
+          allowPhotoFormat: true,
           shuffleSeed,
           storySeed,
           musicSeed,
@@ -212,11 +210,7 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
   ]);
 
   const handleSelectFormat = (nextFormat: ShareCardFormat) => {
-    if (nextFormat === 'cover_extra' && !hasPhotos) return;
     setLockedFormat(nextFormat);
-    if (nextFormat === 'cover_extra' && hasPhotos) {
-      setPhotoSource('table');
-    }
   };
 
   const handleShuffleAll = () => {
@@ -436,40 +430,25 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
               className="grid grid-cols-4 gap-1.5"
             >
               {FORMAT_OPTIONS.map((option) => {
-                const isLocked = Boolean(option.requiresPhoto && !hasPhotos);
-                const isActive = !isLocked && currentDisplayFormat === option.id;
+                const isActive = currentDisplayFormat === option.id;
                 return (
                   <button
                     key={option.id}
                     type="button"
-                    disabled={isLocked}
                     aria-pressed={isActive}
-                    title={
-                      isLocked
-                        ? 'Add a table photo to unlock Photo Edition'
-                        : `Switch layout to ${option.label}`
-                    }
+                    title={`Switch layout to ${option.label}`}
                     onClick={() => handleSelectFormat(option.id)}
-                    className={`inline-flex min-h-10 items-center justify-center gap-1 rounded-xl border px-1.5 text-[11px] sm:text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--accent)] ${
-                      isLocked
-                        ? 'cursor-not-allowed border-dashed border-[var(--line)] bg-[var(--card-2)]/60 text-[var(--muted)]/70'
-                        : isActive
-                        ? 'cursor-pointer border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] shadow-sm'
-                        : 'cursor-pointer border-[var(--line)] bg-[var(--card-2)] text-[var(--muted)] hover:border-[var(--accent)]/40 hover:text-[var(--ink)]'
+                    className={`inline-flex min-h-10 cursor-pointer items-center justify-center rounded-xl border px-1.5 text-[11px] sm:text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--accent)] ${
+                      isActive
+                        ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] shadow-sm'
+                        : 'border-[var(--line)] bg-[var(--card-2)] text-[var(--muted)] hover:border-[var(--accent)]/40 hover:text-[var(--ink)]'
                     }`}
                   >
-                    {isLocked && <Lock className="h-3 w-3 shrink-0" />}
                     <span className="truncate">{option.label}</span>
                   </button>
                 );
               })}
             </div>
-            {!hasPhotos && (
-              <p className="text-[11px] text-[var(--muted)] flex items-center gap-1 px-0.5">
-                <Lock className="h-3 w-3 shrink-0 opacity-75" />
-                Add a table photo to unlock Photo Edition.
-              </p>
-            )}
           </div>
 
           <div className="grid grid-cols-[1.2fr_1fr_1fr] gap-1.5">
