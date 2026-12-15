@@ -2993,22 +2993,15 @@ test('2-pass adaptive layout eliminates dead gaps (<= 52px) across 2p-8p and sca
         }
         if (name === 'Magazine') {
           const hero = metrics.sections.find((s) => s.name === 'emeraldHero');
-          assert.ok(hero && hero.height >= 380 && hero.height <= 500, `Magazine ${playerCount}p emeraldHero=${hero?.height} out of 380..500`);
-          if (playerCount >= 3) {
-            assert.ok(
-              metrics.maxGap <= 52,
-              `${name} ${playerCount}p img=${Boolean(plateImg)} has excessive dead gap ${metrics.maxGap}px (${JSON.stringify(metrics.gaps)})`
-            );
-          } else {
-            const whiteGaps = [metrics.gaps['emeraldHero->runnersUp'], metrics.gaps['runnersUp->dispatch'], metrics.gaps['dispatch->footer']].filter(
-              (v): v is number => typeof v === 'number'
-            );
-            const spread = Math.max(...whiteGaps) - Math.min(...whiteGaps);
-            assert.ok(spread <= 4, `Magazine ${playerCount}p white gaps must be balanced evenly (${JSON.stringify(metrics.gaps)})`);
-          }
+          const [minH, maxH] = playerCount <= 4 ? [460, 760] : [320, 680];
+          assert.ok(hero && hero.height >= minH && hero.height <= maxH, `Magazine ${playerCount}p emeraldHero=${hero?.height} out of ${minH}..${maxH}`);
+          assert.ok(
+            metrics.maxGap <= 36,
+            `${name} ${playerCount}p img=${Boolean(plateImg)} has excessive dead gap ${metrics.maxGap}px (${JSON.stringify(metrics.gaps)})`
+          );
         } else {
           assert.ok(
-            metrics.maxGap <= 52,
+            metrics.maxGap <= 36,
             `${name} ${playerCount}p img=${Boolean(plateImg)} has excessive dead gap ${metrics.maxGap}px (${JSON.stringify(metrics.gaps)})`
           );
         }
@@ -3178,15 +3171,19 @@ test('Magazine Tier 1 locks 1:1 mockup geometry: weight-900 masthead, 22px subhe
   const subToWinner = auditState.winnerCardY - auditState.subheadBottomY;
   assert.ok(subToWinner >= 14 && subToWinner <= 32, `subhead->winnerCard gap (${subToWinner}px) must be 14..32px`);
 
-  assert.ok(texts.includes('MATCH VITALS'), 'Tier 1 Magazine Winner card must render MATCH VITALS pane');
+  assert.ok(texts.includes('TABLE AVG') && texts.includes('WIN MODE'), 'Tier 1 Magazine interlocking strip must render TABLE AVG & WIN MODE');
   assert.ok(texts.some((t) => t.includes(card.footer.slice(0, 12))), 'Tier 1 Magazine must render footer lore line');
 
-  const horizCards = draws.filter((item) => item.kind === 'fillPath' && (item.fill ?? '').toUpperCase() === '#F8FAF9');
-  assert.equal(horizCards.length, 2, '3p Tier 1 Magazine must draw 2 side-by-side horizontal runner cards');
+  assert.ok(metrics.winnerCenterDelta !== undefined && metrics.winnerCenterDelta <= 2, `Magazine winnerCenterDelta=${metrics.winnerCenterDelta} > 2`);
+  assert.ok(metrics.runnersBoxWidth !== undefined && metrics.runnersBoxWidth <= 540, `Magazine 3p runnersBoxWidth=${metrics.runnersBoxWidth} > 540`);
+  assert.ok(metrics.interlocking, 'Magazine 3p must report interlocking bounds');
+  assert.ok(Math.abs(metrics.interlocking.leftTop - metrics.interlocking.rightTop) <= 2, 'Magazine 3p top alignment must stay within 2px');
+  assert.ok(Math.abs(metrics.interlocking.leftBottom - metrics.interlocking.rightBottom) <= 4, 'Magazine 3p bottom alignment must stay within 4px');
 
   const emeraldHero = metrics.sections.find((s) => s.name === 'emeraldHero');
-  assert.ok(emeraldHero && emeraldHero.height >= 440 && emeraldHero.height <= 500, `emeraldHero height=${emeraldHero?.height} must stay within 440..500px`);
-  assert.ok(metrics.maxGap <= 44, `3p Magazine maxGap=${metrics.maxGap}px exceeds 44px`);
+  assert.ok(emeraldHero && emeraldHero.height >= 460 && emeraldHero.height <= 760, `emeraldHero height=${emeraldHero?.height} must stay within 460..760px`);
+  assert.ok(metrics.maxGap <= 34, `3p Magazine maxGap=${metrics.maxGap}px exceeds 34px`);
+  assert.ok(metrics.totalUsedHeight >= 1260 && metrics.totalUsedHeight <= 1335, `3p Magazine totalUsedHeight=${metrics.totalUsedHeight} out of 1260..1335`);
 });
 
 test('computeEditorialDensityTier classifies rich, balanced, and compact tiers deterministically', () => {
@@ -3367,15 +3364,147 @@ test('3-tier adaptive density handles 2p/3p/5p/8p/9p/ties/win_only/coop/260-char
       assert.ok(metrics.bottomY <= H, `${name} [${item.label}] bottomY=${metrics.bottomY} > ${H}`);
 
       if (item.label === '3p') {
-        assert.ok(metrics.maxGap <= 44, `${name} 3p maxGap=${metrics.maxGap}px exceeds 44px (${JSON.stringify(metrics.gaps)})`);
-        if (name === 'Blueprint') assert.ok(texts.includes('FIG. 02 // MATCH METRICS'), 'Blueprint 3p Tier 1 must render FIG. 02 // MATCH METRICS');
-        if (name === 'Magazine') assert.ok(texts.includes('MATCH VITALS'), 'Magazine 3p Tier 1 must render MATCH VITALS');
+        assert.ok(metrics.maxGap <= 34, `${name} 3p maxGap=${metrics.maxGap}px exceeds 34px (${JSON.stringify(metrics.gaps)})`);
+        if (name === 'Blueprint') assert.ok(texts.includes('SPEC VITALS'), 'Blueprint 3p Tier 1 must render SPEC VITALS');
+        if (name === 'Magazine') assert.ok(texts.includes('TABLE AVG') && texts.includes('WIN MODE'), 'Magazine 3p Tier 1 must render vitals strip');
         if (name === 'Poster') assert.ok(texts.includes('MARGIN') && texts.includes('AVG'), 'Poster 3p Tier 1 must render MARGIN | AVG | PLAY');
       }
       if (item.label === '8p-260') {
-        if (name === 'Blueprint') assert.ok(!texts.includes('FIG. 02 // MATCH METRICS'), 'Blueprint 8p-260 Tier 3 must hide FIG. 02 // MATCH METRICS');
-        if (name === 'Magazine') assert.ok(!texts.includes('MATCH VITALS'), 'Magazine 8p-260 Tier 3 must hide MATCH VITALS');
+        if (name === 'Blueprint') assert.ok(texts.includes('SPEC VITALS'), 'Blueprint 8p-260 retains compact top header SPEC VITALS');
+        if (name === 'Magazine') assert.ok(!texts.includes('TABLE AVG'), 'Magazine 8p-260 Tier 3 must hide vitals strip');
         if (name === 'Poster') assert.ok(!texts.includes('MARGIN'), 'Poster 8p-260 Tier 3 must hide Match Vitals strip');
+      }
+    }
+  }
+});
+
+test('Interlocking 2-col layout enforces centered winner, 3p interlocking height/gap parity, and 16-case stress bounds across Magazine/Poster/Blueprint', () => {
+  const image = (width: number, height: number) => ({ naturalWidth: width, naturalHeight: height } as HTMLImageElement);
+  const cover = image(900, 1200);
+  const avatar = image(400, 400);
+
+  const createCtx = () => {
+    const violations: string[] = [];
+    const check = (kind: string, x: number, y: number, w: number, h: number) => {
+      if (x < -1 || y < -1 || x + w > W + 1 || y + h > H + 1) {
+        violations.push(`${kind}(${Math.round(x)},${Math.round(y)},${Math.round(w)}x${Math.round(h)})`);
+      }
+    };
+    let tx = 0, ty = 0, sx = 1, sy = 1;
+    const stack: Array<[number, number, number, number]> = [];
+    const surface = {
+      font: '', letterSpacing: '', fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1,
+      shadowColor: '', shadowBlur: 0, textAlign: 'left' as CanvasTextAlign, textBaseline: 'alphabetic' as CanvasTextBaseline,
+      save() { stack.push([tx, ty, sx, sy]); },
+      restore() { [tx, ty, sx, sy] = stack.pop() ?? [0, 0, 1, 1]; },
+      translate(dx: number, dy: number) { tx += dx * sx; ty += dy * sy; },
+      scale(fx: number, fy: number) { sx *= fx; sy *= fy; },
+      beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, bezierCurveTo() {}, arc() {}, fill() {}, stroke() {}, clip() {},
+      strokeRect(x: number, y: number, w: number, h: number) { check('strokeRect', tx + x * sx, ty + y * sy, w * sx, h * sy); },
+      fillRect(x: number, y: number, w: number, h: number) { check('fillRect', tx + x * sx, ty + y * sy, w * sx, h * sy); },
+      measureText(t: string) {
+        const size = Number(this.font.match(/([\d.]+)px/)?.[1] ?? 20);
+        return { width: Array.from(t).length * size * 0.48, actualBoundingBoxAscent: size * 0.72, actualBoundingBoxDescent: size * 0.2 };
+      },
+      ellipse(cx: number, cy: number, rx: number, ry: number) {
+        check('ellipse', tx + (cx - rx) * sx, ty + (cy - ry) * sy, rx * 2 * sx, ry * 2 * sy);
+      },
+      drawImage(...args: unknown[]) {
+        const [x, y, w, h] = args.length === 9 ? (args.slice(5, 9) as number[]) : (args.slice(1, 5) as number[]);
+        check('drawImage', tx + x * sx, ty + y * sy, w * sx, h * sy);
+      },
+      fillText(t: string, x: number, baseline: number) {
+        const m = this.measureText(t);
+        const w = m.width * sx;
+        const left = tx + x * sx - (this.textAlign === 'center' ? w / 2 : this.textAlign === 'right' ? w : 0);
+        const top = ty + (baseline - m.actualBoundingBoxAscent) * sy;
+        const h = (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) * sy;
+        check(`text(${t.slice(0, 12)})`, left, top, w, h);
+      },
+    };
+    return { ctx: surface as unknown as CanvasRenderingContext2D, violations };
+  };
+
+  const mkPlayers = (n: number, winners = 1) =>
+    Array.from({ length: n }, (_, i) => ({
+      playerId: `p${i}`,
+      playerName: i === 0 ? 'Heo' : `Player ${i + 1}`,
+      score: 212 - (i < winners ? 0 : i * 9),
+      isWinner: i < winners,
+      rank: i < winners ? 1 : i + 1,
+    }));
+
+  const stressCases: Array<{
+    label: string;
+    session: PlaySession;
+    customDispatch?: string;
+    historicalDrama?: string;
+    useCover: boolean;
+    nullAvatars: boolean;
+    emptyQuote?: boolean;
+  }> = [
+    { label: '2p', session: { ...arkShortNames, id: 'st-2p', winnerIds: ['p0'], players: mkPlayers(2) }, useCover: true, nullAvatars: false },
+    { label: '3p', session: { ...arkShortNames, id: 'st-3p', winnerIds: ['p0'], players: mkPlayers(3) }, useCover: true, nullAvatars: false },
+    { label: '4p', session: { ...arkShortNames, id: 'st-4p', winnerIds: ['p0'], players: mkPlayers(4) }, useCover: true, nullAvatars: false },
+    { label: '5p', session: { ...arkShortNames, id: 'st-5p', winnerIds: ['p0'], players: mkPlayers(5) }, useCover: true, nullAvatars: false },
+    { label: '6p', session: { ...arkShortNames, id: 'st-6p', winnerIds: ['p0'], players: mkPlayers(6) }, useCover: true, nullAvatars: false },
+    { label: '8p', session: { ...arkShortNames, id: 'st-8p', winnerIds: ['p0'], players: mkPlayers(8) }, useCover: true, nullAvatars: true },
+    { label: '9p', session: { ...arkShortNames, id: 'st-9p', winnerIds: ['p0'], players: mkPlayers(9) }, useCover: true, nullAvatars: true },
+    { label: 'tie2', session: { ...arkShortNames, id: 'st-tie2', winnerIds: ['p0', 'p1'], players: mkPlayers(4, 2) }, useCover: true, nullAvatars: false },
+    { label: 'tie3', session: { ...arkShortNames, id: 'st-tie3', winnerIds: ['p0', 'p1', 'p2'], players: mkPlayers(4, 3) }, useCover: false, nullAvatars: true },
+    { label: 'win_only', session: { ...arkShortNames, id: 'st-wo', scoringMode: 'win_only', winnerIds: ['p0'], players: mkPlayers(4).map(({ playerId, playerName, isWinner }) => ({ playerId, playerName, isWinner })) }, useCover: true, nullAvatars: false },
+    { label: 'coop', session: { ...arkShortNames, id: 'st-coop', scoringMode: 'coop', isCoop: true, coopOutcome: 'won', teamScore: 88, players: mkPlayers(4).map(({ playerId, playerName }) => ({ playerId, playerName, isWinner: true })) }, useCover: true, nullAvatars: false },
+    { label: '40ch', session: { ...arkShortNames, id: 'st-40ch', winnerIds: ['p0'], players: mkPlayers(3) }, customDispatch: 'Heo closed out the table in 3 tight turns', useCover: true, nullAvatars: false },
+    { label: '260ch+drama', session: { ...arkShortNames, id: 'st-260', winnerIds: ['p0'], players: mkPlayers(5) }, customDispatch: 'W'.repeat(260), historicalDrama: 'ALL-TIME RECORD BY +18 PTS', useCover: true, nullAvatars: true },
+    { label: 'null-cover', session: { ...arkShortNames, id: 'st-ncov', winnerIds: ['p0'], players: mkPlayers(3) }, useCover: false, nullAvatars: false },
+    { label: 'null-avatars', session: { ...arkShortNames, id: 'st-nav', winnerIds: ['p0'], players: mkPlayers(3) }, useCover: true, nullAvatars: true },
+    { label: 'empty-quote', session: { ...arkShortNames, id: 'st-nq', winnerIds: ['p0'], players: mkPlayers(3) }, useCover: true, nullAvatars: false, emptyQuote: true },
+  ];
+
+  const drawers = [
+    { name: 'Magazine', format: 'cover_extra' as ShareCardFormat, draw: drawMagazine },
+    { name: 'Poster', format: 'gazette' as ShareCardFormat, draw: drawPoster },
+    { name: 'Blueprint', format: 'almanac' as ShareCardFormat, draw: drawBlueprint },
+  ];
+
+  const centerChecked = new Set(['2p', '3p', '4p', '6p', 'tie2', 'coop', 'win_only']);
+
+  for (const item of stressCases) {
+    for (const { name, format, draw } of drawers) {
+      const { ctx, violations } = createCtx();
+      const card = buildSessionShareCardData(item.session, { format, customDispatch: item.customDispatch });
+      if (item.historicalDrama) card.historicalDrama = item.historicalDrama;
+      if (item.emptyQuote) card.musicQuote = '';
+      const cameos = getShareCardHonourees(card).map((p) => ({ ...p, image: item.nullAvatars ? null : avatar }));
+      const runnerAvatars = new Map<string, HTMLImageElement | null>(
+        item.session.players.map((p) => [p.playerId, item.nullAvatars ? null : avatar])
+      );
+      const metrics = draw(ctx, card, item.useCover ? cover : null, false, cameos, runnerAvatars);
+
+      assert.deepEqual(violations, [], `${name} [${item.label}] out of bounds: ${violations.join(', ')}`);
+      assert.ok(metrics.bottomY <= 1340, `${name} [${item.label}] bottomY=${metrics.bottomY} > 1340`);
+
+      if (centerChecked.has(item.label)) {
+        assert.ok(
+          metrics.winnerCenterDelta !== undefined && metrics.winnerCenterDelta <= 2,
+          `${name} [${item.label}] winnerCenterDelta=${metrics.winnerCenterDelta} > 2`
+        );
+      }
+
+      if (item.label === '3p') {
+        assert.ok(metrics.interlocking, `${name} 3p must report interlocking metrics`);
+        assert.ok(Math.abs(metrics.interlocking.leftTop - metrics.interlocking.rightTop) <= 2, `${name} 3p top misalignment`);
+        assert.ok(Math.abs(metrics.interlocking.leftBottom - metrics.interlocking.rightBottom) <= 4, `${name} 3p bottom misalignment`);
+        assert.ok(metrics.runnersBoxWidth !== undefined && metrics.runnersBoxWidth <= 540, `${name} 3p runnersBoxWidth=${metrics.runnersBoxWidth} > 540`);
+        assert.ok(metrics.maxGap <= 34, `${name} 3p maxGap=${metrics.maxGap} > 34`);
+        for (const [boxName, pads] of Object.entries(metrics.boxPaddings)) {
+          assert.ok(pads.padBottom <= 32, `${name} 3p '${boxName}' padBottom=${pads.padBottom} > 32`);
+        }
+        assert.ok(
+          metrics.totalUsedHeight >= 1260 && metrics.totalUsedHeight <= 1335,
+          `${name} 3p totalUsedHeight=${metrics.totalUsedHeight} outside 1260..1335`
+        );
+        assert.ok(metrics.bottomY <= 1335, `${name} 3p bottomY=${metrics.bottomY} > 1335`);
       }
     }
   }

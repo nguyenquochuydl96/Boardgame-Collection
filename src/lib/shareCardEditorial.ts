@@ -683,8 +683,26 @@ export interface MatchVitals {
   marginText?: string;
   winModeLabel: string;
   magazineItems: MatchVitalItem[];
+  magazineStripItems: MatchVitalItem[];
   posterItems: MatchVitalItem[];
   blueprintItems: MatchVitalItem[];
+  specVitalsLines: MatchVitalItem[];
+}
+
+export function pickDispatchTypography(
+  dispatchText: string,
+  hasDrama: boolean,
+  compactMode: boolean
+): { size: number; leadRatio: number } {
+  const len = dispatchText.trim().length;
+  if (!compactMode) {
+    if (len <= 165) return { size: hasDrama ? 28 : 30, leadRatio: 1.42 };
+    if (len <= 215) return { size: hasDrama ? 25 : 27, leadRatio: 1.40 };
+    return { size: hasDrama ? 22 : 23, leadRatio: 1.36 };
+  }
+  if (len <= 165) return { size: hasDrama ? 22 : 24, leadRatio: 1.36 };
+  if (len <= 215) return { size: hasDrama ? 20 : 22, leadRatio: 1.34 };
+  return { size: hasDrama ? 19 : 20, leadRatio: 1.30 };
 }
 
 export function computeEditorialDensityTier(
@@ -740,6 +758,12 @@ export function computeMatchVitals(d: SessionShareCardData): MatchVitals {
           { label: 'TABLE AVG', value: String(tableAvg) },
           { label: 'SPREAD', value: `${spread} PTS` },
         ],
+        magazineStripItems: [
+          { label: 'PLAY', value: playLabel },
+          { label: 'TABLE AVG', value: String(tableAvg) },
+          { label: 'SPREAD', value: `${spread} PTS` },
+          { label: 'WIN MODE', value: winModeLabel },
+        ],
         posterItems: [
           { label: 'MARGIN', value: marginText },
           { label: 'AVG', value: String(tableAvg) },
@@ -749,6 +773,12 @@ export function computeMatchVitals(d: SessionShareCardData): MatchVitals {
           { label: 'TABLE AVG', value: `${tableAvg} PTS` },
           { label: 'SPREAD', value: `${spread} PTS` },
           { label: 'WIN MODE', value: winModeLabel },
+        ],
+        specVitalsLines: [
+          { label: 'PLAY', value: playLabel },
+          { label: 'AVG', value: String(tableAvg) },
+          { label: 'SPREAD', value: String(spread) },
+          { label: 'MODE', value: winModeLabel },
         ],
       };
     }
@@ -767,6 +797,12 @@ export function computeMatchVitals(d: SessionShareCardData): MatchVitals {
         { label: 'STATUS', value: outcomeFull },
         { label: 'TABLE', value: squadVal },
       ],
+      magazineStripItems: [
+        { label: 'PLAY', value: playLabel },
+        { label: 'STATUS', value: outcomeFull },
+        { label: 'TIME', value: durVal },
+        { label: 'TABLE', value: squadVal },
+      ],
       posterItems: [
         { label: 'STATUS', value: outcomeShort },
         { label: 'TIME', value: durVal },
@@ -776,6 +812,12 @@ export function computeMatchVitals(d: SessionShareCardData): MatchVitals {
         { label: 'STATUS', value: outcomeFull },
         { label: 'SQUAD', value: squadVal },
         { label: 'PLAY', value: playLabel },
+      ],
+      specVitalsLines: [
+        { label: 'PLAY', value: playLabel },
+        { label: 'STATUS', value: outcomeShort },
+        { label: 'SQUAD', value: squadVal },
+        { label: 'TIME', value: durVal },
       ],
     };
   }
@@ -790,6 +832,12 @@ export function computeMatchVitals(d: SessionShareCardData): MatchVitals {
       { label: 'DURATION', value: durVal },
       { label: 'TABLE', value: pVal },
     ],
+    magazineStripItems: [
+      { label: 'PLAY', value: playLabel },
+      { label: 'DURATION', value: durVal },
+      { label: 'TABLE', value: pVal },
+      { label: 'MODE', value: 'WIN / LOSS' },
+    ],
     posterItems: [
       { label: 'PLAYERS', value: pVal },
       { label: 'TIME', value: durVal },
@@ -798,6 +846,12 @@ export function computeMatchVitals(d: SessionShareCardData): MatchVitals {
     blueprintItems: [
       { label: 'PLAY', value: playLabel },
       { label: 'PLAYERS', value: pVal },
+      { label: 'MODE', value: 'WIN / LOSS' },
+    ],
+    specVitalsLines: [
+      { label: 'PLAY', value: playLabel },
+      { label: 'PLAYERS', value: pVal },
+      { label: 'TIME', value: durVal },
       { label: 'MODE', value: 'WIN / LOSS' },
     ],
   };
@@ -888,11 +942,24 @@ export interface LayoutSectionBox {
   height: number;
 }
 
+export interface EditorialGeometricAudit {
+  winnerCenterX?: number;
+  winnerContainerCenterX?: number;
+  interlocking?: {
+    leftTop: number;
+    leftBottom: number;
+    rightTop: number;
+    rightBottom: number;
+  };
+  runnersBoxWidth?: number;
+}
+
 export interface AdaptiveLayoutMetrics {
   sections: LayoutSectionBox[];
   gaps: Record<string, number>;
   maxGap: number;
   bottomY: number;
+  totalUsedHeight: number;
   boxPaddings: Record<string, { padTop: number; padBottom: number }>;
   coverAudit?: {
     imageRect: BoxRect;
@@ -902,12 +969,23 @@ export interface AdaptiveLayoutMetrics {
     rightColTop?: number;
     rightColBottom?: number;
   };
+  winnerCenterX?: number;
+  winnerContainerCenterX?: number;
+  winnerCenterDelta?: number;
+  interlocking?: {
+    leftTop: number;
+    leftBottom: number;
+    rightTop: number;
+    rightBottom: number;
+  };
+  runnersBoxWidth?: number;
 }
 
 export function buildLayoutMetrics(
   sections: LayoutSectionBox[],
   boxPaddings: Record<string, { padTop: number; padBottom: number }> = {},
-  coverAudit?: AdaptiveLayoutMetrics['coverAudit']
+  coverAudit?: AdaptiveLayoutMetrics['coverAudit'],
+  audit?: EditorialGeometricAudit
 ): AdaptiveLayoutMetrics {
   const gaps: Record<string, number> = {};
   let maxGap = 0;
@@ -917,7 +995,128 @@ export function buildLayoutMetrics(
     if (gap > maxGap) maxGap = gap;
   }
   const bottomY = sections.length ? Math.round(sections[sections.length - 1].bottom) : 0;
-  return { sections, gaps, maxGap, bottomY, boxPaddings, coverAudit };
+  const totalUsedHeight = sections.length ? Math.round(sections[sections.length - 1].bottom - sections[0].top) : 0;
+  const winnerCenterDelta =
+    typeof audit?.winnerCenterX === 'number' && typeof audit?.winnerContainerCenterX === 'number'
+      ? Math.round(Math.abs(audit.winnerCenterX - audit.winnerContainerCenterX) * 10) / 10
+      : undefined;
+  return {
+    sections,
+    gaps,
+    maxGap,
+    bottomY,
+    totalUsedHeight,
+    boxPaddings,
+    coverAudit,
+    winnerCenterX: audit?.winnerCenterX,
+    winnerContainerCenterX: audit?.winnerContainerCenterX,
+    winnerCenterDelta,
+    interlocking: audit?.interlocking,
+    runnersBoxWidth: audit?.runnersBoxWidth,
+  };
+}
+
+function seedHash(text: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i += 1) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+export function drawVinylAndEqualizer(
+  c: Ink,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  primaryColor: string,
+  accentColor: string,
+  seedText: string
+): void {
+  if (w < 60 || h < 24) return;
+  const r = Math.min(18, Math.floor((h - 6) / 2));
+  const cy = y + Math.round(h / 2);
+  const discCx = x + w - r - 2;
+
+  c.save();
+  // Vinyl disc (concentric rings + coral center label)
+  c.beginPath();
+  c.ellipse(discCx, cy, r, r, 0, 0, Math.PI * 2);
+  c.fillStyle = primaryColor;
+  c.fill();
+
+  c.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+  c.lineWidth = 1;
+  c.beginPath();
+  c.ellipse(discCx, cy, Math.max(4, r * 0.68), Math.max(4, r * 0.68), 0, 0, Math.PI * 2);
+  c.stroke();
+
+  c.beginPath();
+  c.ellipse(discCx, cy, Math.max(4, r * 0.36), Math.max(4, r * 0.36), 0, 0, Math.PI * 2);
+  c.fillStyle = accentColor;
+  c.fill();
+
+  c.beginPath();
+  c.ellipse(discCx, cy, 2, 2, 0, 0, Math.PI * 2);
+  c.fillStyle = '#FFFFFF';
+  c.fill();
+
+  // 9 slender equalizer bars immediately left of the vinyl disc
+  const bars = 9;
+  const barW = 3;
+  const gap = 4;
+  const eqEndX = discCx - r - 14;
+  const maxBarH = Math.min(26, h - 8);
+  let state = seedHash(seedText || 'vinyl-eq');
+  for (let i = 0; i < bars; i += 1) {
+    state = (Math.imul(state ^ (i + 31), 1664525) + 1013904223) >>> 0;
+    const bx = eqEndX - (bars - 1 - i) * (barW + gap) - barW;
+    if (bx < x) continue;
+    const pct = 0.28 + ((state % 72) / 100);
+    const bh = Math.max(6, Math.round(maxBarH * pct));
+    c.fillStyle = i % 3 === 1 ? accentColor : primaryColor;
+    c.fillRect(bx, cy + Math.round(maxBarH / 2) - bh, barW, bh);
+  }
+  c.restore();
+}
+
+export function drawAudioWaveform(
+  c: Ink,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  color: string,
+  dimColor: string,
+  seedText: string
+): void {
+  if (w < 48 || h < 18) return;
+  const cy = y + Math.round(h / 2);
+  const barW = 3;
+  const gap = 4;
+  const count = Math.min(24, Math.max(8, Math.floor((w + gap) / (barW + gap))));
+  const totalW = count * barW + (count - 1) * gap;
+  const startX = x + Math.max(0, Math.round((w - totalW) / 2));
+  const maxHalfH = Math.max(4, Math.floor((h - 4) / 2));
+
+  c.save();
+  c.fillStyle = dimColor;
+  c.fillRect(startX, cy - 0.5, totalW, 1);
+
+  let state = seedHash(seedText || 'waveform');
+  for (let i = 0; i < count; i += 1) {
+    state = (Math.imul(state ^ (i + 19), 1664525) + 1013904223) >>> 0;
+    // Slight envelope taper near ends for clean studio waveform silhouette
+    const pos = count > 1 ? i / (count - 1) : 0.5;
+    const envelope = 0.45 + 0.55 * Math.sin(pos * Math.PI);
+    const amp = 0.25 + ((state % 75) / 100);
+    const halfH = Math.max(3, Math.round(maxHalfH * envelope * amp));
+    c.fillStyle = i % 4 === 2 ? dimColor : color;
+    c.fillRect(startX + i * (barW + gap), cy - halfH, barW, halfH * 2);
+  }
+  c.restore();
 }
 
 export function drawDottedLeader(
