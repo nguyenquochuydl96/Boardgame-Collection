@@ -10,6 +10,7 @@ import { correspondent, drawFolio, musicDesk } from './shareCardFolio';
 import { drawMagazine } from './shareCardMagazine';
 import { drawPoster } from './shareCardPoster';
 import { drawBlueprint } from './shareCardBlueprint';
+import { fitCoverBox } from './shareCardEditorial';
 import { DOT_RADIUS, leaders } from './shareCardLedger';
 import { pressMasthead, TEXT, type, W, H } from './shareCardPrint';
 import { BoardGame, PlaySession, Player, GameLocation } from '../types';
@@ -2993,6 +2994,29 @@ test('2-pass adaptive layout eliminates dead gaps (<= 52px) across 2p-8p and sca
           assert.ok(gapVal >= minGap, `${name} ${playerCount}p gap ${gapName}=${gapVal}px too cramped/overlapping`);
         }
 
+        // Content-hugging guarantee: no box may have padBottom > 36px
+        for (const [boxName, pads] of Object.entries(metrics.boxPaddings)) {
+          assert.ok(
+            pads.padBottom <= 36,
+            `${name} ${playerCount}p box '${boxName}' padBottom=${pads.padBottom}px exceeds 36px`
+          );
+        }
+
+        // Zero-offset cover & column alignment assertions
+        if (plateImg && metrics.coverAudit) {
+          const { imageRect, frameRect, leftColTop, rightColTop, leftColBottom, rightColBottom } = metrics.coverAudit;
+          if (name === 'Blueprint') {
+            assert.equal(frameRect.x, imageRect.x - 8, `${name} ${playerCount}p left bracket must sit 8px from cover`);
+            assert.equal(frameRect.y, imageRect.y - 8, `${name} ${playerCount}p top bracket must sit 8px from cover`);
+            assert.equal(frameRect.w, imageRect.w + 16, `${name} ${playerCount}p bracket width must hug cover + 16px`);
+            assert.equal(frameRect.h, imageRect.h + 16, `${name} ${playerCount}p bracket height must hug cover + 16px`);
+            assert.equal(leftColTop, rightColTop, `${name} ${playerCount}p left/right tops must match`);
+          } else if (name === 'Magazine') {
+            assert.equal(leftColTop, rightColTop, `${name} ${playerCount}p emerald col tops must match`);
+            assert.ok(Math.abs((leftColBottom ?? 0) - (rightColBottom ?? 0)) <= 1, `${name} ${playerCount}p emerald col bottoms must match`);
+          }
+        }
+
         if (plateImg && (playerCount === 3 || playerCount === 6)) {
           const heroSec = metrics.sections.find((s) => ['emeraldHero', 'showcase', 'upperSpec'].includes(s.name));
           assert.ok(heroSec, `${name} missing hero section`);
@@ -3009,4 +3033,18 @@ test('2-pass adaptive layout eliminates dead gaps (<= 52px) across 2p-8p and sca
       `${name} 3p hero (${heroHeightsByCount[name].p3}) should be >= 6p hero (${heroHeightsByCount[name].p6})`
     );
   }
+});
+
+test('fitCoverBox preserves exact aspect ratio across portrait, square, and landscape inputs with zero offset', () => {
+  // Portrait 3:4 in 400x500 box -> fits height 500 -> w=375, right-top aligned at (100, 50)
+  const p = fitCoverBox({ naturalWidth: 900, naturalHeight: 1200 }, 100, 50, 400, 500, { x: 'right', y: 'top' });
+  assert.deepEqual(p, { x: 125, y: 50, w: 375, h: 500 });
+
+  // Square 1:1 in 380x500 box -> fits width 380 -> h=380, centered vertically
+  const sq = fitCoverBox({ naturalWidth: 800, naturalHeight: 800 }, 40, 20, 380, 500, { x: 'left', y: 'center' });
+  assert.deepEqual(sq, { x: 40, y: 80, w: 380, h: 380 });
+
+  // Landscape 16:9 in 360x400 box -> fits width 360 -> h=203, bottom-right aligned
+  const ls = fitCoverBox({ naturalWidth: 1600, naturalHeight: 900 }, 0, 0, 360, 400, { x: 'right', y: 'bottom' });
+  assert.deepEqual(ls, { x: 0, y: 197, w: 360, h: 203 });
 });

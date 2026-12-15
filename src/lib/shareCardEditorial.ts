@@ -455,6 +455,196 @@ export function drawFittedPlate(
   return { x: dx - pad, y: dy - pad, w: dw + pad * 2, h: dh + pad * 2 };
 }
 
+export interface BoxRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export function fitCoverBox(
+  img: Pick<HTMLImageElement, 'naturalWidth' | 'naturalHeight'>,
+  maxX: number,
+  maxY: number,
+  maxW: number,
+  maxH: number,
+  align: { x?: 'left' | 'center' | 'right'; y?: 'top' | 'center' | 'bottom' } = {}
+): BoxRect {
+  const iw = img.naturalWidth;
+  const ih = img.naturalHeight;
+  if (!(iw > 0 && ih > 0) || maxW <= 0 || maxH <= 0) {
+    return { x: maxX, y: maxY, w: Math.max(0, maxW), h: Math.max(0, maxH) };
+  }
+  const scale = Math.min(maxW / iw, maxH / ih);
+  const w = Math.round(iw * scale);
+  const h = Math.round(ih * scale);
+  const ax = align.x ?? 'center';
+  const ay = align.y ?? 'center';
+  const x = ax === 'left' ? maxX : ax === 'right' ? maxX + (maxW - w) : maxX + Math.round((maxW - w) / 2);
+  const y = ay === 'top' ? maxY : ay === 'bottom' ? maxY + (maxH - h) : maxY + Math.round((maxH - h) / 2);
+  return { x, y, w, h };
+}
+
+/** Draws an image strictly into `rect`, preserving aspect for covers (5-arg) or center-cropping photos (9-arg). */
+export function drawCoverInRect(
+  c: Ink,
+  img: HTMLImageElement,
+  rect: BoxRect,
+  photo: boolean,
+  options: {
+    borderRadius?: number;
+    borderColor?: string;
+    borderWidth?: number;
+    shadowColor?: string;
+    shadowBlur?: number;
+    padding?: number;
+    bgColor?: string;
+  } = {}
+): BoxRect {
+  const pad = options.padding ?? 0;
+  const radius = options.borderRadius ?? 0;
+  const outer: BoxRect = { x: rect.x - pad, y: rect.y - pad, w: rect.w + pad * 2, h: rect.h + pad * 2 };
+
+  c.save();
+  if (options.bgColor) {
+    fillRoundedRect(c, outer.x, outer.y, outer.w, outer.h, radius + pad, options.bgColor);
+  }
+  if (options.shadowColor && options.shadowBlur) {
+    c.save();
+    c.shadowColor = options.shadowColor;
+    c.shadowBlur = options.shadowBlur;
+    drawRoundedRectPath(c, rect.x, rect.y, rect.w, rect.h, radius);
+    c.fillStyle = '#000000';
+    c.fill();
+    c.restore();
+  }
+
+  c.save();
+  if (radius > 0) {
+    drawRoundedRectPath(c, rect.x, rect.y, rect.w, rect.h, radius);
+    c.clip();
+  }
+  if (photo && img.naturalWidth > 0 && img.naturalHeight > 0) {
+    const scale = Math.max(rect.w / img.naturalWidth, rect.h / img.naturalHeight);
+    const sw = rect.w / scale;
+    const sh = rect.h / scale;
+    c.drawImage(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) / 2, sw, sh, rect.x, rect.y, rect.w, rect.h);
+  } else {
+    c.drawImage(img, rect.x, rect.y, rect.w, rect.h);
+  }
+  c.restore();
+
+  if (options.borderColor && (options.borderWidth ?? 2) > 0) {
+    c.save();
+    drawRoundedRectPath(c, outer.x, outer.y, outer.w, outer.h, radius + pad);
+    c.strokeStyle = options.borderColor;
+    c.lineWidth = options.borderWidth ?? 2;
+    c.stroke();
+    c.restore();
+  }
+  c.restore();
+  return outer;
+}
+
+export function measureScoreWithUnit(
+  c: Ink,
+  scoreText: string,
+  unitText: string,
+  scoreFont: EdFont,
+  unitFont: EdFont,
+  gapPx = 9
+): { width: number; height: number; scoreW: number; unitW: number; ascent: number; descent: number } {
+  const sb = edMeasureBox(c, scoreText, scoreFont);
+  const ub = edMeasureBox(c, unitText, unitFont);
+  const ascent = Math.max(sb.ascent, ub.ascent);
+  const descent = Math.max(sb.descent, ub.descent);
+  return {
+    width: sb.width + gapPx + ub.width,
+    height: Math.ceil(ascent + descent),
+    scoreW: sb.width,
+    unitW: ub.width,
+    ascent,
+    descent,
+  };
+}
+
+export function drawScoreWithUnit(
+  c: Ink,
+  scoreText: string,
+  unitText: string,
+  x: number,
+  topY: number,
+  scoreFont: EdFont,
+  unitFont: EdFont,
+  align: 'left' | 'center' | 'right',
+  scoreColor: string,
+  unitColor = scoreColor,
+  gapPx = 9
+): { width: number; height: number } {
+  const m = measureScoreWithUnit(c, scoreText, unitText, scoreFont, unitFont, gapPx);
+  const startX = align === 'right' ? x - m.width : align === 'center' ? x - m.width / 2 : x;
+  const baseline = topY + m.ascent;
+
+  edSet(c, scoreFont);
+  c.fillStyle = scoreColor;
+  c.textAlign = 'left';
+  c.textBaseline = 'alphabetic';
+  c.fillText(scoreText, startX, baseline);
+
+  edSet(c, unitFont);
+  c.fillStyle = unitColor;
+  c.textAlign = 'left';
+  c.textBaseline = 'alphabetic';
+  c.fillText(unitText, startX + m.scoreW + gapPx, baseline);
+
+  return { width: m.width, height: m.height };
+}
+
+/** Downscales & heavily blurs an image into an ambient color backdrop so box cover text never ghosts behind headlines. */
+export function drawBlurredBackdrop(
+  c: Ink,
+  img: HTMLImageElement,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  alpha = 0.24
+): void {
+  if (!(img.naturalWidth > 0 && img.naturalHeight > 0)) return;
+  try {
+    if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+      const tiny = document.createElement('canvas');
+      tiny.width = 24;
+      tiny.height = 24;
+      const tctx = tiny.getContext('2d');
+      if (tctx) {
+        tctx.imageSmoothingEnabled = true;
+        tctx.imageSmoothingQuality = 'high';
+        if ('filter' in tctx) {
+          tctx.filter = 'blur(4px)';
+        }
+        tctx.drawImage(img, 0, 0, tiny.width, tiny.height);
+        c.save();
+        c.globalAlpha = alpha;
+        c.imageSmoothingEnabled = true;
+        c.imageSmoothingQuality = 'high';
+        c.drawImage(tiny, x, y, w, h);
+        c.restore();
+        return;
+      }
+    }
+  } catch {
+    // Fallback below when offscreen canvas or filter is unavailable (e.g. non-DOM tests).
+  }
+  const scale = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+  const sw = w / scale;
+  const sh = h / scale;
+  c.save();
+  c.globalAlpha = Math.min(0.08, alpha * 0.4);
+  c.drawImage(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) / 2, sw, sh, x, y, w, h);
+  c.restore();
+}
+
 export type HeroKind = 'single_winner' | 'co_winners' | 'multi_tie' | 'win_only' | 'coop';
 
 export interface HeroWinnerDisplay {
@@ -499,9 +689,22 @@ export interface AdaptiveLayoutMetrics {
   gaps: Record<string, number>;
   maxGap: number;
   bottomY: number;
+  boxPaddings: Record<string, { padTop: number; padBottom: number }>;
+  coverAudit?: {
+    imageRect: BoxRect;
+    frameRect: BoxRect;
+    leftColTop?: number;
+    leftColBottom?: number;
+    rightColTop?: number;
+    rightColBottom?: number;
+  };
 }
 
-export function buildLayoutMetrics(sections: LayoutSectionBox[]): AdaptiveLayoutMetrics {
+export function buildLayoutMetrics(
+  sections: LayoutSectionBox[],
+  boxPaddings: Record<string, { padTop: number; padBottom: number }> = {},
+  coverAudit?: AdaptiveLayoutMetrics['coverAudit']
+): AdaptiveLayoutMetrics {
   const gaps: Record<string, number> = {};
   let maxGap = 0;
   for (let i = 0; i < sections.length - 1; i += 1) {
@@ -510,7 +713,7 @@ export function buildLayoutMetrics(sections: LayoutSectionBox[]): AdaptiveLayout
     if (gap > maxGap) maxGap = gap;
   }
   const bottomY = sections.length ? Math.round(sections[sections.length - 1].bottom) : 0;
-  return { sections, gaps, maxGap, bottomY };
+  return { sections, gaps, maxGap, bottomY, boxPaddings, coverAudit };
 }
 
 export function drawDottedLeader(
