@@ -7,18 +7,24 @@ import {
   ED_H,
   ED_W,
   MONO_FONT,
+  buildLayoutMetrics,
+  drawBlueprintTickScale,
   drawCircularAvatar,
+  drawDottedLeader,
   drawFittedPlate,
   drawRule,
   edDrawLine,
   edDrawLines,
   edFit,
   edFont,
+  edMeasureBox,
   edMeasureLines,
   edTruncate,
   edWidth,
   edWrap,
   partitionSharePlayers,
+  type AdaptiveLayoutMetrics,
+  type LayoutSectionBox,
   type PartitionedPlayers,
 } from './shareCardEditorial';
 
@@ -30,6 +36,7 @@ const GRID_MAJOR = 'rgba(125, 211, 252, 0.14)';
 const ICE = '#E0F2FE';
 const CYAN = '#38BDF8';
 const CYAN_SOFT = 'rgba(56, 189, 248, 0.42)';
+const CYAN_DIM = 'rgba(56, 189, 248, 0.18)';
 const AMBER = '#FBBF24';
 
 const PAD_X = 56;
@@ -71,7 +78,6 @@ function drawBlueprintGridAndFrame(c: Ink): void {
   c.fillStyle = NAVY;
   c.fillRect(0, 0, ED_W, ED_H);
 
-  // Minor 18px grid & Major 90px grid inside outer drawing frame
   const fx = 28;
   const fy = 28;
   const fw = ED_W - 56;
@@ -86,7 +92,6 @@ function drawBlueprintGridAndFrame(c: Ink): void {
     drawRule(c, fx, y, fx + fw, y, isMajor ? GRID_MAJOR : GRID_MINOR, 1);
   }
 
-  // Double border
   c.save();
   c.strokeStyle = CYAN;
   c.lineWidth = 1.6;
@@ -96,23 +101,17 @@ function drawBlueprintGridAndFrame(c: Ink): void {
   c.strokeRect(36, 36, ED_W - 72, ED_H - 72);
   c.restore();
 
-  // Registration crosshairs at 4 corners
   drawCrosshair(c, fx, fy, 8, CYAN);
   drawCrosshair(c, fx + fw, fy, 8, CYAN);
   drawCrosshair(c, fx, fy + fh, 8, CYAN);
   drawCrosshair(c, fx + fw, fy + fh, 8, CYAN);
 
-  // Axis coordinates A-D (top) and 01-05 (left)
   const axisFont = edFont(MONO_FONT, 13, 600, false, 0.08);
-  const cols = ['A', 'B', 'C', 'D'];
-  cols.forEach((label, idx) => {
-    const x = fx + (fw / 4) * (idx + 0.5);
-    edDrawLine(c, label, x, 7, axisFont, 'center', CYAN);
+  ['A', 'B', 'C', 'D'].forEach((label, idx) => {
+    edDrawLine(c, label, fx + (fw / 4) * (idx + 0.5), 7, axisFont, 'center', CYAN);
   });
-  const rows = ['01', '02', '03', '04', '05'];
-  rows.forEach((label, idx) => {
-    const y = fy + (fh / 5) * (idx + 0.5) - 7;
-    edDrawLine(c, label, 14, y, axisFont, 'center', CYAN);
+  ['01', '02', '03', '04', '05'].forEach((label, idx) => {
+    edDrawLine(c, label, 14, fy + (fh / 5) * (idx + 0.5) - 7, axisFont, 'center', CYAN);
   });
 }
 
@@ -135,7 +134,7 @@ function drawScoreTelemetryFallback(
     const scores = rows.map((r) => Math.max(0, r.score));
     const maxScore = Math.max(1, ...scores);
     const barSlot = chartH / Math.max(1, rows.length);
-    const barH = Math.min(24, barSlot * 0.54);
+    const barH = Math.min(26, barSlot * 0.54);
     rows.forEach((row, idx) => {
       const ry = chartTop + idx * barSlot;
       const label = `${row.rank}. ${row.playerName}`;
@@ -153,7 +152,6 @@ function drawScoreTelemetryFallback(
     return;
   }
 
-  // Geometric crosshair emblem for win_only / coop without plate image
   const cx = x + w / 2;
   const cy = y + h / 2 + 8;
   const r = Math.min(w, h) * 0.28;
@@ -181,7 +179,8 @@ function drawBlueprintWinnerBox(
   x: number,
   y: number,
   w: number,
-  h: number
+  h: number,
+  isSpacious: boolean
 ): void {
   c.save();
   c.fillStyle = PANEL;
@@ -198,7 +197,7 @@ function drawBlueprintWinnerBox(
   if (part.heroKind === 'single_winner' || (part.heroKind === 'win_only' && part.heroWinners.length === 1)) {
     const winner = part.heroWinners[0];
     if (!winner) return;
-    const radius = 44; // 88px circle -> (44+1.5)*2 = 91 >= 85 test bound
+    const radius = isSpacious ? 48 : 44; // 88..96px -> passes >= 85 cameo test bound
     const cx = x + pad + radius + 4;
     const cy = y + h / 2;
     drawCircularAvatar(c, winner.cameo, cx, cy, radius, {
@@ -208,21 +207,57 @@ function drawBlueprintWinnerBox(
       textColor: AMBER,
     });
 
-    const tx = cx + radius + 18;
-    const tw = Math.max(100, x + w - pad - tx);
+    const tx = cx + radius + 16;
+    const rightX = x + w - pad;
     const labelStr = d.winnerGameStreak && d.winnerGameStreak >= 2
       ? `★ WINNER // ${d.winnerGameStreak}X STREAK`
       : '★ WINNER';
-    edDrawLine(c, labelStr, tx, y + 16, edFont(MONO_FONT, 14, 700, false, 0.08), 'left', AMBER);
+    const labelFont = edFont(MONO_FONT, 13, 700, false, 0.08);
 
-    const nFont = edFit(c, winner.playerName, tw, edFont(DISPLAY_FONT, 30, 800), 17);
-    const nH = edDrawLine(c, edTruncate(c, winner.playerName, tw, nFont), tx, y + 40, nFont, 'left', ICE);
+    if (d.mode === 'points' && winner.scoreFormatted) {
+      const scoreStr = `${winner.scoreFormatted} PTS`;
+      const maxScoreW = Math.round(w * 0.34);
+      const scoreFont = edFit(c, scoreStr, maxScoreW, edFont(MONO_FONT, isSpacious ? 36 : 30, 700), 20);
+      const scoreW = edWidth(c, scoreStr, scoreFont);
+      const gapStr = part.heroLeadShort || '';
+      const gapFont = edFit(c, gapStr || ' ', Math.max(90, scoreW + 8), edFont(MONO_FONT, 15, 700, false, 0.06), 11);
+      const gapW = gapStr ? edWidth(c, gapStr, gapFont) : 0;
+      const rightColW = Math.max(scoreW, gapW);
+      const dividerX = rightX - rightColW - 20;
 
-    const metricLine = d.mode === 'points' && winner.scoreFormatted
-      ? [ `${winner.scoreFormatted} PTS`, part.heroLeadText ].filter(Boolean).join(' · ')
-      : part.heroLeadText || 'VICTORY LOGGED';
-    const mf = edFit(c, metricLine, tw, edFont(MONO_FONT, 18, 700), 12);
-    edDrawLine(c, edTruncate(c, metricLine, tw, mf), tx, y + 40 + nH + 10, mf, 'left', CYAN);
+      // Left column: ★ WINNER + bold Name
+      const nameMaxW = Math.max(90, dividerX - tx - 14);
+      const nFont = edFit(c, winner.playerName, nameMaxW, edFont(DISPLAY_FONT, isSpacious ? 32 : 27, 800), 16);
+      const dispName = edTruncate(c, winner.playerName, nameMaxW, nFont);
+      const lBox = edMeasureBox(c, labelStr, labelFont);
+      const nBox = edMeasureBox(c, dispName, nFont);
+      const leftH = lBox.height + 8 + nBox.height;
+      const leftTop = y + Math.max(14, (h - leftH) / 2);
+
+      edDrawLine(c, edTruncate(c, labelStr, nameMaxW, labelFont), tx, leftTop, labelFont, 'left', AMBER);
+      edDrawLine(c, dispName, tx, leftTop + lBox.height + 8, nFont, 'left', ICE);
+
+      // Vertical cyan-soft separator
+      drawRule(c, dividerX, y + 20, dividerX, y + h - 20, CYAN_SOFT, 1.2);
+
+      // Right column: Large Amber Score + Cyan Gap Badge
+      const sBox = edMeasureBox(c, scoreStr, scoreFont);
+      const gBox = gapStr ? edMeasureBox(c, gapStr, gapFont) : { height: 0 };
+      const rightH = sBox.height + (gapStr ? 8 + gBox.height : 0);
+      const rightTop = y + Math.max(14, (h - rightH) / 2);
+
+      edDrawLine(c, scoreStr, rightX, rightTop, scoreFont, 'right', AMBER);
+      if (gapStr) {
+        edDrawLine(c, gapStr, rightX, rightTop + sBox.height + 8, gapFont, 'right', CYAN);
+      }
+    } else {
+      const tw = Math.max(100, rightX - tx);
+      edDrawLine(c, labelStr, tx, y + 20, labelFont, 'left', AMBER);
+      const nFont = edFit(c, winner.playerName, tw, edFont(DISPLAY_FONT, 30, 800), 17);
+      const nH = edDrawLine(c, edTruncate(c, winner.playerName, tw, nFont), tx, y + 46, nFont, 'left', ICE);
+      const mf = edFit(c, part.heroLeadShort, tw, edFont(MONO_FONT, 16, 700), 12);
+      edDrawLine(c, edTruncate(c, part.heroLeadShort, tw, mf), tx, y + 46 + nH + 10, mf, 'left', CYAN);
+    }
     return;
   }
 
@@ -256,7 +291,7 @@ function drawBlueprintWinnerBox(
   if (part.heroScoreFormatted) {
     edDrawLine(c, `${part.heroScoreFormatted} PTS`, x + w - pad, y + 16, edFont(MONO_FONT, 28, 700), 'right', AMBER);
   }
-  const sub = part.heroLeadText || (part.heroWinners.map((wItem) => wItem.playerName).join(', '));
+  const sub = part.heroLeadText || part.heroWinners.map((wItem) => wItem.playerName).join(', ');
   if (sub) {
     const sf = edFit(c, sub, innerW, edFont(BODY_FONT, 18, 600), 13);
     edDrawLine(c, edTruncate(c, sub, innerW, sf), x + pad, y + h - 40, sf, 'left', ICE);
@@ -269,15 +304,17 @@ function drawTelemetryTable(
   part: PartitionedPlayers,
   x: number,
   y: number,
-  w: number
+  w: number,
+  rowH: number,
+  isSpacious: boolean
 ): number {
   const isPoints = d.mode === 'points';
   const cols = part.twoColumnBoard ? 2 : 1;
   const colGap = 20;
   const tblW = cols === 2 ? (w - colGap) / 2 : w;
   const rowCount = Math.ceil(part.boardRows.length / cols);
-  const headH = 38;
-  const rowH = rowCount >= 4 ? 42 : 52;
+  const headH = 40;
+  const showTicks = !part.twoColumnBoard && isPoints;
 
   const drawSingleTable = (tx: number, rows: typeof part.boardRows) => {
     const th = headH + rows.length * rowH;
@@ -292,18 +329,18 @@ function drawTelemetryTable(
     c.restore();
 
     const hf = edFont(MONO_FONT, 13, 700, false, 0.08);
-    const rkColW = 54;
-    const deltaColW = isPoints ? 90 : 0;
+    const rkColW = 58;
+    const deltaColW = isPoints ? (showTicks ? 174 : 92) : 0;
     const scoreColW = isPoints ? 96 : 112;
-    const playerColX = tx + rkColW + 12;
+    const playerColX = tx + rkColW + 14;
 
-    edDrawLine(c, isPoints ? 'RK' : 'ID', tx + rkColW / 2, y + 9, hf, 'center', CYAN);
-    edDrawLine(c, 'PLAYER', playerColX, y + 9, hf, 'left', CYAN);
+    edDrawLine(c, isPoints ? 'RK' : 'ID', tx + rkColW / 2, y + 11, hf, 'center', CYAN);
+    edDrawLine(c, 'PLAYER', playerColX, y + 11, hf, 'left', CYAN);
     if (isPoints) {
-      edDrawLine(c, 'SCORE', tx + tblW - deltaColW - 14, y + 9, hf, 'right', CYAN);
-      edDrawLine(c, 'DELTA', tx + tblW - 12, y + 9, hf, 'right', CYAN);
+      edDrawLine(c, 'SCORE', tx + tblW - deltaColW - 18, y + 11, hf, 'right', CYAN);
+      edDrawLine(c, showTicks ? 'DELTA // SCALE' : 'DELTA', tx + tblW - 14, y + 11, hf, 'right', CYAN);
     } else {
-      edDrawLine(c, 'STATUS', tx + tblW - 14, y + 9, hf, 'right', CYAN);
+      edDrawLine(c, 'STATUS', tx + tblW - 14, y + 11, hf, 'right', CYAN);
     }
 
     drawRule(c, tx + rkColW, y, tx + rkColW, y + th, CYAN_SOFT, 1);
@@ -311,31 +348,51 @@ function drawTelemetryTable(
     rows.forEach((row, idx) => {
       const ry = y + headH + idx * rowH;
       drawRule(c, tx, ry, tx + tblW, ry, CYAN_SOFT, 1);
-      edDrawLine(c, row.rankText, tx + rkColW / 2, ry + (rowH - 17) / 2, edFont(MONO_FONT, 16, 700), 'center', CYAN);
 
-      let rightReserved = 14;
+      const rkFont = edFont(MONO_FONT, isSpacious ? 18 : 16, 700);
+      edDrawLine(c, row.rankText, tx + rkColW / 2, ry + (rowH - rkFont.size * 1.08) / 2, rkFont, 'center', CYAN);
+
+      let rightReserved = 16;
+      let scoreLeftX = tx + tblW;
+
       if (isPoints) {
         const deltaStr = row.deltaText && row.deltaText !== '—' ? row.deltaText.replace('-', '−') : '0';
-        edDrawLine(c, deltaStr, tx + tblW - 12, ry + (rowH - 16) / 2, edFont(MONO_FONT, 15, 600), 'right', AMBER);
-        edDrawLine(
-          c,
-          row.scoreFormatted ?? '—',
-          tx + tblW - deltaColW - 14,
-          ry + (rowH - 18) / 2,
-          edFont(MONO_FONT, 18, 700),
-          'right',
-          row.isWinner ? AMBER : ICE
-        );
-        rightReserved = deltaColW + scoreColW + 16;
+        const dFont = edFont(MONO_FONT, isSpacious ? 17 : 15, 600);
+        if (showTicks) {
+          const tickW = 72;
+          const tickH = 12;
+          const tickX = tx + tblW - 14 - tickW;
+          const tickY = ry + (rowH - tickH) / 2;
+          const ratio = (row.scorePercentage ?? 50) / 100;
+          drawBlueprintTickScale(c, tickX, tickY, tickW, tickH, ratio, row.isWinner ? AMBER : CYAN, CYAN_DIM, 8);
+          edDrawLine(c, deltaStr, tickX - 12, ry + (rowH - dFont.size * 1.08) / 2, dFont, 'right', AMBER);
+        } else {
+          edDrawLine(c, deltaStr, tx + tblW - 14, ry + (rowH - dFont.size * 1.08) / 2, dFont, 'right', AMBER);
+        }
+
+        const sFont = edFont(MONO_FONT, isSpacious ? 22 : 18, 700);
+        const scoreStr = row.scoreFormatted ?? '—';
+        const scoreRightX = tx + tblW - deltaColW - 18;
+        scoreLeftX = scoreRightX - edWidth(c, scoreStr, sFont);
+        edDrawLine(c, scoreStr, scoreRightX, ry + (rowH - sFont.size * 1.08) / 2, sFont, 'right', row.isWinner ? AMBER : ICE);
+        rightReserved = deltaColW + scoreColW + 20;
       } else {
         const statusStr = d.mode === 'coop' ? (part.coopWon ? 'SQUAD WIN' : 'SQUAD') : 'PLAYER';
-        edDrawLine(c, statusStr, tx + tblW - 14, ry + (rowH - 15) / 2, edFont(MONO_FONT, 14, 600), 'right', CYAN);
-        rightReserved = scoreColW + 14;
+        const stFont = edFont(MONO_FONT, 14, 600);
+        edDrawLine(c, statusStr, tx + tblW - 14, ry + (rowH - stFont.size * 1.08) / 2, stFont, 'right', CYAN);
+        rightReserved = scoreColW + 16;
       }
 
-      const maxNameW = Math.max(60, tblW - rkColW - 20 - rightReserved);
-      const nf = edFit(c, row.playerName, maxNameW, edFont(BODY_FONT, 18, 600), 13);
-      edDrawLine(c, edTruncate(c, row.playerName, maxNameW, nf), playerColX, ry + (rowH - nf.size * 1.1) / 2, nf, 'left', ICE);
+      const maxNameW = Math.max(60, tblW - rkColW - 22 - rightReserved);
+      const nf = edFit(c, row.playerName, maxNameW, edFont(BODY_FONT, isSpacious ? 21 : 18, 600), 13);
+      const dispName = edTruncate(c, row.playerName, maxNameW, nf);
+      const nameTop = ry + (rowH - nf.size * 1.1) / 2;
+      edDrawLine(c, dispName, playerColX, nameTop, nf, 'left', ICE);
+
+      if (isPoints) {
+        const nameEndX = playerColX + edWidth(c, dispName, nf);
+        drawDottedLeader(c, nameEndX, scoreLeftX, nameTop + nf.size * 0.72, CYAN_SOFT, 11, 1.4);
+      }
     });
   };
 
@@ -387,7 +444,7 @@ function drawTitleBlock(c: Ink, d: SessionShareCardData, x: number, y: number, w
   c.strokeRect(x, y, w, h);
   c.restore();
 
-  const row1H = Math.round(h * 0.25);
+  const row1H = Math.round(h * 0.24);
   const row2H = Math.round(h * 0.24);
   const row3H = Math.round(h * 0.24);
   const y1 = y + row1H;
@@ -400,103 +457,217 @@ function drawTitleBlock(c: Ink, d: SessionShareCardData, x: number, y: number, w
   drawRule(c, x, y3, x + w, y3, CYAN_SOFT, 1);
   drawRule(c, midX, y1, midX, y3, CYAN_SOFT, 1);
 
-  // Row 1: Org & Title
-  edDrawLine(c, 'BOARDGAME VAULT', x + 14, y + 10, edFont(MONO_FONT, 13, 700, false, 0.10), 'left', CYAN);
-  edDrawLine(c, 'THE TABLE CHRONICLE', x + 14, y + 32, edFont(DISPLAY_FONT, 18, 800), 'left', ICE);
+  edDrawLine(c, 'BOARDGAME VAULT', x + 14, y + Math.max(8, (row1H - 42) / 2), edFont(MONO_FONT, 13, 700, false, 0.10), 'left', CYAN);
+  edDrawLine(c, 'THE TABLE CHRONICLE', x + 14, y + Math.max(28, (row1H - 42) / 2 + 22), edFont(DISPLAY_FONT, 18, 800), 'left', ICE);
 
   const labelFont = edFont(MONO_FONT, 11, 700, false, 0.08);
   const valFont = edFont(MONO_FONT, 14, 600);
 
-  // Row 2: Location | Date
-  edDrawLine(c, 'LOCATION', x + 12, y1 + 8, labelFont, 'left', CYAN);
+  const r2Pad = Math.max(8, (row2H - 38) / 2);
+  edDrawLine(c, 'LOCATION', x + 12, y1 + r2Pad, labelFont, 'left', CYAN);
   const locStr = d.locationName || 'HOME TABLE';
   const locFit = edFit(c, locStr, midX - x - 20, valFont, 10);
-  edDrawLine(c, edTruncate(c, locStr, midX - x - 20, locFit), x + 12, y1 + 27, locFit, 'left', ICE);
+  edDrawLine(c, edTruncate(c, locStr, midX - x - 20, locFit), x + 12, y1 + r2Pad + 19, locFit, 'left', ICE);
 
-  edDrawLine(c, 'DATE', midX + 12, y1 + 8, labelFont, 'left', CYAN);
+  edDrawLine(c, 'DATE', midX + 12, y1 + r2Pad, labelFont, 'left', CYAN);
   const dateFit = edFit(c, d.dateFormatted, x + w - midX - 20, valFont, 10);
-  edDrawLine(c, edTruncate(c, d.dateFormatted, x + w - midX - 20, dateFit), midX + 12, y1 + 27, dateFit, 'left', ICE);
+  edDrawLine(c, edTruncate(c, d.dateFormatted, x + w - midX - 20, dateFit), midX + 12, y1 + r2Pad + 19, dateFit, 'left', ICE);
 
-  // Row 3: Metrics | Scale
-  edDrawLine(c, 'METRICS', x + 12, y2 + 8, labelFont, 'left', CYAN);
+  const r3Pad = Math.max(8, (row3H - 38) / 2);
+  edDrawLine(c, 'METRICS', x + 12, y2 + r3Pad, labelFont, 'left', CYAN);
   const metricsStr = [d.durationFormatted, d.playerCountFormatted].filter(Boolean).join(' · ') || 'STANDARD';
   const mFit = edFit(c, metricsStr, midX - x - 20, valFont, 10);
-  edDrawLine(c, edTruncate(c, metricsStr, midX - x - 20, mFit), x + 12, y2 + 27, mFit, 'left', ICE);
+  edDrawLine(c, edTruncate(c, metricsStr, midX - x - 20, mFit), x + 12, y2 + r3Pad + 19, mFit, 'left', ICE);
 
-  edDrawLine(c, 'SCALE', midX + 12, y2 + 8, labelFont, 'left', CYAN);
-  edDrawLine(c, 'SPEC 4:5', midX + 12, y2 + 27, valFont, 'left', AMBER);
+  edDrawLine(c, 'SCALE', midX + 12, y2 + r3Pad, labelFont, 'left', CYAN);
+  edDrawLine(c, 'SPEC 4:5', midX + 12, y2 + r3Pad + 19, valFont, 'left', AMBER);
 
-  // Row 4: Serial + Barcode
-  edDrawLine(c, d.ticketSerial, x + 12, y3 + 10, edFont(MONO_FONT, 14, 700), 'left', AMBER);
-  edDrawLine(c, d.ticketBarcode, x + 12, y + h - 22, edFont(MONO_FONT, 11, 600), 'left', CYAN);
+  const r4H = y + h - y3;
+  edDrawLine(c, d.ticketSerial, x + 12, y3 + Math.max(10, (r4H - 38) / 2), edFont(MONO_FONT, 14, 700), 'left', AMBER);
+  edDrawLine(c, d.ticketBarcode, x + 12, y + h - Math.max(20, (r4H - 38) / 2 + 14), edFont(MONO_FONT, 11, 600), 'left', CYAN);
   const barX = x + Math.round(w * 0.48);
   const barW = w - (barX - x) - 14;
-  drawVectorBarcode(c, d.ticketBarcode, barX, y3 + 10, barW, Math.max(20, y + h - y3 - 20));
+  drawVectorBarcode(c, d.ticketBarcode, barX, y3 + 12, barW, Math.max(22, r4H - 24));
 }
 
-/** Style 4: Blueprint (almanac) — Technical Engineering Blueprint (#0D243A + #38BDF8 + #FBBF24). */
+/** Style 4: Blueprint (almanac) — 2-Pass Adaptive Technical Engineering Blueprint (#0D243A + #38BDF8 + #FBBF24). */
 export function drawBlueprint(
   c: Ink,
   d: SessionShareCardData,
   img: HTMLImageElement | null,
   photo: boolean,
   cameos: readonly Cameo[] = []
-): void {
+): AdaptiveLayoutMetrics {
   const part = partitionSharePlayers(d, cameos);
-  const hasImage = Boolean(img && img.naturalWidth > 0 && img.naturalHeight > 0);
+  const isSpacious = part.boardRows.length <= 3;
   const hasBoard = part.boardRows.length > 0 || part.boardOverflow > 0;
+  const hasImage = Boolean(img && img.naturalWidth > 0 && img.naturalHeight > 0);
 
-  // 1. Navy blueprint base, coordinate grid & registration frame
+  // 1. Navy blueprint base, grid & axis coordinates
   drawBlueprintGridAndFrame(c);
 
-  // 2. Upper 2-Column Spec (y = 54..526)
   const topY = 56;
-  const upperH = hasBoard ? 452 : 540;
-  const rightW = 368;
+  const lowerBottom = 1294;
+  const totalInnerH = lowerBottom - topY; // 1238
+
+  const rightW = isSpacious ? 388 : 368;
   const gutter = 28;
-  const leftW = CW - rightW - gutter; // 572
+  const leftW = CW - rightW - gutter; // 552 spacious / 572 compact
   const rightX = PAD_X + leftW + gutter;
 
-  // Left column: spec header, status, headline, subhead, amber L-bracket winner spec box
+  // ==================== PASS 1: MEASURE LEFT SPEC, TELEMETRY, LOWER NOTES ====================
   const specStr = `SPEC // NO. ${d.playNumber} — ${d.gameTitle.toUpperCase()}`;
   const specFont = edFit(c, specStr, leftW, edFont(MONO_FONT, 15, 700, false, 0.06), 11);
-  let ly = topY + edDrawLine(c, edTruncate(c, specStr, leftW, specFont), PAD_X, topY, specFont, 'left', CYAN) + 8;
+  const specH = edMeasureBox(c, specStr, specFont).height;
 
   const statusStr = d.calloutBadge ? `${d.calloutBadge.toUpperCase()} // RESOLVED` : 'SESSION RECORD // RESOLVED';
   const statusFont = edFit(c, statusStr, leftW, edFont(MONO_FONT, 14, 700, false, 0.08), 11);
-  ly += edDrawLine(c, edTruncate(c, statusStr, leftW, statusFont), PAD_X, ly, statusFont, 'left', AMBER) + 12;
+  const statusH = edMeasureBox(c, statusStr, statusFont).height;
 
-  const winnerBoxH = part.heroKind === 'co_winners' || part.heroKind === 'win_only' && part.heroWinners.length === 2
-    ? 136
+  const winnerBoxH = part.heroKind === 'co_winners' || (part.heroKind === 'win_only' && part.heroWinners.length === 2)
+    ? 138
     : part.heroKind === 'coop' || part.heroKind === 'multi_tie'
-    ? 112
-    : 148;
-  const winnerBoxY = topY + upperH - winnerBoxH;
-  const headAvailH = Math.max(84, winnerBoxY - ly - 16);
+    ? 116
+    : isSpacious ? 162 : 144;
+  const subheadToWinnerGap = 26; // Tightly anchored to subhead (never floats!)
 
   const rawHeadline = (d.customHeadline || d.headline).normalize('NFC');
-  let hFont = edFont(DISPLAY_FONT, 38, 800);
+  let hFont = edFont(DISPLAY_FONT, isSpacious ? 42 : 36, 800);
   let hLines = edWrap(c, rawHeadline, leftW, hFont, { maxLines: 3 });
-  let sFont = edFont(BODY_FONT, 20, 600, true);
+  let sFont = edFont(BODY_FONT, isSpacious ? 21 : 19, 600, true);
   let sLines = edWrap(c, d.subhead, leftW, sFont, { maxLines: 2 });
 
-  while (hFont.size > 20) {
+  const measureLeftStackH = () => {
     const hM = edMeasureLines(c, hLines, hFont, 1.15);
     const sM = edMeasureLines(c, sLines, sFont, 1.2);
-    if (hM.height + 8 + sM.height <= headAvailH) break;
+    return specH + 8 + statusH + 12 + hM.height + (sLines.length ? 8 + sM.height : 0) + subheadToWinnerGap + winnerBoxH;
+  };
+  let leftStackH = measureLeftStackH();
+  while (leftStackH > 470 && hFont.size > 20) {
     hFont = { ...hFont, size: hFont.size - 2 };
     sFont = { ...sFont, size: Math.max(13, sFont.size - 1) };
     hLines = edWrap(c, rawHeadline, leftW, hFont, { maxLines: 3 });
     sLines = edWrap(c, d.subhead, leftW, sFont, { maxLines: 2 });
-  }
-  ly += edDrawLines(c, hLines, PAD_X, ly, hFont, 'left', ICE, 1.15) + 8;
-  if (ly + 18 < winnerBoxY) {
-    edDrawLines(c, sLines, PAD_X, ly, sFont, 'left', CYAN, 1.2);
+    leftStackH = measureLeftStackH();
   }
 
-  drawBlueprintWinnerBox(c, d, part, PAD_X, winnerBoxY, leftW, winnerBoxH);
+  // Telemetry measurement
+  const cols = part.twoColumnBoard ? 2 : 1;
+  const rowCount = hasBoard ? Math.ceil(part.boardRows.length / cols) : 0;
+  let rowH = hasBoard
+    ? isSpacious
+      ? rowCount <= 2 ? 68 : 58
+      : rowCount >= 4 ? 44 : 50
+    : 0;
+  const tblHeadH = 40;
+  const tblOverflowH = hasBoard && part.boardOverflow > 0 ? 26 : 0;
+  const computeTelemetryH = (rH: number) => (hasBoard ? 24 + tblHeadH + rowCount * rH + tblOverflowH : 0);
+  let telemetryH = computeTelemetryH(rowH);
 
-  // Right column: Cyan reticle frame + cover plate OR vector score telemetry schematic
+  // Lower Split measurement
+  const titleBlockW = 376;
+  const lowerGutter = 24;
+  const notesW = CW - titleBlockW - lowerGutter; // 568
+  const audioH = isSpacious ? 84 : 74;
+  const audioGap = 12;
+
+  const dispatchText = (d.customDispatch || d.dispatch).normalize('NFC').trim();
+  const dramaClean = d.historicalDrama?.trim();
+  const dramaH = dramaClean ? 24 : 0;
+  let dFont = edFont(BODY_FONT, isSpacious ? 24 : 19, 500);
+  let leadRatio = isSpacious ? 1.38 : 1.26;
+  let dLines = edWrap(c, dispatchText, notesW - 36, dFont);
+  let dM = edMeasureLines(c, dLines, dFont, leadRatio);
+
+  // ==================== PASS 2: FLEX ALLOCATION ====================
+  let gap1 = hasBoard ? (isSpacious ? 36 : 26) : 0; // upper -> telemetry
+  let gap2 = isSpacious ? 36 : 26; // telemetry/upper -> lower
+
+  const upperMin = Math.max(430, leftStackH);
+  const upperMax = hasBoard ? (isSpacious ? 580 : 510) : 640;
+  const lowerMin = isSpacious ? 286 : 244;
+  const lowerMax = isSpacious ? 390 : 320;
+
+  while (
+    upperMin + (hasBoard ? gap1 + telemetryH : 0) + gap2 + Math.max(lowerMin, 56 + dramaH + dM.height + audioGap + audioH) > totalInnerH &&
+    dFont.size > 13
+  ) {
+    dFont = { ...dFont, size: dFont.size - 1 };
+    leadRatio = Math.max(1.20, leadRatio - 0.02);
+    dLines = edWrap(c, dispatchText, notesW - 36, dFont);
+    dM = edMeasureLines(c, dLines, dFont, leadRatio);
+  }
+
+  let fieldNotesH = Math.max(lowerMin - audioH - audioGap, 56 + dramaH + dM.height);
+  let lowerH = fieldNotesH + audioGap + audioH;
+
+  let upperH = Math.min(upperMax, Math.max(upperMin, totalInnerH - (hasBoard ? gap1 + telemetryH : 0) - gap2 - lowerH));
+
+  if (upperH + (hasBoard ? gap1 + telemetryH : 0) + gap2 + lowerH > totalInnerH) {
+    gap1 = hasBoard ? 20 : 0;
+    gap2 = 20;
+    const availForUpperLower = totalInnerH - (hasBoard ? gap1 + telemetryH : 0) - gap2;
+    upperH = Math.max(upperMin, Math.min(upperH, Math.round(availForUpperLower * 0.64)));
+    lowerH = Math.max(196, availForUpperLower - upperH);
+    fieldNotesH = Math.max(110, lowerH - audioH - audioGap);
+    const maxCopyH = Math.max(36, fieldNotesH - 44 - dramaH);
+    if (dM.height > maxCopyH) {
+      const maxL = Math.max(2, Math.floor(maxCopyH / Math.max(15, dM.step)));
+      dLines = edWrap(c, dispatchText, notesW - 36, dFont, { maxLines: maxL });
+      dM = edMeasureLines(c, dLines, dFont, leadRatio);
+    }
+  }
+
+  // Eliminate any middle grid void: fill leftover slack cleanly into row height, lowerH, upperH, and gaps (maxGap <= 42)
+  let slack = totalInnerH - (upperH + (hasBoard ? gap1 + telemetryH : 0) + gap2 + lowerH);
+  if (slack > 0 && isSpacious && hasBoard) {
+    const rowMax = rowCount <= 2 ? 78 : 68;
+    const extraPerRow = Math.min(rowMax - rowH, Math.floor(slack / Math.max(1, rowCount)));
+    if (extraPerRow > 0) {
+      rowH += extraPerRow;
+      telemetryH = computeTelemetryH(rowH);
+      slack = totalInnerH - (upperH + gap1 + telemetryH + gap2 + lowerH);
+    }
+  }
+  if (slack > 0) {
+    const growUpper = Math.min(upperMax - upperH, Math.round(slack * 0.45));
+    upperH += Math.max(0, growUpper);
+    slack -= Math.max(0, growUpper);
+
+    const growLower = Math.min(lowerMax - lowerH, slack);
+    if (growLower > 0) {
+      lowerH += growLower;
+      fieldNotesH = lowerH - audioH - audioGap;
+      slack -= growLower;
+    }
+
+    if (slack > 0) {
+      const addGap = Math.min(8, Math.floor(slack / (hasBoard ? 2 : 1)));
+      if (hasBoard) gap1 = Math.min(44, gap1 + addGap);
+      gap2 = Math.min(44, gap2 + addGap);
+      slack = totalInnerH - (upperH + (hasBoard ? gap1 + telemetryH : 0) + gap2 + lowerH);
+      if (slack > 0) {
+        lowerH += slack;
+        fieldNotesH = lowerH - audioH - audioGap;
+      }
+    }
+  }
+
+  // ==================== 2. DRAW UPPER 2-COLUMN SPEC ====================
+  let ly = topY + Math.max(0, Math.round((upperH - leftStackH) * 0.35));
+  ly += edDrawLine(c, edTruncate(c, specStr, leftW, specFont), PAD_X, ly, specFont, 'left', CYAN) + 8;
+  ly += edDrawLine(c, edTruncate(c, statusStr, leftW, statusFont), PAD_X, ly, statusFont, 'left', AMBER) + 12;
+
+  // Re-fit headline inside actual budget above Winner Box if needed
+  ly += edDrawLines(c, hLines, PAD_X, ly, hFont, 'left', ICE, 1.15);
+  if (sLines.length) {
+    ly += 8;
+    ly += edDrawLines(c, sLines, PAD_X, ly, sFont, 'left', CYAN, 1.2);
+  }
+  const winnerBoxY = Math.min(topY + upperH - winnerBoxH, ly + subheadToWinnerGap);
+  drawBlueprintWinnerBox(c, d, part, PAD_X, winnerBoxY, leftW, winnerBoxH, isSpacious);
+
+  // Right column: Cyan reticle frame + Cover Spec OR Telemetry distribution chart
   const capH = 26;
   const frameH = upperH - capH - 6;
   c.save();
@@ -520,70 +691,47 @@ export function drawBlueprint(
     edDrawLine(c, 'FIG. 01 — SCORE TELEMETRY', rightX, topY + frameH + 8, edFont(MONO_FONT, 13, 700, false, 0.08), 'left', CYAN);
   }
 
-  // 3. Telemetry Table (ZERO winner duplication)
-  const lowerBottom = 1294;
-  const lowerH = 264;
-  const lowerTop = lowerBottom - lowerH;
-  const specBottom = topY + upperH;
-  let cursorY = specBottom + 28;
+  const upperBottom = topY + upperH;
+  const sections: LayoutSectionBox[] = [
+    { name: 'upperSpec', top: topY, bottom: upperBottom, height: upperH },
+  ];
 
+  // ==================== 3. DRAW TELEMETRY TABLE ====================
+  let cursorY = upperBottom;
   if (hasBoard) {
-    const cols = part.twoColumnBoard ? 2 : 1;
-    const rowCount = Math.ceil(part.boardRows.length / cols);
-    const estTblH = 24 + 38 + rowCount * (rowCount >= 4 ? 42 : 52) + (part.boardOverflow > 0 ? 26 : 0);
-    const middleSlack = Math.max(0, lowerTop - specBottom - estTblH);
-    cursorY = specBottom + Math.min(72, Math.max(24, Math.round(middleSlack * 0.42)));
-    edDrawLine(c, `TELEMETRY // ${part.boardTitle}`, PAD_X, cursorY, edFont(MONO_FONT, 14, 700, false, 0.10), 'left', CYAN);
-    cursorY += 24;
-    const tblH = drawTelemetryTable(c, d, part, PAD_X, cursorY, CW);
-    cursorY += tblH + 18;
+    const tblTop = cursorY + gap1;
+    edDrawLine(c, `TELEMETRY // ${part.boardTitle}`, PAD_X, tblTop, edFont(MONO_FONT, 14, 700, false, 0.10), 'left', CYAN);
+    const drawnTblH = drawTelemetryTable(c, d, part, PAD_X, tblTop + 24, CW, rowH, isSpacious);
+    const tblBottom = tblTop + 24 + drawnTblH;
+    sections.push({ name: 'telemetry', top: tblTop, bottom: tblBottom, height: tblBottom - tblTop });
+    cursorY = tblBottom;
   }
 
-  // 4. Lower Split — Field Notes + Audio Log (left) & Title Block (right)
-  const blockTop = Math.max(cursorY, lowerTop);
-  const blockH = Math.max(190, lowerBottom - blockTop);
-  const titleBlockW = 376;
-  const lowerGutter = 24;
-  const notesW = CW - titleBlockW - lowerGutter; // 568
+  // ==================== 4. DRAW LOWER SPLIT (FLUSH AT y = 1294) ====================
+  const blockTop = cursorY + gap2;
+  const blockH = lowerBottom - blockTop;
+  const actualFieldNotesH = blockH - audioH - audioGap;
 
-  const audioH = 76;
-  const audioGap = 12;
-  const fieldNotesH = Math.max(96, blockH - audioH - audioGap);
-
-  // Field Notes box
   c.save();
   c.fillStyle = PANEL;
-  c.fillRect(PAD_X, blockTop, notesW, fieldNotesH);
+  c.fillRect(PAD_X, blockTop, notesW, actualFieldNotesH);
   c.strokeStyle = CYAN_SOFT;
   c.lineWidth = 1.4;
-  c.strokeRect(PAD_X, blockTop, notesW, fieldNotesH);
+  c.strokeRect(PAD_X, blockTop, notesW, actualFieldNotesH);
   c.restore();
 
-  let ny = blockTop + 12;
-  ny += edDrawLine(c, 'FIELD NOTES // DISPATCH', PAD_X + 16, ny, edFont(MONO_FONT, 13, 700, false, 0.10), 'left', CYAN) + 6;
-  if (d.historicalDrama?.trim()) {
-    const df = edFit(c, d.historicalDrama.trim(), notesW - 32, edFont(MONO_FONT, 13, 700, false, 0.04), 10);
-    ny += edDrawLine(c, edTruncate(c, `★ ${d.historicalDrama.trim()}`, notesW - 32, df), PAD_X + 16, ny, df, 'left', AMBER) + 6;
+  edDrawLine(c, 'FIELD NOTES // DISPATCH', PAD_X + 18, blockTop + 14, edFont(MONO_FONT, 13, 700, false, 0.10), 'left', CYAN);
+  let ny = blockTop + 40;
+  if (dramaClean) {
+    const df = edFit(c, dramaClean, notesW - 36, edFont(MONO_FONT, 14, 700, false, 0.04), 10);
+    ny += edDrawLine(c, edTruncate(c, `★ ${dramaClean}`, notesW - 36, df), PAD_X + 18, ny, df, 'left', AMBER) + 8;
   }
+  const availNotesCopyH = Math.max(36, blockTop + actualFieldNotesH - 16 - ny);
+  const copyTop = ny + Math.max(0, (availNotesCopyH - dM.height) * 0.4);
+  edDrawLines(c, dLines, PAD_X + 18, copyTop, dFont, 'left', ICE, leadRatio);
 
-  const dispAvailH = Math.max(36, blockTop + fieldNotesH - 12 - ny);
-  const dispatchText = (d.customDispatch || d.dispatch).normalize('NFC').trim();
-  let dFont = edFont(BODY_FONT, 18, 500);
-  let dLines = edWrap(c, dispatchText, notesW - 32, dFont);
-  let dM = edMeasureLines(c, dLines, dFont, 1.24);
-  while (dM.height > dispAvailH && dFont.size > 12) {
-    dFont = { ...dFont, size: dFont.size - 1 };
-    dLines = edWrap(c, dispatchText, notesW - 32, dFont);
-    dM = edMeasureLines(c, dLines, dFont, 1.22);
-  }
-  if (dM.height > dispAvailH) {
-    const maxL = Math.max(1, Math.floor(dispAvailH / Math.max(15, dM.step)));
-    dLines = edWrap(c, dispatchText, notesW - 32, dFont, { maxLines: maxL });
-  }
-  edDrawLines(c, dLines, PAD_X + 16, ny, dFont, 'left', ICE, 1.22);
-
-  // Audio Log box
-  const audioY = blockTop + fieldNotesH + audioGap;
+  // Audio Log box (aligned flush to bottom)
+  const audioY = blockTop + actualFieldNotesH + audioGap;
   c.save();
   c.fillStyle = PANEL;
   c.fillRect(PAD_X, audioY, notesW, audioH);
@@ -592,13 +740,16 @@ export function drawBlueprint(
   c.strokeRect(PAD_X, audioY, notesW, audioH);
   c.restore();
 
-  edDrawLine(c, 'AUDIO LOG // SOUNDTRACK', PAD_X + 16, audioY + 12, edFont(MONO_FONT, 13, 700, false, 0.10), 'left', CYAN);
+  edDrawLine(c, 'AUDIO LOG // SOUNDTRACK', PAD_X + 18, audioY + 14, edFont(MONO_FONT, 13, 700, false, 0.10), 'left', CYAN);
   const songText = d.musicTitle
     ? `“${d.musicTitle}”${d.musicArtist ? ` — ${d.musicArtist}` : ''}`
     : d.musicArtist || 'UNLISTED';
-  const songFont = edFit(c, songText, notesW - 32, edFont(BODY_FONT, 18, 700), 12);
-  edDrawLine(c, edTruncate(c, songText, notesW - 32, songFont), PAD_X + 16, audioY + 38, songFont, 'left', ICE);
+  const songFont = edFit(c, songText, notesW - 36, edFont(BODY_FONT, isSpacious ? 20 : 18, 700), 12);
+  edDrawLine(c, edTruncate(c, songText, notesW - 36, songFont), PAD_X + 18, audioY + (isSpacious ? 44 : 40), songFont, 'left', ICE);
 
-  // Architectural Title Block (lower right)
+  // Architectural Title Block (exact flush at bottom = 1294)
   drawTitleBlock(c, d, PAD_X + notesW + lowerGutter, blockTop, titleBlockW, blockH);
+
+  sections.push({ name: 'lowerSplit', top: blockTop, bottom: lowerBottom, height: blockH });
+  return buildLayoutMetrics(sections);
 }

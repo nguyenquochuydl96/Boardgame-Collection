@@ -469,6 +469,7 @@ export interface BoardRowDisplay {
   playerName: string;
   scoreFormatted?: string;
   deltaText?: string;
+  scorePercentage?: number;
   isWinner?: boolean;
 }
 
@@ -478,11 +479,90 @@ export interface PartitionedPlayers {
   heroWinners: HeroWinnerDisplay[];
   heroScoreFormatted?: string;
   heroLeadText: string;
+  heroLeadShort: string;
   coopWon?: boolean;
   boardTitle: string;
   boardRows: BoardRowDisplay[];
   boardOverflow: number;
   twoColumnBoard: boolean;
+}
+
+export interface LayoutSectionBox {
+  name: string;
+  top: number;
+  bottom: number;
+  height: number;
+}
+
+export interface AdaptiveLayoutMetrics {
+  sections: LayoutSectionBox[];
+  gaps: Record<string, number>;
+  maxGap: number;
+  bottomY: number;
+}
+
+export function buildLayoutMetrics(sections: LayoutSectionBox[]): AdaptiveLayoutMetrics {
+  const gaps: Record<string, number> = {};
+  let maxGap = 0;
+  for (let i = 0; i < sections.length - 1; i += 1) {
+    const gap = Math.round(sections[i + 1].top - sections[i].bottom);
+    gaps[`${sections[i].name}->${sections[i + 1].name}`] = gap;
+    if (gap > maxGap) maxGap = gap;
+  }
+  const bottomY = sections.length ? Math.round(sections[sections.length - 1].bottom) : 0;
+  return { sections, gaps, maxGap, bottomY };
+}
+
+export function drawDottedLeader(
+  c: Ink,
+  xStart: number,
+  xEnd: number,
+  baselineY: number,
+  color: string,
+  step = 10,
+  radius = 1.6
+): void {
+  const usableStart = xStart + 10;
+  const usableEnd = xEnd - 10;
+  const span = usableEnd - usableStart;
+  if (span < step * 2) return;
+  const count = Math.floor(span / step) + 1;
+  c.save();
+  c.fillStyle = color;
+  c.beginPath();
+  for (let i = 0; i < count; i += 1) {
+    const cx = usableEnd - i * step;
+    if (cx < usableStart) break;
+    c.moveTo(cx + radius, baselineY);
+    c.arc(cx, baselineY, radius, 0, Math.PI * 2);
+  }
+  c.fill();
+  c.restore();
+}
+
+export function drawBlueprintTickScale(
+  c: Ink,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  ratio: number,
+  activeColor: string,
+  emptyColor: string,
+  segments = 8
+): void {
+  if (w <= 8 || h <= 2 || segments <= 0) return;
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(ratio) ? ratio : 0));
+  const activeCount = Math.max(1, Math.min(segments, Math.round(clamped * segments)));
+  const gap = 2;
+  const segW = (w - gap * (segments - 1)) / segments;
+  if (segW < 1.5) return;
+  c.save();
+  for (let i = 0; i < segments; i += 1) {
+    c.fillStyle = i < activeCount ? activeColor : emptyColor;
+    c.fillRect(x + i * (segW + gap), y, segW, h);
+  }
+  c.restore();
 }
 
 export function partitionSharePlayers(d: SessionShareCardData, cameos: readonly Cameo[]): PartitionedPlayers {
@@ -510,6 +590,7 @@ export function partitionSharePlayers(d: SessionShareCardData, cameos: readonly 
       heroWinners: [],
       heroScoreFormatted: d.teamScoreFormatted,
       heroLeadText: won ? 'All players prevailed together' : 'The table fell short together',
+      heroLeadShort: won ? 'TEAM WIN' : 'TEAM LOSS',
       coopWon: won,
       boardTitle: 'THE SQUAD',
       boardRows: rows,
@@ -536,6 +617,7 @@ export function partitionSharePlayers(d: SessionShareCardData, cameos: readonly 
       heroBadge: winners.length > 1 ? `SHARED WIN · ${winners.length}` : 'WINNER',
       heroWinners,
       heroLeadText: winners.length > 1 ? `${winners.length} players claimed victory` : 'Table victory',
+      heroLeadShort: winners.length > 1 ? `${winners.length} WINNERS` : 'VICTORY',
       boardTitle: 'ALSO AT THE TABLE',
       boardRows: rows,
       boardOverflow: overflow,
@@ -556,6 +638,7 @@ export function partitionSharePlayers(d: SessionShareCardData, cameos: readonly 
       playerName: p.playerName,
       scoreFormatted: p.scoreFormatted,
       deltaText: p.gapFromLeaderText,
+      scorePercentage: p.scorePercentage,
       isWinner: p.isWinner,
     }));
     return {
@@ -564,6 +647,7 @@ export function partitionSharePlayers(d: SessionShareCardData, cameos: readonly 
       heroWinners: [],
       heroScoreFormatted: winners[0]?.scoreFormatted,
       heroLeadText: winners.length >= 3 ? `${winners.length}-way tie for 1st place` : '',
+      heroLeadShort: winners.length >= 3 ? `${winners.length}-WAY TIE` : 'FINAL',
       boardTitle: 'STANDINGS',
       boardRows: rows,
       boardOverflow: overflow,
@@ -574,14 +658,18 @@ export function partitionSharePlayers(d: SessionShareCardData, cameos: readonly 
   // 1 or 2 winners: showcased in Hero, strictly OMITTED from scoreboard below.
   const firstNonWinnerGap = nonWinners[0]?.gapFromLeaderText ?? '';
   let leadText = winners[0]?.microTag ?? '';
+  let leadShort = leadText ? leadText.toUpperCase() : 'VICTORY';
   if (winners.length === 1 && firstNonWinnerGap) {
     if (d.lowestScoreWins && firstNonWinnerGap.startsWith('+')) {
       leadText = `${firstNonWinnerGap.slice(1)} pts lower`;
+      leadShort = `-${firstNonWinnerGap.slice(1)} LOW`;
     } else if (!d.lowestScoreWins && firstNonWinnerGap.startsWith('-')) {
       leadText = `${firstNonWinnerGap.slice(1)} pts ahead`;
+      leadShort = `+${firstNonWinnerGap.slice(1)} GAP`;
     }
   } else if (winners.length === 2) {
     leadText = 'Shared 1st place';
+    leadShort = 'TIED 1ST';
   }
 
   const rows: BoardRowDisplay[] = nonWinners.map((p) => ({
@@ -589,6 +677,7 @@ export function partitionSharePlayers(d: SessionShareCardData, cameos: readonly 
     playerName: p.playerName,
     scoreFormatted: p.scoreFormatted,
     deltaText: p.gapFromLeaderText,
+    scorePercentage: p.scorePercentage,
   }));
 
   return {
@@ -602,6 +691,7 @@ export function partitionSharePlayers(d: SessionShareCardData, cameos: readonly 
     })),
     heroScoreFormatted: winners[0]?.scoreFormatted,
     heroLeadText: leadText,
+    heroLeadShort: leadShort,
     boardTitle: 'RUNNERS-UP',
     boardRows: rows,
     boardOverflow: overflow,

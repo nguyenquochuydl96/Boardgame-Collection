@@ -7,6 +7,9 @@ import { SessionDetailPage } from '../pages/SessionDetailPage';
 import { useSessionStore } from '../store/useSessionStore';
 import { usePlayerStore } from '../store/usePlayerStore';
 import { correspondent, drawFolio, musicDesk } from './shareCardFolio';
+import { drawMagazine } from './shareCardMagazine';
+import { drawPoster } from './shareCardPoster';
+import { drawBlueprint } from './shareCardBlueprint';
 import { DOT_RADIUS, leaders } from './shareCardLedger';
 import { pressMasthead, TEXT, type, W, H } from './shareCardPrint';
 import { BoardGame, PlaySession, Player, GameLocation } from '../types';
@@ -2891,5 +2894,119 @@ test('4 distinct share card styles isolate palettes, omit duplicated hero winner
         }
       }
     }
+  }
+});
+
+test('2-pass adaptive layout eliminates dead gaps (<= 52px) across 2p-8p and scales Hero/Typography cleanly', () => {
+  const image = (width: number, height: number) => ({ naturalWidth: width, naturalHeight: height } as HTMLImageElement);
+  const cover = image(900, 1200);
+  const avatar = image(400, 400);
+
+  const createMockCtx = () => {
+    const violations: string[] = [];
+    const checkRect = (kind: string, x: number, y: number, w: number, h: number) => {
+      if (x < -1 || y < -1 || x + w > W + 1 || y + h > H + 1) {
+        violations.push(`${kind}(${Math.round(x)},${Math.round(y)},${Math.round(w)}x${Math.round(h)})`);
+      }
+    };
+    let tx = 0, ty = 0, sx = 1, sy = 1;
+    const stateStack: Array<[number, number, number, number]> = [];
+    const surface = {
+      font: '', letterSpacing: '', fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1,
+      shadowColor: '', shadowBlur: 0,
+      textAlign: 'left' as CanvasTextAlign, textBaseline: 'alphabetic' as CanvasTextBaseline,
+      save() { stateStack.push([tx, ty, sx, sy]); },
+      restore() { [tx, ty, sx, sy] = stateStack.pop() ?? [0, 0, 1, 1]; },
+      translate(dx: number, dy: number) { tx += dx * sx; ty += dy * sy; },
+      scale(fx: number, fy: number) { sx *= fx; sy *= fy; },
+      beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, bezierCurveTo() {}, arc() {}, fill() {}, stroke() {}, clip() {},
+      strokeRect(x: number, y: number, w: number, h: number) { checkRect('strokeRect', tx + x * sx, ty + y * sy, w * sx, h * sy); },
+      fillRect(x: number, y: number, w: number, h: number) { checkRect('fillRect', tx + x * sx, ty + y * sy, w * sx, h * sy); },
+      measureText(text: string) {
+        const size = Number(this.font.match(/([\d.]+)px/)?.[1] ?? 20);
+        return { width: Array.from(text).length * size * 0.48, actualBoundingBoxAscent: size * 0.72, actualBoundingBoxDescent: size * 0.20 };
+      },
+      ellipse(cx: number, cy: number, rx: number, ry: number) {
+        checkRect('ellipse', tx + (cx - rx) * sx, ty + (cy - ry) * sy, rx * 2 * sx, ry * 2 * sy);
+      },
+      drawImage(...args: unknown[]) {
+        const [x, y, w, h] = args.length === 9 ? (args.slice(5, 9) as number[]) : (args.slice(1, 5) as number[]);
+        checkRect('drawImage', tx + x * sx, ty + y * sy, w * sx, h * sy);
+      },
+      fillText(text: string, x: number, baseline: number) {
+        const m = this.measureText(text);
+        const w = m.width * sx;
+        const left = tx + x * sx - (this.textAlign === 'center' ? w / 2 : this.textAlign === 'right' ? w : 0);
+        const top = ty + (baseline - m.actualBoundingBoxAscent) * sy;
+        const h = (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) * sy;
+        checkRect(`text(${text.slice(0, 14)})`, left, top, w, h);
+      },
+    };
+    return { ctx: surface as unknown as CanvasRenderingContext2D, violations };
+  };
+
+  const drawers = [
+    { name: 'Magazine', format: 'cover_extra' as ShareCardFormat, draw: drawMagazine },
+    { name: 'Poster', format: 'gazette' as ShareCardFormat, draw: drawPoster },
+    { name: 'Blueprint', format: 'almanac' as ShareCardFormat, draw: drawBlueprint },
+  ];
+
+  const heroHeightsByCount: Record<string, { p3: number; p6: number }> = {
+    Magazine: { p3: 0, p6: 0 },
+    Poster: { p3: 0, p6: 0 },
+    Blueprint: { p3: 0, p6: 0 },
+  };
+
+  for (const playerCount of [2, 3, 4, 5, 6, 8]) {
+    const session: PlaySession = {
+      ...arkShortNames,
+      id: `adaptive-${playerCount}p`,
+      winnerIds: ['p0'],
+      players: Array.from({ length: playerCount }, (_, i) => ({
+        playerId: `p${i}`,
+        playerName: i === 0 ? 'Heo' : `Player ${i + 1}`,
+        score: 212 - i * 9,
+        isWinner: i === 0,
+        rank: i + 1,
+      })),
+    };
+
+    for (const { name, format, draw } of drawers) {
+      for (const plateImg of [cover, null]) {
+        const { ctx, violations } = createMockCtx();
+        const card = buildSessionShareCardData(session, { format });
+        const cameos = getShareCardHonourees(card).map((p) => ({
+          playerId: p.playerId,
+          monogram: p.monogram,
+          avatarEmoji: p.avatarEmoji,
+          image: plateImg ? avatar : null,
+        }));
+        const metrics = draw(ctx, card, plateImg, false, cameos);
+        assert.deepEqual(violations, [], `${name} ${playerCount}p img=${Boolean(plateImg)} overflowed canvas bounds`);
+        assert.ok(metrics.bottomY <= H, `${name} ${playerCount}p bottomY ${metrics.bottomY} exceeds ${H}`);
+        assert.ok(
+          metrics.maxGap <= 52,
+          `${name} ${playerCount}p img=${Boolean(plateImg)} has excessive dead gap ${metrics.maxGap}px (${JSON.stringify(metrics.gaps)})`
+        );
+        for (const [gapName, gapVal] of Object.entries(metrics.gaps)) {
+          const minGap = gapName === 'masthead->emeraldHero' ? 0 : 16;
+          assert.ok(gapVal >= minGap, `${name} ${playerCount}p gap ${gapName}=${gapVal}px too cramped/overlapping`);
+        }
+
+        if (plateImg && (playerCount === 3 || playerCount === 6)) {
+          const heroSec = metrics.sections.find((s) => ['emeraldHero', 'showcase', 'upperSpec'].includes(s.name));
+          assert.ok(heroSec, `${name} missing hero section`);
+          if (playerCount === 3) heroHeightsByCount[name].p3 = heroSec.height;
+          else heroHeightsByCount[name].p6 = heroSec.height;
+        }
+      }
+    }
+  }
+
+  for (const name of ['Magazine', 'Poster', 'Blueprint']) {
+    assert.ok(
+      heroHeightsByCount[name].p3 >= heroHeightsByCount[name].p6,
+      `${name} 3p hero (${heroHeightsByCount[name].p3}) should be >= 6p hero (${heroHeightsByCount[name].p6})`
+    );
   }
 });
