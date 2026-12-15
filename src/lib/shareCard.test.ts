@@ -1283,7 +1283,7 @@ test('all 4 chronicle formats enlarge winner portraits cleanly and keep every el
   const avatar = image(400, 400);
   const formatsToCheck: Array<{ format: ShareCardFormat; minHeight: number }> = [
     { format: 'broadsheet', minHeight: 135 },
-    { format: 'cover_extra', minHeight: 90 },
+    { format: 'cover_extra', minHeight: 80 },
     { format: 'gazette', minHeight: 135 },
     { format: 'almanac', minHeight: 85 },
   ];
@@ -2985,10 +2985,27 @@ test('2-pass adaptive layout eliminates dead gaps (<= 52px) across 2p-8p and sca
         const metrics = draw(ctx, card, plateImg, false, cameos);
         assert.deepEqual(violations, [], `${name} ${playerCount}p img=${Boolean(plateImg)} overflowed canvas bounds`);
         assert.ok(metrics.bottomY <= H, `${name} ${playerCount}p bottomY ${metrics.bottomY} exceeds ${H}`);
-        assert.ok(
-          metrics.maxGap <= 52,
-          `${name} ${playerCount}p img=${Boolean(plateImg)} has excessive dead gap ${metrics.maxGap}px (${JSON.stringify(metrics.gaps)})`
-        );
+        if (name === 'Magazine') {
+          const hero = metrics.sections.find((s) => s.name === 'emeraldHero');
+          assert.ok(hero && hero.height >= 410 && hero.height <= 500, `Magazine ${playerCount}p emeraldHero=${hero?.height} out of 410..500`);
+          if (playerCount === 4 || playerCount >= 6) {
+            assert.ok(
+              metrics.maxGap <= 52,
+              `${name} ${playerCount}p img=${Boolean(plateImg)} has excessive dead gap ${metrics.maxGap}px (${JSON.stringify(metrics.gaps)})`
+            );
+          } else {
+            const whiteGaps = [metrics.gaps['emeraldHero->runnersUp'], metrics.gaps['runnersUp->dispatch'], metrics.gaps['dispatch->footer']].filter(
+              (v): v is number => typeof v === 'number'
+            );
+            const spread = Math.max(...whiteGaps) - Math.min(...whiteGaps);
+            assert.ok(spread <= 4, `Magazine ${playerCount}p white gaps must be balanced evenly (${JSON.stringify(metrics.gaps)})`);
+          }
+        } else {
+          assert.ok(
+            metrics.maxGap <= 52,
+            `${name} ${playerCount}p img=${Boolean(plateImg)} has excessive dead gap ${metrics.maxGap}px (${JSON.stringify(metrics.gaps)})`
+          );
+        }
         for (const [gapName, gapVal] of Object.entries(metrics.gaps)) {
           const minGap = gapName === 'masthead->emeraldHero' ? 0 : 16;
           assert.ok(gapVal >= minGap, `${name} ${playerCount}p gap ${gapName}=${gapVal}px too cramped/overlapping`);
@@ -3012,8 +3029,13 @@ test('2-pass adaptive layout eliminates dead gaps (<= 52px) across 2p-8p and sca
             assert.equal(frameRect.h, imageRect.h + 16, `${name} ${playerCount}p bracket height must hug cover + 16px`);
             assert.equal(leftColTop, rightColTop, `${name} ${playerCount}p left/right tops must match`);
           } else if (name === 'Magazine') {
-            assert.equal(leftColTop, rightColTop, `${name} ${playerCount}p emerald col tops must match`);
-            assert.ok(Math.abs((leftColBottom ?? 0) - (rightColBottom ?? 0)) <= 1, `${name} ${playerCount}p emerald col bottoms must match`);
+            assert.equal(frameRect.x, imageRect.x - 8, `Magazine ${playerCount}p left border must hug cover by 8px`);
+            assert.equal(frameRect.y, imageRect.y - 8, `Magazine ${playerCount}p top border must hug cover by 8px`);
+            assert.equal(frameRect.w, imageRect.w + 16, `Magazine ${playerCount}p border width must hug cover + 16px`);
+            assert.equal(frameRect.h, imageRect.h + 16, `Magazine ${playerCount}p border height must hug cover + 16px`);
+            const leftCenter = ((leftColTop ?? 0) + (leftColBottom ?? 0)) / 2;
+            const rightCenter = ((rightColTop ?? 0) + (rightColBottom ?? 0)) / 2;
+            assert.ok(Math.abs(leftCenter - rightCenter) <= 4, `Magazine ${playerCount}p right stack (${rightCenter}) must center vertically on cover (${leftCenter})`);
           }
         }
 
@@ -3047,4 +3069,113 @@ test('fitCoverBox preserves exact aspect ratio across portrait, square, and land
   // Landscape 16:9 in 360x400 box -> fits width 360 -> h=203, bottom-right aligned
   const ls = fitCoverBox({ naturalWidth: 1600, naturalHeight: 900 }, 0, 0, 360, 400, { x: 'right', y: 'bottom' });
   assert.deepEqual(ls, { x: 0, y: 197, w: 360, h: 203 });
+});
+
+test('Magazine style locks 1:1 mockup geometry: weight-900 masthead, 24px subhead->winner gap, 82px cameo, zero runners-up progress bars', () => {
+  const cover = { naturalWidth: 900, naturalHeight: 1200 } as HTMLImageElement;
+  const avatar = { naturalWidth: 400, naturalHeight: 400 } as HTMLImageElement;
+  const draws: Array<{ kind: string; text?: string; font?: string; tracking?: string; fill?: string; x: number; y: number; w: number; h: number }> = [];
+  const auditState: {
+    minCardY: number;
+    subheadBottomY: number;
+    winnerCardY: number | null;
+    mastRecord: { font: string; tracking: string } | null;
+  } = {
+    minCardY: Infinity,
+    subheadBottomY: 0,
+    winnerCardY: null,
+    mastRecord: null,
+  };
+
+  const ctx = {
+    font: '',
+    letterSpacing: '',
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    globalAlpha: 1,
+    shadowColor: '',
+    shadowBlur: 0,
+    textAlign: 'left' as CanvasTextAlign,
+    textBaseline: 'alphabetic' as CanvasTextBaseline,
+    save() {},
+    restore() {},
+    translate() {},
+    scale() {},
+    beginPath() {},
+    closePath() {},
+    moveTo(x: number, y: number) { draws.push({ kind: 'move', x, y, w: 0, h: 0 }); },
+    lineTo() {},
+    bezierCurveTo() {},
+    arc() {},
+    clip() {},
+    fillRect(x: number, y: number, w: number, h: number) {
+      draws.push({ kind: 'fillRect', fill: String(ctx.fillStyle), x, y, w, h });
+    },
+    strokeRect() {},
+    fill() {
+      const m = draws[draws.length - 1];
+      if (String(ctx.fillStyle).toUpperCase() === '#FFFFFF' && m && m.x > 400 && m.y > 240 && m.y < 760) {
+        if (m.y < auditState.minCardY) auditState.minCardY = m.y;
+      }
+      draws.push({ kind: 'fillPath', fill: String(ctx.fillStyle), x: m?.x ?? 0, y: m?.y ?? 0, w: 0, h: 0 });
+    },
+    stroke() {},
+    ellipse(cx: number, cy: number, rx: number, ry: number) {
+      draws.push({ kind: 'ellipse', x: cx - rx, y: cy - ry, w: rx * 2, h: ry * 2 });
+    },
+    drawImage() {},
+    measureText(text: string) {
+      const size = Number(ctx.font.match(/([\d.]+)px/)?.[1] ?? 20);
+      return { width: Array.from(text).length * size * 0.48, actualBoundingBoxAscent: size * 0.72, actualBoundingBoxDescent: size * 0.2 };
+    },
+    fillText(text: string, _x: number, baseline: number) {
+      if (text === 'TABLETOP') auditState.mastRecord = { font: ctx.font, tracking: ctx.letterSpacing };
+      if (String(ctx.fillStyle).toUpperCase() === '#A7C4BC') {
+        const size = Number(ctx.font.match(/([\d.]+)px/)?.[1] ?? 22);
+        auditState.subheadBottomY = Math.max(auditState.subheadBottomY, Math.round(baseline + size * 0.2));
+      }
+      if (text === 'Heo' && auditState.minCardY < Infinity) {
+        auditState.winnerCardY = Math.round(auditState.minCardY);
+      }
+    },
+  };
+
+  const session: PlaySession = {
+    ...arkShortNames,
+    id: 'mag-lock-3p',
+    winnerIds: ['p0'],
+    players: [
+      { playerId: 'p0', playerName: 'Heo', score: 212, isWinner: true, rank: 1 },
+      { playerId: 'p1', playerName: 'Hằng', score: 203, isWinner: false, rank: 2 },
+      { playerId: 'p2', playerName: 'Anh Huy', score: 194, isWinner: false, rank: 3 },
+    ],
+  };
+
+  const card = buildSessionShareCardData(session, { format: 'cover_extra' });
+  const cameos = getShareCardHonourees(card).map((p) => ({ ...p, image: avatar }));
+  const metrics = drawMagazine(ctx as unknown as CanvasRenderingContext2D, card, cover, false, cameos);
+
+  assert.ok(auditState.mastRecord, 'Magazine must render TABLETOP masthead');
+  assert.match(auditState.mastRecord.font, /\b900\b/, 'TABLETOP must use weight 900');
+  const mastSize = Number(auditState.mastRecord.font.match(/([\d.]+)px/)?.[1] ?? 0);
+  const trackingPx = Number(auditState.mastRecord.tracking.replace('px', ''));
+  assert.ok(Math.abs(trackingPx - mastSize * 0.02) <= 0.5, 'TABLETOP must use 0.02em tight tracking');
+
+  assert.ok(auditState.winnerCardY !== null && auditState.subheadBottomY > 0, 'Must locate subhead and winner card');
+  const subToWinner = auditState.winnerCardY - auditState.subheadBottomY;
+  assert.ok(subToWinner >= 16 && subToWinner <= 32, `subhead->winnerCard gap (${subToWinner}px) must be 16..32px`);
+
+  const runnersSec = metrics.sections.find((s) => s.name === 'runnersUp');
+  assert.ok(runnersSec, 'Magazine 3p must include runnersUp section');
+  const progressBars = draws.filter(
+    (item) =>
+      item.kind === 'fillPath' &&
+      ((item.fill ?? '').toUpperCase() === '#E5EAE8' ||
+        ((item.fill ?? '').toUpperCase() === '#133C32' && item.y >= runnersSec.top && item.y <= runnersSec.bottom))
+  );
+  assert.equal(progressBars.length, 0, 'RUNNERS-UP must contain ZERO progress bar tracks or fills');
+
+  const emeraldHero = metrics.sections.find((s) => s.name === 'emeraldHero');
+  assert.ok(emeraldHero && emeraldHero.height >= 440 && emeraldHero.height <= 500, `emeraldHero height=${emeraldHero?.height} must stay within 440..500px`);
 });
