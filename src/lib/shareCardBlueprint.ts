@@ -10,6 +10,7 @@ import {
   buildLayoutMetrics,
   computeMatchVitals,
   drawAudioWaveform,
+  drawBlueprintTickScale,
   drawCircularAvatar,
   drawCoverInRect,
   drawDottedLeader,
@@ -25,6 +26,7 @@ import {
   edWidth,
   edWrap,
   fitCoverBox,
+  measureScoreWithUnit,
   partitionSharePlayers,
   pickDispatchTypography,
   type AdaptiveLayoutMetrics,
@@ -32,6 +34,7 @@ import {
   type LayoutSectionBox,
   type PartitionedPlayers,
   type RunnerAvatarMap,
+  type WinnerHeroInput,
 } from './shareCardEditorial';
 
 const NAVY = '#0D243A';
@@ -206,6 +209,57 @@ function drawAvatarCrosshairs(c: Ink, cx: number, cy: number, r: number, color: 
   drawRule(c, cx + tickIn, cy, cx + tickOut, cy, color, 1.8);
 }
 
+function drawBlueprintReticle(
+  c: Ink,
+  cx: number,
+  cy: number,
+  avatarR: number,
+  reticleR: number,
+  wingHalfW: number,
+  color: string,
+  dimColor: string
+): void {
+  c.save();
+  // Outer dashed targeting ring via segmented arcs (100% compatible with Canvas & mock ctx bounds)
+  const segments = 24;
+  c.strokeStyle = dimColor;
+  c.lineWidth = 1.4;
+  for (let i = 0; i < segments; i += 2) {
+    const a0 = (i / segments) * Math.PI * 2;
+    const a1 = ((i + 1) / segments) * Math.PI * 2;
+    c.beginPath();
+    c.arc(cx, cy, reticleR, a0, a1);
+    c.stroke();
+  }
+  c.restore();
+
+  // Orthogonal CAD crosshairs at 0/90/180/270 deg + side calibration wings
+  const tickIn = avatarR + 4;
+  const tickOut = reticleR + 7;
+  drawRule(c, cx, cy - tickOut, cx, cy - tickIn, color, 1.8);
+  drawRule(c, cx, cy + tickIn, cx, cy + tickOut, color, 1.8);
+  drawRule(c, cx - wingHalfW, cy, cx - tickIn, cy, color, 1.6);
+  drawRule(c, cx + tickIn, cy, cx + wingHalfW, cy, color, 1.6);
+  // End calibration stops on horizontal wings
+  drawRule(c, cx - wingHalfW, cy - 5, cx - wingHalfW, cy + 5, dimColor, 1.4);
+  drawRule(c, cx + wingHalfW, cy - 5, cx + wingHalfW, cy + 5, dimColor, 1.4);
+
+  // 4 diagonal 45-deg degree ticks
+  for (const angle of [Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75]) {
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    drawRule(
+      c,
+      cx + cos * (reticleR - 5),
+      cy + sin * (reticleR - 5),
+      cx + cos * (reticleR + 5),
+      cy + sin * (reticleR + 5),
+      color,
+      1.4
+    );
+  }
+}
+
 function drawCenteredBlueprintWinnerBox(
   c: Ink,
   d: SessionShareCardData,
@@ -213,59 +267,94 @@ function drawCenteredBlueprintWinnerBox(
   x: number,
   y: number,
   w: number,
-  h: number
-): void {
+  h: number,
+  gapToRunners?: number
+): WinnerHeroInput {
   const cx = x + Math.round(w / 2);
 
   c.fillStyle = PANEL;
   c.fillRect(x, y, w, h);
   c.save();
-  c.strokeStyle = 'rgba(251, 191, 36, 0.34)';
+  c.strokeStyle = 'rgba(251, 191, 36, 0.36)';
   c.lineWidth = 1.2;
   c.strokeRect(x, y, w, h);
   c.restore();
   drawLBrackets(c, x, y, w, h, 14, AMBER, 3);
 
-  const labelFont = edFont(MONO_FONT, 13, 700, false, 0.12);
-  const gapFont = edFont(MONO_FONT, 14, 600);
+  const labelFont = edFont(MONO_FONT, h >= 390 ? 16 : 13, 700, false, 0.10);
 
   if (part.heroKind === 'single_winner' || (part.heroKind === 'win_only' && part.heroWinners.length === 1)) {
     const winner = part.heroWinners[0];
-    const tagText = d.mode === 'win_only' ? 'WINNER // VERIFIED' : 'WINNER // RANK 01';
-    const avatarR = h >= 360 ? 54 : 46; // diameter >= 92px (> 85px test gate)
+    const scale = Math.max(0.56, Math.min(1, (h - 24) / 422));
+    const tagText = d.mode === 'win_only' ? '★ WINNER // VERIFIED' : '★ WINNER // RANK 01';
+    const tagBox = edMeasureBox(c, tagText, labelFont);
+    const avatarR = Math.max(44, Math.round(86 * scale)); // 172px >= 160 on 3p; >= 88px >= 85 on compact
+    const reticleExtra = Math.round(21 * scale);
+    const reticleR = avatarR + reticleExtra; // ~214px outer dia on 3p
+    const wingHalfW = Math.min(Math.round((w - 32) / 2), reticleR + Math.round(48 * scale));
+
     const nameStr = winner.playerName.normalize('NFC');
-    const nameFont = edFit(c, nameStr, w - 36, edFont(DISPLAY_FONT, h >= 360 ? 32 : 28, 800), 18);
-    const nameH = edMeasureBox(c, nameStr, nameFont).height;
+    const nameFont = edFit(c, nameStr, w - 32, edFont(DISPLAY_FONT, Math.round(45 * scale), 800), 16);
+    const dispName = edTruncate(c, nameStr, w - 32, nameFont);
+    const nameBox = edMeasureBox(c, dispName, nameFont);
+
     const hasScore = winner.scoreFormatted !== undefined;
-    const scoreSize = h >= 360 ? 52 : 44;
-    const scoreH = hasScore ? Math.round(scoreSize * 1.06) : 0;
-    const gapText = part.heroLeadShort ? `▲ ${part.heroLeadShort}` : '';
-    const gapH = gapText ? 20 : 0;
+    let scoreSize = hasScore ? Math.max(38, Math.round(84 * scale)) : 0;
+    const unitSize = Math.max(14, Math.round(24 * scale));
+    let scoreH = 0;
+    let totalScoreW = 0;
+    if (hasScore && winner.scoreFormatted !== undefined) {
+      let sm = measureScoreWithUnit(
+        c,
+        winner.scoreFormatted,
+        'PTS',
+        edFont(MONO_FONT, scoreSize, 900),
+        edFont(MONO_FONT, unitSize, 700, false, 0.08),
+        8
+      );
+      while (sm.width > w - 32 && scoreSize > 32) {
+        scoreSize -= 2;
+        sm = measureScoreWithUnit(
+          c,
+          winner.scoreFormatted,
+          'PTS',
+          edFont(MONO_FONT, scoreSize, 900),
+          edFont(MONO_FONT, unitSize, 700, false, 0.08),
+          8
+        );
+      }
+      scoreH = Math.round(scoreSize * 1.02);
+      totalScoreW = sm.width;
+    }
 
-    const tagH = 18;
-    const gapAfterTag = 18;
-    const gapAfterAvatar = 14;
-    const gapAfterName = hasScore ? 8 : 0;
-    const gapBeforeLead = gapText ? 8 : 0;
+    const gapText = part.heroLeadShort ? `▲ ${part.heroLeadShort.toUpperCase()}` : '';
+    const gapFont = edFit(c, gapText || ' ', w - 56, edFont(MONO_FONT, Math.max(12, Math.round(16 * scale)), 700, false, 0.04), 10);
+    const pillW = gapText ? Math.min(w - 32, edWidth(c, gapText, gapFont) + 26) : 0;
+    const pillH = gapText ? Math.max(24, Math.round(30 * scale)) : 0;
+
+    const gapAfterTag = reticleExtra + 6;
+    const gapAfterAvatar = reticleExtra + 6;
+    const gapAfterName = hasScore ? 4 : 0;
+    const gapBeforeLead = gapText ? Math.max(6, Math.round(10 * scale)) : 0;
     const totalContentH =
-      tagH + gapAfterTag + avatarR * 2 + gapAfterAvatar + nameH + gapAfterName + scoreH + gapBeforeLead + gapH;
+      tagBox.height + gapAfterTag + avatarR * 2 + gapAfterAvatar + nameBox.height + gapAfterName + scoreH + gapBeforeLead + pillH;
 
-    let cyCursor = y + Math.max(16, Math.round((h - totalContentH) / 2));
+    let cyCursor = y + Math.max(12, Math.round((h - totalContentH) / 2));
     edDrawLine(c, tagText, cx, cyCursor, labelFont, 'center', AMBER);
-    cyCursor += tagH + gapAfterTag;
+    cyCursor += tagBox.height + gapAfterTag;
 
     const avCy = cyCursor + avatarR;
+    drawBlueprintReticle(c, cx, avCy, avatarR, reticleR, wingHalfW, CYAN, CYAN_SOFT);
     drawCircularAvatar(c, winner.cameo, cx, avCy, avatarR, {
       ringColor: AMBER,
-      ringWidth: 3,
+      ringWidth: 3.4,
       bgColor: '#1D4ED8',
       textColor: ICE,
     });
-    drawAvatarCrosshairs(c, cx, avCy, avatarR, AMBER);
     cyCursor += avatarR * 2 + gapAfterAvatar;
 
-    edDrawLine(c, edTruncate(c, nameStr, w - 32, nameFont), cx, cyCursor, nameFont, 'center', ICE);
-    cyCursor += nameH;
+    edDrawLine(c, dispName, cx, cyCursor, nameFont, 'center', '#FFFFFF');
+    cyCursor += nameBox.height;
 
     if (hasScore && winner.scoreFormatted !== undefined) {
       cyCursor += gapAfterName;
@@ -275,8 +364,8 @@ function drawCenteredBlueprintWinnerBox(
         'PTS',
         cx,
         cyCursor,
-        edFont(MONO_FONT, scoreSize, 800),
-        edFont(MONO_FONT, 15, 700, false, 0.08),
+        edFont(MONO_FONT, scoreSize, 900),
+        edFont(MONO_FONT, unitSize, 700, false, 0.08),
         'center',
         AMBER,
         CYAN_MUTED,
@@ -287,23 +376,51 @@ function drawCenteredBlueprintWinnerBox(
 
     if (gapText) {
       cyCursor += gapBeforeLead;
-      const gf = edFit(c, gapText, w - 32, gapFont, 11);
-      edDrawLine(c, edTruncate(c, gapText, w - 32, gf), cx, cyCursor, gf, 'center', CYAN_MUTED);
+      c.fillStyle = 'rgba(56, 189, 248, 0.12)';
+      c.fillRect(cx - pillW / 2, cyCursor, pillW, pillH);
+      c.save();
+      c.strokeStyle = CYAN;
+      c.lineWidth = 1.1;
+      c.strokeRect(cx - pillW / 2, cyCursor, pillW, pillH);
+      c.restore();
+      const gb = edMeasureBox(c, gapText, gapFont);
+      edDrawLine(c, edTruncate(c, gapText, pillW - 16, gapFont), cx, cyCursor + Math.round((pillH - gb.height) / 2), gapFont, 'center', ICE);
     }
-    return;
+
+    const contentWidth = Math.max(wingHalfW * 2, totalScoreW, nameBox.width, pillW, tagBox.width);
+    return {
+      avatarDiameter: avatarR * 2,
+      scoreFontSize: scoreSize,
+      contentWidth,
+      contentHeight: totalContentH,
+      boxWidth: w,
+      boxHeight: h,
+      gapToRunners,
+    };
   }
 
   if (part.heroKind === 'co_winners' || (part.heroKind === 'win_only' && part.heroWinners.length === 2)) {
     const pair = part.heroWinners.slice(0, 2);
     const colW = Math.floor((w - 28) / 2);
-    const avatarR = h >= 340 ? 44 : 38;
-    const scoreSize = 38;
-    const gapText = part.heroLeadShort ? `▲ ${part.heroLeadShort}` : '';
-    const totalContentH = 18 + 16 + avatarR * 2 + 12 + 30 + (pair[0]?.scoreFormatted ? 46 : 0) + (gapText ? 26 : 0);
-    let cyCursor = y + Math.max(14, Math.round((h - totalContentH) / 2));
+    const avatarR = Math.min(62, Math.max(38, Math.floor((h - 156) / 2)));
+    let scoreSize = h >= 360 ? 50 : 38;
+    const sampleScore = pair[0]?.scoreFormatted ?? '';
+    if (sampleScore) {
+      while (
+        measureScoreWithUnit(c, sampleScore, 'PTS', edFont(MONO_FONT, scoreSize, 800), edFont(MONO_FONT, 13, 700), 6).width >
+          colW - 12 &&
+        scoreSize > 24
+      ) {
+        scoreSize -= 2;
+      }
+    }
+    const gapText = part.heroLeadShort ? `▲ ${part.heroLeadShort.toUpperCase()}` : '';
+    const scoreBlockH = pair[0]?.scoreFormatted ? Math.round(scoreSize * 1.05) + 6 : 0;
+    const totalContentH = 22 + 18 + avatarR * 2 + 12 + 30 + scoreBlockH + (gapText ? 28 : 0);
+    let cyCursor = y + Math.max(12, Math.round((h - totalContentH) / 2));
 
     edDrawLine(c, 'CO-WINNERS // SPLIT RANK 01', cx, cyCursor, labelFont, 'center', AMBER);
-    cyCursor += 34;
+    cyCursor += 40;
 
     const avCy = cyCursor + avatarR;
     const centers = [x + 14 + colW / 2, x + w - 14 - colW / 2];
@@ -311,20 +428,20 @@ function drawCenteredBlueprintWinnerBox(
       const pcx = centers[idx];
       drawCircularAvatar(c, p.cameo, pcx, avCy, avatarR, {
         ringColor: AMBER,
-        ringWidth: 2.6,
+        ringWidth: 3,
         bgColor: '#1D4ED8',
         textColor: ICE,
       });
       drawAvatarCrosshairs(c, pcx, avCy, avatarR, AMBER);
-      const nf = edFit(c, p.playerName.normalize('NFC'), colW - 10, edFont(DISPLAY_FONT, 22, 800), 14);
-      edDrawLine(c, edTruncate(c, p.playerName.normalize('NFC'), colW - 10, nf), pcx, avCy + avatarR + 12, nf, 'center', ICE);
+      const nf = edFit(c, p.playerName.normalize('NFC'), colW - 10, edFont(DISPLAY_FONT, 24, 800), 14);
+      edDrawLine(c, edTruncate(c, p.playerName.normalize('NFC'), colW - 10, nf), pcx, avCy + avatarR + 12, nf, 'center', '#FFFFFF');
       if (p.scoreFormatted !== undefined) {
         drawScoreWithUnit(
           c,
           p.scoreFormatted,
           'PTS',
           pcx,
-          avCy + avatarR + 42,
+          avCy + avatarR + 44,
           edFont(MONO_FONT, scoreSize, 800),
           edFont(MONO_FONT, 13, 700, false, 0.08),
           'center',
@@ -336,13 +453,21 @@ function drawCenteredBlueprintWinnerBox(
     });
 
     if (gapText) {
-      const gf = edFit(c, gapText, w - 32, gapFont, 11);
-      edDrawLine(c, edTruncate(c, gapText, w - 32, gf), cx, avCy + avatarR + (pair[0]?.scoreFormatted ? 90 : 48), gf, 'center', CYAN_MUTED);
+      const gf = edFit(c, gapText, w - 32, edFont(MONO_FONT, 14, 600), 11);
+      edDrawLine(c, edTruncate(c, gapText, w - 32, gf), cx, avCy + avatarR + 48 + scoreBlockH, gf, 'center', CYAN_MUTED);
     }
-    return;
+    return {
+      avatarDiameter: avatarR * 2,
+      scoreFontSize: scoreSize,
+      contentWidth: w - 28,
+      contentHeight: totalContentH,
+      boxWidth: w,
+      boxHeight: h,
+      gapToRunners,
+    };
   }
 
-  // Co-op or multi-tie hero — centered stack
+  // Co-op or multi-tie hero — centered stack with 76px large score
   const isCoop = part.heroKind === 'coop';
   const accent = isCoop && d.coopOutcome === 'lost' ? '#F87171' : AMBER;
   const tag = isCoop
@@ -351,17 +476,29 @@ function drawCenteredBlueprintWinnerBox(
       : 'CO-OP // TEAM VICTORY'
     : `SHARED TIER // ${part.heroWinners.length} TIED`;
   const namesStr = part.heroWinners.map((wItem) => wItem.playerName.normalize('NFC')).join(' · ');
-  const nf = edFit(c, namesStr, w - 36, edFont(DISPLAY_FONT, 26, 800), 15);
+  const nf = edFit(c, namesStr, w - 36, edFont(DISPLAY_FONT, 28, 800), 15);
   const nLines = edWrap(c, namesStr, w - 36, nf, { balanced: true, maxLines: 2 });
   const nM = edMeasureLines(c, nLines, nf, 1.15);
   const hasScore = Boolean(part.heroScoreFormatted || part.heroWinners[0]?.scoreFormatted);
   const scoreVal = part.heroScoreFormatted || part.heroWinners[0]?.scoreFormatted || '';
+  let teamScoreSize = hasScore ? (h >= 340 ? 76 : 56) : 0;
+  if (hasScore) {
+    while (
+      measureScoreWithUnit(c, scoreVal, isCoop ? 'TEAM PTS' : 'PTS', edFont(MONO_FONT, teamScoreSize, 900), edFont(MONO_FONT, 18, 700), 8)
+        .width >
+        w - 32 &&
+      teamScoreSize > 34
+    ) {
+      teamScoreSize -= 2;
+    }
+  }
+  const scoreH = hasScore ? Math.round(teamScoreSize * 1.04) + 10 : 0;
 
-  const totalContentH = 18 + 18 + nM.height + (hasScore ? 56 : 0) + (part.heroLeadShort ? 26 : 0);
-  let cyCursor = y + Math.max(16, Math.round((h - totalContentH) / 2));
+  const totalContentH = 22 + 18 + nM.height + scoreH + (part.heroLeadShort ? 28 : 0);
+  let cyCursor = y + Math.max(14, Math.round((h - totalContentH) / 2));
   edDrawLine(c, tag, cx, cyCursor, labelFont, 'center', accent);
-  cyCursor += 36;
-  cyCursor += edDrawLines(c, nLines, cx, cyCursor, nf, 'center', ICE, 1.15);
+  cyCursor += 38;
+  cyCursor += edDrawLines(c, nLines, cx, cyCursor, nf, 'center', '#FFFFFF', 1.15);
   if (hasScore) {
     cyCursor += 10;
     drawScoreWithUnit(
@@ -370,19 +507,28 @@ function drawCenteredBlueprintWinnerBox(
       isCoop ? 'TEAM PTS' : 'PTS',
       cx,
       cyCursor,
-      edFont(MONO_FONT, 44, 800),
-      edFont(MONO_FONT, 14, 700, false, 0.08),
+      edFont(MONO_FONT, teamScoreSize, 900),
+      edFont(MONO_FONT, 18, 700, false, 0.08),
       'center',
       accent,
       CYAN_MUTED,
       8
     );
-    cyCursor += 48;
+    cyCursor += Math.round(teamScoreSize * 1.02);
   }
   if (part.heroLeadShort) {
-    const gf = edFit(c, part.heroLeadShort, w - 32, gapFont, 11);
-    edDrawLine(c, edTruncate(c, part.heroLeadShort, w - 32, gf), cx, cyCursor + 6, gf, 'center', CYAN_MUTED);
+    const gf = edFit(c, part.heroLeadShort, w - 32, edFont(MONO_FONT, 14, 600), 11);
+    edDrawLine(c, edTruncate(c, part.heroLeadShort, w - 32, gf), cx, cyCursor + 8, gf, 'center', CYAN_MUTED);
   }
+  return {
+    avatarDiameter: 0,
+    scoreFontSize: teamScoreSize,
+    contentWidth: w - 36,
+    contentHeight: totalContentH,
+    boxWidth: w,
+    boxHeight: h,
+    gapToRunners,
+  };
 }
 
 function drawTelemetryBox(
@@ -427,32 +573,37 @@ function drawTelemetryBox(
     const rx = x + innerPadX + colIdx * (colW + colGap);
     const ry = rowsStartY + rIdx * rowH;
 
-    const avR = Math.min(15, Math.floor((rowH - 12) / 2));
+    const avR = Math.min(18, Math.floor((rowH - 12) / 2));
     const avCx = rx + avR + 2;
     const avCy = ry + rowH / 2;
     drawRunnerAvatar(c, row, row.playerId ? runnerAvatars?.get(row.playerId) : null, avCx, avCy, avR, {
       ringColor: CYAN,
-      ringWidth: 1.4,
+      ringWidth: 1.5,
       fallbackBg: PANEL_HEADER,
       textColor: ICE,
     });
 
     const rkStr = row.rankText === '—' ? '--' : row.rankText;
-    const rkFont = edFont(MONO_FONT, 14, 700);
+    const rkFont = edFont(MONO_FONT, 15, 700);
     const rkX = avCx + avR + 8;
     edDrawLine(c, rkStr, rkX, ry + (rowH - rkFont.size * 1.1) / 2, rkFont, 'left', CYAN);
     const nameX = rkX + 26;
 
     let rightReserve = 0;
-    let scoreLeftX = rx + colW;
+    if (cols === 1 && row.scorePercentage !== undefined && colW >= 320) {
+      const ratioW = 36;
+      drawBlueprintTickScale(c, rx + colW - ratioW, ry + (rowH - 8) / 2, ratioW, 8, row.scorePercentage / 100, CYAN, CYAN_DIM, 6);
+      rightReserve += ratioW + 10;
+    }
+    let scoreLeftX = rx + colW - rightReserve;
     if (row.deltaText && row.deltaText !== '—') {
       const dStr = row.deltaText.replace('-', '−');
-      const dFont = edFont(MONO_FONT, 13, 600);
-      edDrawLine(c, dStr, rx + colW, ry + (rowH - dFont.size * 1.1) / 2, dFont, 'right', CYAN_MUTED);
+      const dFont = edFont(MONO_FONT, cols === 1 ? 14 : 13, 600);
+      edDrawLine(c, dStr, rx + colW - rightReserve, ry + (rowH - dFont.size * 1.1) / 2, dFont, 'right', CYAN_MUTED);
       rightReserve += edWidth(c, dStr, dFont) + 8;
     }
     if (row.scoreFormatted !== undefined) {
-      const sFont = edFont(MONO_FONT, cols === 1 ? 17 : 16, 700);
+      const sFont = edFont(MONO_FONT, cols === 1 ? 21 : 17, 700);
       const sw = edWidth(c, row.scoreFormatted, sFont);
       scoreLeftX = rx + colW - rightReserve - sw;
       edDrawLine(c, row.scoreFormatted, rx + colW - rightReserve, ry + (rowH - sFont.size * 1.1) / 2, sFont, 'right', row.isWinner ? AMBER : ICE);
@@ -460,7 +611,7 @@ function drawTelemetryBox(
     }
 
     const maxNW = Math.max(40, rx + colW - rightReserve - nameX);
-    const nFont = edFit(c, row.playerName, maxNW, edFont(BODY_FONT, cols === 1 ? 17 : 16, 600), 12);
+    const nFont = edFit(c, row.playerName, maxNW, edFont(BODY_FONT, cols === 1 ? 20 : 16, 700), 12);
     const dispName = edTruncate(c, row.playerName, maxNW, nFont);
     const nameTop = ry + (rowH - nFont.size * 1.1) / 2;
     edDrawLine(c, dispName, nameX, nameTop, nFont, 'left', ICE);
@@ -881,18 +1032,19 @@ export function drawBlueprint(
 
   let iTelPadTop = 14;
   let iTelPadBottom = 16;
+  let winnerHeroAudit: WinnerHeroInput;
 
   if (isInterlocking && hasBoard) {
     const iGap = 16;
     const iRowCount = part.boardRows.length;
-    const iRowH = iRowCount === 1 ? 66 : iRowCount === 2 ? 56 : 48;
+    const iRowH = iRowCount === 1 ? 76 : iRowCount === 2 ? 60 : 52;
     const iTitleH = 26;
     const iOverflowH = part.boardOverflow > 0 ? 20 : 0;
     const telBoxH = Math.min(Math.round(colH * 0.44), iTelPadTop + iTitleH + iRowCount * iRowH + iOverflowH + iTelPadBottom);
     const winBoxH = Math.max(250, colH - iGap - telBoxH);
     const actualTelH = colH - iGap - winBoxH;
 
-    drawCenteredBlueprintWinnerBox(c, d, part, PAD_X, colTop, actualLeftW, winBoxH);
+    winnerHeroAudit = drawCenteredBlueprintWinnerBox(c, d, part, PAD_X, colTop, actualLeftW, winBoxH, iGap);
     drawTelemetryBox(
       c,
       part,
@@ -907,7 +1059,7 @@ export function drawBlueprint(
       runnerAvatars
     );
   } else {
-    drawCenteredBlueprintWinnerBox(c, d, part, PAD_X, colTop, actualLeftW, colH);
+    winnerHeroAudit = drawCenteredBlueprintWinnerBox(c, d, part, PAD_X, colTop, actualLeftW, colH, !isInterlocking && hasBoard ? gapMid : undefined);
   }
 
   sections.push({ name: 'showcase', top: colTop, bottom: colBottom, height: colH });
@@ -1035,6 +1187,7 @@ export function drawBlueprint(
           }
         : undefined,
       runnersBoxWidth: isInterlocking && hasBoard ? actualLeftW : hasBoard ? CW : undefined,
+      winnerHero: winnerHeroAudit,
     }
   );
 }

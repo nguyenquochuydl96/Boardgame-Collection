@@ -34,18 +34,22 @@ import {
   type LayoutSectionBox,
   type PartitionedPlayers,
   type RunnerAvatarMap,
+  type WinnerHeroInput,
 } from './shareCardEditorial';
 
 const BG = '#FFFFFF';
 const EMERALD = '#133C32';
 const CORAL = '#E8503A';
+const CORAL_SOFT_BG = '#FFF1EE';
+const CORAL_SOFT_BORDER = '#F9D5CD';
+const CORAL_TEXT = '#C93D28';
 const INK = '#111111';
 const MUTED = '#52525B';
 const CARD_BG = '#F4F7F6';
 const VITALS_BG = '#F3F6F5';
 const BADGE_BG = '#EEF2F0';
 const ROW_BORDER = '#D4DDD9';
-const FOOTER_RULE = '#E2E8E5';
+const FOOTER_RULE = '#E4EAE7';
 const MINT = '#A7C4BC';
 
 const PAD_X = 56;
@@ -92,186 +96,271 @@ function drawCenteredWinnerCard(
   x: number,
   y: number,
   w: number,
-  h: number
-): { padTop: number; padBottom: number; winnerCenterX: number; containerCenterX: number; runnersW?: number } {
+  h: number,
+  externalGapToRunners?: number
+): {
+  padTop: number;
+  padBottom: number;
+  winnerCenterX: number;
+  containerCenterX: number;
+  runnersW?: number;
+  winnerHero: WinnerHeroInput;
+} {
   fillRoundedRect(c, x, y, w, h, 16, BG);
   const cx = x + Math.round(w / 2);
-  const innerPadX = 20;
+  const innerPadX = 22;
   const innerW = w - innerPadX * 2;
   const runnerRows = includeRunnersInside ? part.boardRows.slice(0, 3) : [];
-  const runnerRowH = runnerRows.length ? (runnerRows.length === 3 ? 38 : 42) : 0;
-  const runnersSectionH = runnerRows.length ? 18 + 18 + runnerRows.length * runnerRowH : 0;
+  const hasInsideRunners = runnerRows.length > 0;
 
   let winnerPadTop = 18;
   let winnerPadBottom = 18;
+  let winnerHeroAudit: WinnerHeroInput;
+  let winZoneH = h;
 
   const isSingle = part.heroKind === 'single_winner' || (part.heroKind === 'win_only' && part.heroWinners.length === 1);
   if (isSingle && part.heroWinners[0]) {
     const winner = part.heroWinners[0];
-    const winRegionH = h - runnersSectionH;
-    const labelText = d.winnerGameStreak && d.winnerGameStreak >= 2 ? `WINNER · ${d.winnerGameStreak}X STREAK` : 'WINNER';
-    const labelFont = edFont(MONO_FONT, 12, 700, false, 0.10);
-    const lblBox = edMeasureBox(c, labelText, labelFont);
+    const innerPadY = 18;
+    const gapToRunners = hasInsideRunners ? 18 : undefined;
+    const minRunnersBlock = hasInsideRunners ? 34 + runnerRows.length * 40 + 14 : 0;
+    const lockupH = hasInsideRunners
+      ? Math.min(134, Math.max(96, h - innerPadY - (gapToRunners ?? 0) - minRunnersBlock))
+      : Math.min(142, Math.max(96, h - innerPadY * 2));
+    winZoneH = hasInsideRunners ? innerPadY + lockupH + (gapToRunners ?? 18) : h;
 
-    const nameFont = edFit(c, winner.playerName, innerW, edFont(DISPLAY_FONT, runnerRows.length ? 24 : 28, 800), 16);
-    const dispName = edTruncate(c, winner.playerName, innerW, nameFont);
-    const nameBox = edMeasureBox(c, dispName, nameFont);
-
-    const hasPts = d.mode === 'points' && Boolean(winner.scoreFormatted);
-    const scoreSize = runnerRows.length ? 42 : 48;
-    const scoreFont = edFont(DISPLAY_FONT, scoreSize, 800);
-    const ptsFont = edFont(DISPLAY_FONT, Math.round(scoreSize * 0.44), 700);
-    const gapText = formatMagazineGap(part.heroLeadText || '');
-    const gapFont = edFit(c, gapText || ' ', innerW, edFont(BODY_FONT, 16, 500), 12);
-    const gapBox = gapText ? edMeasureBox(c, gapText, gapFont) : { height: 0 };
-
-    const scoreRowH = hasPts ? Math.ceil(scoreSize * 0.82) : 0;
-    const fixedTextH =
-      lblBox.height +
-      8 +
-      nameBox.height +
-      (hasPts ? 4 + scoreRowH + (gapText ? 4 + gapBox.height : 0) : gapText ? 8 + gapBox.height : 0) +
-      14;
-
-    // Fit symmetric concentric avatar diameter (88..112px >= 80px test bound) to hug winRegionH cleanly
-    const availAvatarD = Math.max(82, Math.min(112, winRegionH - fixedTextH - 36));
-    const avatarR = Math.round(availAvatarD / 2);
-    const contentTotalH = lblBox.height + 8 + avatarR * 2 + 8 + nameBox.height + (hasPts ? 4 + scoreRowH + (gapText ? 4 + gapBox.height : 0) : gapText ? 8 + gapBox.height : 0);
-    const vPad = Math.max(14, Math.min(28, Math.round((winRegionH - contentTotalH) / 2)));
-    winnerPadTop = vPad;
-    winnerPadBottom = Math.max(14, Math.min(28, winRegionH - contentTotalH - vPad));
-
-    let curY = y + vPad;
-    edDrawLine(c, labelText, cx, curY, labelFont, 'center', EMERALD);
-    curY += lblBox.height + 8;
-
-    drawCircularAvatar(c, winner.cameo, cx, curY + avatarR, avatarR, {
+    // 1. Left Block: Concentric circular avatar (124-128px on 3p, >=80px always)
+    const avatarR = Math.min(64, Math.max(40, Math.floor(lockupH / 2)));
+    const avCx = x + innerPadX + avatarR;
+    const winMidY = hasInsideRunners ? y + innerPadY + Math.round(lockupH / 2) : y + Math.round(h / 2);
+    drawCircularAvatar(c, winner.cameo, avCx, winMidY, avatarR, {
       ringColor: EMERALD,
-      ringWidth: 3,
+      ringWidth: 3.5,
       bgColor: CARD_BG,
       textColor: EMERALD,
     });
-    curY += avatarR * 2 + 8;
 
-    // Draw exact player name as its own centered fillText call
-    edDrawLine(c, dispName, cx, curY, nameFont, 'center', INK);
-    curY += nameBox.height;
+    // 2. Right Block: Flush-right coral-tint rounded score box (~168-174px wide)
+    const pillW = Math.min(174, Math.max(138, Math.round(innerW * 0.365)));
+    const pillH = lockupH;
+    const pillX = x + w - innerPadX - pillW;
+    const pillY = winMidY - Math.round(pillH / 2);
+    const pillCx = pillX + Math.round(pillW / 2);
+    const hasPts = d.mode === 'points' && Boolean(winner.scoreFormatted);
+    const isLossBadge = false;
+    fillRoundedRect(
+      c,
+      pillX,
+      pillY,
+      pillW,
+      pillH,
+      14,
+      isLossBadge ? CARD_BG : CORAL_SOFT_BG,
+      CORAL_SOFT_BORDER,
+      1.2
+    );
 
-    if (hasPts && winner.scoreFormatted) {
-      curY += 4;
-      const sw = edWidth(c, winner.scoreFormatted, scoreFont);
-      const pw = edWidth(c, 'PTS', ptsFont);
-      const totalScoreW = sw + 8 + pw;
-      const sx = cx - totalScoreW / 2;
-      edSet(c, scoreFont);
-      const sm = c.measureText(winner.scoreFormatted);
-      const asc = Math.max(sm.actualBoundingBoxAscent || 0, scoreSize * 0.74);
-      const baseLine = curY + asc;
+    const valStr = hasPts && winner.scoreFormatted ? winner.scoreFormatted : '1ST';
+    const subStr = hasPts ? 'POINTS' : 'WINNER';
+    const maxScoreStart = hasPts ? 76 : 52;
+    const scoreFont = edFit(c, valStr, pillW - 20, edFont(DISPLAY_FONT, maxScoreStart, 900), 30);
+    const scoreSize = scoreFont.size;
+    const subFont = edFont(MONO_FONT, 13, 800, false, 0.12);
+    const subBox = edMeasureBox(c, subStr, subFont);
 
-      c.textBaseline = 'alphabetic';
-      c.textAlign = 'left';
-      c.fillStyle = CORAL;
-      c.fillText(winner.scoreFormatted, sx, baseLine);
+    edSet(c, scoreFont);
+    const sm = c.measureText(valStr);
+    const asc = Math.max(sm.actualBoundingBoxAscent || 0, scoreSize * 0.72);
+    const innerStackH = asc + 6 + subBox.height;
+    const stackTop = pillY + Math.max(8, Math.round((pillH - innerStackH) / 2));
+    c.fillStyle = CORAL;
+    c.textAlign = 'center';
+    c.textBaseline = 'alphabetic';
+    c.fillText(valStr, pillCx, stackTop + asc);
+    edDrawLine(c, subStr, pillCx, stackTop + asc + 6, subFont, 'center', CORAL_TEXT);
 
-      edSet(c, ptsFont);
-      c.fillStyle = CORAL;
-      c.fillText('PTS', sx + sw + 8, baseLine);
-      curY += scoreRowH;
-      if (gapText) {
-        curY += 4;
-        edDrawLine(c, edTruncate(c, gapText, innerW, gapFont), cx, curY, gapFont, 'center', MUTED);
-      }
-    } else if (gapText) {
-      curY += 8;
-      edDrawLine(c, edTruncate(c, gapText, innerW, gapFont), cx, curY, gapFont, 'center', CORAL);
+    // 3. Middle Block: Centered vertically between Avatar and Score box
+    const midX = x + innerPadX + avatarR * 2 + 18;
+    const midW = Math.max(96, pillX - 12 - midX);
+    const labelText = d.winnerGameStreak && d.winnerGameStreak >= 2 ? `★ WINNER · ${d.winnerGameStreak}X` : '★ WINNER';
+    const labelFont = edFit(c, labelText, midW, edFont(MONO_FONT, 14, 800, false, 0.08), 10);
+    const lblBox = edMeasureBox(c, labelText, labelFont);
+
+    const nameFont = edFit(c, winner.playerName, midW, edFont(DISPLAY_FONT, 42, 800), 14);
+    const dispName = edTruncate(c, winner.playerName, midW, nameFont);
+    const nameBox = edMeasureBox(c, dispName, nameFont);
+
+    const gapText = formatMagazineGap(part.heroLeadText || '');
+    const gapFont = edFit(c, gapText || ' ', midW, edFont(BODY_FONT, 18, 500), 11);
+    const gapBox = gapText ? edMeasureBox(c, gapText, gapFont) : { height: 0 };
+
+    const midStackH = lblBox.height + 4 + nameBox.height + (gapText ? 4 + gapBox.height : 0);
+    let mY = winMidY - Math.round(midStackH / 2);
+    edDrawLine(c, edTruncate(c, labelText, midW, labelFont), midX, mY, labelFont, 'left', CORAL);
+    mY += lblBox.height + 4;
+    edDrawLine(c, dispName, midX, mY, nameFont, 'left', INK);
+    mY += nameBox.height;
+    if (gapText) {
+      mY += 4;
+      edDrawLine(c, edTruncate(c, gapText, midW, gapFont), midX, mY, gapFont, 'left', MUTED);
     }
+
+    winnerPadTop = innerPadY;
+    winnerPadBottom = hasInsideRunners ? 18 : innerPadY;
+    winnerHeroAudit = {
+      avatarDiameter: avatarR * 2,
+      scoreFontSize: hasPts ? scoreSize : 0,
+      contentWidth: innerW,
+      contentHeight: lockupH,
+      boxWidth: innerW,
+      boxHeight: winZoneH,
+      gapToRunners: hasInsideRunners ? gapToRunners : externalGapToRunners,
+    };
   } else if (part.heroKind === 'co_winners' || (part.heroKind === 'win_only' && part.heroWinners.length === 2)) {
-    const winRegionH = h - runnersSectionH;
+    const innerPadY = 16;
+    const gapToRunners = hasInsideRunners ? 16 : undefined;
+    const minRunnersBlock = hasInsideRunners ? 34 + runnerRows.length * 38 + 12 : 0;
+    const zoneAvail = hasInsideRunners ? Math.max(96, h - innerPadY - (gapToRunners ?? 0) - minRunnersBlock) : h - innerPadY * 2;
+    const lockupH = Math.min(138, zoneAvail);
+    winZoneH = hasInsideRunners ? innerPadY + lockupH + (gapToRunners ?? 16) : h;
+
     const pf = edFont(MONO_FONT, 12, 700, false, 0.08);
-    const radius = Math.min(34, Math.max(24, Math.floor((winRegionH - 94) / 2)));
-    const blockH = 20 + radius * 2 + 28 + (part.heroScoreFormatted ? 26 : 0);
-    const topY = y + Math.max(14, Math.min(26, Math.round((winRegionH - blockH) / 2)));
+    const halfW = Math.floor((innerW - 20) / 2);
+    const radius = Math.min(37, Math.max(24, Math.floor((lockupH - 54) / 2)));
+    const topY = hasInsideRunners ? y + innerPadY : y + Math.max(12, Math.round((h - lockupH) / 2));
     edDrawLine(c, part.heroBadge, cx, topY, pf, 'center', CORAL);
 
-    const colW = (innerW - 14) / 2;
-    const avatarCy = topY + 22 + radius;
+    const avCy = topY + 20 + radius;
+    drawRule(c, cx, topY + 20, cx, topY + lockupH - 4, FOOTER_RULE, 1.2);
     part.heroWinners.slice(0, 2).forEach((wItem, idx) => {
-      const colCx = x + innerPadX + colW * idx + colW / 2 + idx * 14;
-      drawCircularAvatar(c, wItem.cameo, colCx, avatarCy, radius, {
+      const colX = x + innerPadX + idx * (halfW + 20);
+      const colCx = colX + halfW / 2;
+      drawCircularAvatar(c, wItem.cameo, colCx, avCy, radius, {
         ringColor: EMERALD,
-        ringWidth: 2.5,
+        ringWidth: 2.8,
         bgColor: CARD_BG,
         textColor: EMERALD,
       });
-      const nf = edFit(c, wItem.playerName, colW - 6, edFont(DISPLAY_FONT, 19, 800), 13);
-      edDrawLine(c, edTruncate(c, wItem.playerName, colW - 6, nf), colCx, avatarCy + radius + 6, nf, 'center', INK);
+      const nf = edFit(c, wItem.playerName, halfW - 8, edFont(DISPLAY_FONT, 20, 800), 13);
+      edDrawLine(c, edTruncate(c, wItem.playerName, halfW - 8, nf), colCx, avCy + radius + 6, nf, 'center', INK);
+      if (wItem.scoreFormatted !== undefined) {
+        const sf = edFit(c, `${wItem.scoreFormatted} PTS`, halfW - 8, edFont(DISPLAY_FONT, 30, 900), 16);
+        drawScoreWithUnit(c, wItem.scoreFormatted, 'PTS', colCx, avCy + radius + 30, sf, edFont(MONO_FONT, 12, 700), 'center', CORAL, CORAL_TEXT, 6);
+      }
     });
-    if (part.heroScoreFormatted) {
-      drawScoreWithUnit(c, part.heroScoreFormatted, 'PTS', cx, avatarCy + radius + 34, edFont(DISPLAY_FONT, 24, 800), edFont(DISPLAY_FONT, 14, 700), 'center', CORAL, CORAL, 8);
-    }
     winnerPadTop = topY - y;
-    winnerPadBottom = winnerPadTop;
+    winnerPadBottom = hasInsideRunners ? 16 : winnerPadTop;
+    winnerHeroAudit = {
+      avatarDiameter: radius * 2,
+      scoreFontSize: 30,
+      contentWidth: innerW,
+      contentHeight: lockupH,
+      boxWidth: innerW,
+      boxHeight: winZoneH,
+      gapToRunners: hasInsideRunners ? gapToRunners : externalGapToRunners,
+    };
   } else {
-    const winRegionH = h - runnersSectionH;
-    const isCoopLoss = part.heroKind === 'coop' && !part.coopWon;
+    const innerPadY = 18;
+    const gapToRunners = hasInsideRunners ? 16 : undefined;
+    const minRunnersBlock = hasInsideRunners ? 34 + runnerRows.length * 38 + 12 : 0;
+    const lockupH = hasInsideRunners ? Math.min(130, Math.max(92, h - innerPadY - (gapToRunners ?? 0) - minRunnersBlock)) : Math.min(136, h - 32);
+    winZoneH = hasInsideRunners ? innerPadY + lockupH + (gapToRunners ?? 16) : h;
+
+    const isCoop = part.heroKind === 'coop';
+    const isCoopLoss = isCoop && !part.coopWon;
     const accent = isCoopLoss ? CORAL : EMERALD;
-    const tag = part.heroKind === 'coop' ? 'CO-OP SESSION' : part.heroBadge;
-    const tf = edFont(MONO_FONT, 12, 700, false, 0.08);
-    const vf = edFit(c, part.heroBadge, innerW, edFont(DISPLAY_FONT, 28, 800), 18);
+    const hasScore = Boolean(part.heroScoreFormatted);
+    const pillW = hasScore ? Math.min(174, Math.round(innerW * 0.36)) : 0;
+    const textW = hasScore ? innerW - pillW - 16 : innerW;
+    const midY = hasInsideRunners ? y + innerPadY + Math.round(lockupH / 2) : y + Math.round(h / 2);
+
+    const tag = isCoop ? 'CO-OP SESSION' : part.heroBadge;
+    const tf = edFont(MONO_FONT, 12, 800, false, 0.08);
+    const vf = edFit(c, part.heroBadge, textW, edFont(DISPLAY_FONT, 30, 800), 16);
     const sub = part.heroLeadText || '';
-    const sf = edFit(c, sub || ' ', innerW, edFont(BODY_FONT, 16, 600), 12);
-    const contentH = 20 + 32 + (part.heroScoreFormatted ? 42 : 0) + (sub ? 22 : 0);
-    let cyCursor = y + Math.max(14, Math.min(28, Math.round((winRegionH - contentH) / 2)));
-    edDrawLine(c, tag, cx, cyCursor, tf, 'center', MUTED);
-    cyCursor += 20;
-    cyCursor += edDrawLine(c, edTruncate(c, part.heroBadge, innerW, vf), cx, cyCursor, vf, 'center', accent) + 6;
-    if (part.heroScoreFormatted) {
-      cyCursor += drawScoreWithUnit(c, part.heroScoreFormatted, 'PTS', cx, cyCursor, edFont(DISPLAY_FONT, 36, 800), edFont(DISPLAY_FONT, 18, 700), 'center', CORAL, CORAL, 8).height + 6;
-    }
+    const sf = edFit(c, sub || ' ', textW, edFont(BODY_FONT, 16, 600), 12);
+    const leftH = 18 + 34 + (sub ? 22 : 0);
+    let cyCursor = midY - Math.round(leftH / 2);
+    edDrawLine(c, tag, hasScore ? x + innerPadX : cx, cyCursor, tf, hasScore ? 'left' : 'center', MUTED);
+    cyCursor += 18;
+    cyCursor += edDrawLine(c, edTruncate(c, part.heroBadge, textW, vf), hasScore ? x + innerPadX : cx, cyCursor, vf, hasScore ? 'left' : 'center', accent) + 6;
     if (sub) {
-      edDrawLine(c, edTruncate(c, sub, innerW, sf), cx, cyCursor, sf, 'center', MUTED);
+      edDrawLine(c, edTruncate(c, sub, textW, sf), hasScore ? x + innerPadX : cx, cyCursor, sf, hasScore ? 'left' : 'center', MUTED);
     }
-    winnerPadTop = 18;
-    winnerPadBottom = 18;
+
+    let teamScoreSize = 0;
+    if (hasScore && part.heroScoreFormatted) {
+      const pillX = x + w - innerPadX - pillW;
+      const pillY = midY - Math.round(lockupH / 2);
+      fillRoundedRect(c, pillX, pillY, pillW, lockupH, 14, CORAL_SOFT_BG, CORAL_SOFT_BORDER, 1.2);
+      const scoreF = edFit(c, part.heroScoreFormatted, pillW - 20, edFont(DISPLAY_FONT, 72, 900), 28);
+      teamScoreSize = scoreF.size;
+      const subF = edFont(MONO_FONT, 12, 800, false, 0.1);
+      edSet(c, scoreF);
+      const sm = c.measureText(part.heroScoreFormatted);
+      const asc = Math.max(sm.actualBoundingBoxAscent || 0, teamScoreSize * 0.72);
+      const stTop = pillY + Math.max(8, Math.round((lockupH - (asc + 20)) / 2));
+      c.fillStyle = CORAL;
+      c.textAlign = 'center';
+      c.textBaseline = 'alphabetic';
+      c.fillText(part.heroScoreFormatted, pillX + pillW / 2, stTop + asc);
+      edDrawLine(c, isCoop ? 'TEAM PTS' : 'PTS', pillX + pillW / 2, stTop + asc + 6, subF, 'center', CORAL_TEXT);
+    }
+
+    winnerPadTop = innerPadY;
+    winnerPadBottom = hasInsideRunners ? 16 : innerPadY;
+    winnerHeroAudit = {
+      avatarDiameter: 0,
+      scoreFontSize: teamScoreSize,
+      contentWidth: innerW,
+      contentHeight: lockupH,
+      boxWidth: innerW,
+      boxHeight: winZoneH,
+      gapToRunners: hasInsideRunners ? gapToRunners : externalGapToRunners,
+    };
   }
 
-  // Interlocking Runners-Up inside the same narrow white card (~460-490px wide, zero empty bloat!)
-  if (runnerRows.length > 0) {
-    const sepY = y + h - runnersSectionH;
+  // Interlocking Runners-Up tightly stacked below Winner Lockup inside the white card
+  if (hasInsideRunners) {
+    const sepY = y + winZoneH;
     drawRule(c, x + innerPadX, sepY, x + w - innerPadX, sepY, FOOTER_RULE, 1.2);
-    edDrawLine(c, part.boardTitle, x + innerPadX, sepY + 10, edFont(MONO_FONT, 11, 700, false, 0.10), 'left', EMERALD);
+    edDrawLine(c, part.boardTitle, x + innerPadX, sepY + 12, edFont(MONO_FONT, 12, 700, false, 0.10), 'left', EMERALD);
 
-    let ry = sepY + 30;
-    const rowAvatarR = runnerRows.length === 3 ? 13 : 14;
+    const rowsStartY = sepY + 34;
+    const availForRows = y + h - rowsStartY - 12;
+    const runnerRowH = Math.min(58, Math.max(38, Math.floor(availForRows / runnerRows.length)));
+    let ry = rowsStartY;
+    const rowAvatarR = Math.min(17, Math.floor((runnerRowH - 10) / 2));
+
     runnerRows.forEach((row) => {
       const aCx = x + innerPadX + rowAvatarR;
       const aCy = ry + runnerRowH / 2;
       const avImg = row.playerId ? runnerAvatars?.get(row.playerId) : null;
       drawRunnerAvatar(c, row, avImg, aCx, aCy, rowAvatarR, {
         ringColor: EMERALD,
-        ringWidth: 1.5,
+        ringWidth: 1.6,
         fallbackBg: EMERALD,
         textColor: '#FFFFFF',
       });
 
       const rkX = aCx + rowAvatarR + 8;
       const rkW = 26;
-      const rkH = 20;
+      const rkH = 22;
       fillRoundedRect(c, rkX, Math.round(aCy - rkH / 2), rkW, rkH, 5, BADGE_BG);
-      const rkF = edFont(MONO_FONT, 11, 700);
+      const rkF = edFont(MONO_FONT, 12, 700);
       const rkB = edMeasureBox(c, row.rankText, rkF);
       edDrawLine(c, row.rankText, rkX + rkW / 2, Math.round(aCy - rkB.height / 2), rkF, 'center', INK);
 
       let rightRes = innerPadX;
       if (row.deltaText && row.deltaText !== '—') {
         const ds = `(${row.deltaText.replace('-', '−')})`;
-        const df = edFont(BODY_FONT, 14, 500);
+        const df = edFont(BODY_FONT, 15, 500);
         const db = edMeasureBox(c, ds, df);
         edDrawLine(c, ds, x + w - rightRes, Math.round(aCy - db.height / 2), df, 'right', MUTED);
         rightRes += db.width + 6;
       }
       if (row.scoreFormatted !== undefined) {
-        const sf = edFont(BODY_FONT, 17, 700);
+        const sf = edFont(BODY_FONT, 22, 700);
         const sb = edMeasureBox(c, row.scoreFormatted, sf);
         edDrawLine(c, row.scoreFormatted, x + w - rightRes, Math.round(aCy - sb.height / 2), sf, 'right', row.isWinner ? CORAL : INK);
         rightRes += sb.width + 10;
@@ -279,14 +368,14 @@ function drawCenteredWinnerCard(
 
       const nameX = rkX + rkW + 10;
       const maxNameW = Math.max(60, x + w - rightRes - nameX);
-      const nf = edFit(c, row.playerName, maxNameW, edFont(BODY_FONT, 17, 700), 12);
+      const nf = edFit(c, row.playerName, maxNameW, edFont(BODY_FONT, 21, 700), 12);
       const dispN = edTruncate(c, row.playerName, maxNameW, nf);
       const nb = edMeasureBox(c, dispN, nf);
       edDrawLine(c, dispN, nameX, Math.round(aCy - nb.height / 2), nf, 'left', INK);
 
       ry += runnerRowH;
     });
-    winnerPadBottom = 16;
+    winnerPadBottom = Math.max(12, Math.min(28, y + h - ry));
   }
 
   return {
@@ -294,7 +383,8 @@ function drawCenteredWinnerCard(
     padBottom: winnerPadBottom,
     winnerCenterX: cx,
     containerCenterX: cx,
-    runnersW: runnerRows.length ? innerW : undefined,
+    runnersW: hasInsideRunners ? innerW : undefined,
+    winnerHero: winnerHeroAudit,
   };
 }
 
@@ -486,10 +576,10 @@ export function drawMagazine(
   const bandPadY = 26;
   const innerTop = bandY + bandPadY;
   const innerH = bandH - bandPadY * 2;
-  const artMaxW = Math.round(CW * (isInterlocking ? 0.46 : 0.40)); // ~445px interlocking
-  const gutter = 28;
+  const artMaxW = Math.round(CW * (isInterlocking ? 0.44 : 0.40)); // ~426px interlocking
+  const gutter = isInterlocking ? 24 : 28;
   const rightX = PAD_X + artMaxW + gutter;
-  const rightW = ED_W - PAD_X - rightX; // ~514px <= 540px
+  const rightW = ED_W - PAD_X - rightX; // ~518px <= 540px (innerW = 474px)
 
   const tagLabel = (d.calloutBadge || (d.mode === 'points' ? `COVER STORY · ${vitals.winModeLabel}` : 'COVER STORY')).toUpperCase();
   const tagFont = edFont(MONO_FONT, 13, 700, false, 0.08);
@@ -497,12 +587,12 @@ export function drawMagazine(
   const tagH = 28;
 
   const headlineText = (d.customHeadline || d.headline).normalize('NFC');
-  let hFont = edFont(DISPLAY_FONT, isInterlocking ? 40 : 36, 800);
+  let hFont = edFont(DISPLAY_FONT, isInterlocking ? 48 : 36, 800);
   let hLines = edWrap(c, headlineText, rightW, hFont, { maxLines: 2 });
-  let sFont = edFont(BODY_FONT, isInterlocking ? 20 : 18, 600);
+  let sFont = edFont(BODY_FONT, isInterlocking ? 22 : 18, 600);
   let sLines = edWrap(c, d.subhead, rightW, sFont, { maxLines: 2 });
 
-  const minCardH = isInterlocking ? (runnerCount > 0 ? 330 : 230) : 200;
+  const minCardH = isInterlocking ? (runnerCount > 0 ? 310 : 200) : 180;
   const measureHeaderH = () => {
     const hm = edMeasureLines(c, hLines, hFont, 1.14);
     const sm = edMeasureLines(c, sLines, sFont, 1.22);
@@ -558,7 +648,7 @@ export function drawMagazine(
     nextTop = sTop + sDrawnH;
   }
 
-  const cardY = nextTop + 14;
+  const cardY = nextTop + 20;
   const cardH = Math.max(180, colBottom - cardY);
   const winnerAudit = drawCenteredWinnerCard(
     c,
@@ -569,7 +659,8 @@ export function drawMagazine(
     rightX,
     cardY,
     rightW,
-    cardH
+    cardH,
+    !isInterlocking && hasBoard ? gap1 : undefined
   );
 
   const sections: LayoutSectionBox[] = [
@@ -749,6 +840,7 @@ export function drawMagazine(
         ? { leftTop: colTop, leftBottom: colBottom, rightTop: colTop, rightBottom: colBottom }
         : undefined,
       runnersBoxWidth: isInterlocking ? winnerAudit.runnersW : hasBoard ? CW : undefined,
+      winnerHero: winnerAudit.winnerHero,
     }
   );
 }

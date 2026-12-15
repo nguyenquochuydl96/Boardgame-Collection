@@ -30,12 +30,14 @@ import {
   edWrap,
   fillRoundedRect,
   fitCoverBox,
+  measureScoreWithUnit,
   partitionSharePlayers,
   pickDispatchTypography,
   type AdaptiveLayoutMetrics,
   type BoxRect,
   type LayoutSectionBox,
   type RunnerAvatarMap,
+  type WinnerHeroInput,
 } from './shareCardEditorial';
 
 const BG = '#0B0D12';
@@ -55,17 +57,17 @@ const RED_SOFT = 'rgba(239, 68, 68, 0.18)';
 const PAD_X = 56;
 const CW = ED_W - PAD_X * 2; // 968
 
-function drawAmberCrown(c: Ink, cx: number, baseY: number): void {
+function drawAmberCrown(c: Ink, cx: number, baseY: number, scale = 1): void {
   c.save();
   c.fillStyle = AMBER;
   c.beginPath();
-  c.moveTo(cx - 12, baseY);
-  c.lineTo(cx - 15, baseY - 11);
-  c.lineTo(cx - 5, baseY - 5);
-  c.lineTo(cx, baseY - 14);
-  c.lineTo(cx + 5, baseY - 5);
-  c.lineTo(cx + 15, baseY - 11);
-  c.lineTo(cx + 12, baseY);
+  c.moveTo(cx - 18 * scale, baseY);
+  c.lineTo(cx - 22 * scale, baseY - 17 * scale);
+  c.lineTo(cx - 8 * scale, baseY - 8 * scale);
+  c.lineTo(cx, baseY - 22 * scale);
+  c.lineTo(cx + 8 * scale, baseY - 8 * scale);
+  c.lineTo(cx + 22 * scale, baseY - 17 * scale);
+  c.lineTo(cx + 18 * scale, baseY);
   c.closePath();
   c.fill();
   c.restore();
@@ -406,78 +408,149 @@ export function drawPoster(
   const iRowH = interlockRows.length === 3 ? 42 : 46;
   const iStandingsH = interlockRows.length ? 16 + 20 + interlockRows.length * iRowH + 14 : 0;
 
-  let standingsPadTop = 16;
-  let standingsPadBottom = 14;
+  let standingsPadTop = 18;
+  let standingsPadBottom = 20;
   let runnersBoxW: number | undefined;
+  let winnerHeroAudit: WinnerHeroInput | undefined;
 
   if (isSingleHero && part.heroWinners[0]) {
     const winner = part.heroWinners[0];
-    // Centered Champion stack: Crown/Label -> Avatar -> Name -> Big Score + PTS -> Gap
-    const avatarR = isInterlocking ? (interlockRows.length ? 68 : 74) : 68; // 136..148px >= 135 cameo bound
-    const crownH = 14;
-    const roleLabel = d.winnerGameStreak && d.winnerGameStreak >= 2 ? `CHAMPION · ${d.winnerGameStreak}X` : 'CHAMPION';
-    const roleFont = edFont(MONO_FONT, 12, 700, false, 0.10);
-    const rBox = edMeasureBox(c, roleLabel, roleFont);
-    const pillH = 24;
+    // 1. Reserve compact Standings height first so we know exact Winner stage budget
+    const baseRowH = interlockRows.length === 1 ? 78 : interlockRows.length === 2 ? 66 : 52;
+    const baseHeaderH = 24;
+    const initialStandingsH = interlockRows.length
+      ? Math.min(226, standingsPadTop + baseHeaderH + interlockRows.length * baseRowH + standingsPadBottom)
+      : 0;
+    const prelimStageH = interlockRows.length ? Math.max(280, colH - initialStandingsH - 22) : colH;
 
-    const nameFont = edFit(c, winner.playerName, leftW - 12, edFont(DISPLAY_FONT, 32, 800), 18);
+    // 2. Cinema-scale Champion stack responsive to winner stage budget
+    const scale = isInterlocking
+      ? Math.max(0.76, Math.min(1, (prelimStageH - 24) / 408))
+      : Math.max(0.64, Math.min(0.86, (prelimStageH - 12) / 360));
+    const avatarR = Math.max(68, Math.round((isInterlocking ? 90 : 80) * scale)); // 180px >= 170 on 3p; >= 136 >= 135 always
+    const crownH = Math.round(22 * scale);
+    const crownGap = 6;
+    const roleLabel = d.winnerGameStreak && d.winnerGameStreak >= 2 ? `CHAMPION · ${d.winnerGameStreak}X` : 'CHAMPION';
+    const roleFont = edFont(MONO_FONT, Math.max(12, Math.round(14 * scale)), 800, false, 0.12);
+    const rBox = edMeasureBox(c, roleLabel, roleFont);
+    const ribbonH = Math.max(24, Math.round(28 * scale));
+    const ribbonOverlap = Math.round(ribbonH / 2);
+
+    const nameFont = edFit(c, winner.playerName, leftW - 12, edFont(DISPLAY_FONT, Math.round(48 * scale), 800), 18);
     const dispName = edTruncate(c, winner.playerName, leftW - 12, nameFont);
     const nBox = edMeasureBox(c, dispName, nameFont);
 
     const hasPts = d.mode === 'points' && Boolean(winner.scoreFormatted);
-    const scoreSize = interlockRows.length ? 46 : 54;
-    const scoreFont = edFont(DISPLAY_FONT, scoreSize, 800);
-    const ptsFont = edFont(DISPLAY_FONT, Math.round(scoreSize * 0.44), 700);
+    let scoreSize = hasPts ? Math.max(46, Math.round(90 * scale)) : 0; // 90px >= 84 on 3p
+    let ptsSize = Math.max(18, Math.round(28 * scale));
+    let scoreFont = edFont(DISPLAY_FONT, scoreSize, 900);
+    let ptsFont = edFont(DISPLAY_FONT, ptsSize, 700);
+    let sw = 0;
+    let pw = 0;
+    if (hasPts && winner.scoreFormatted) {
+      sw = edWidth(c, winner.scoreFormatted, scoreFont);
+      pw = edWidth(c, 'PTS', ptsFont);
+      while (sw + 8 + pw > leftW - 16 && scoreSize > 38) {
+        scoreSize -= 2;
+        ptsSize = Math.max(16, Math.round(scoreSize * 0.32));
+        scoreFont = edFont(DISPLAY_FONT, scoreSize, 900);
+        ptsFont = edFont(DISPLAY_FONT, ptsSize, 700);
+        sw = edWidth(c, winner.scoreFormatted, scoreFont);
+        pw = edWidth(c, 'PTS', ptsFont);
+      }
+    }
     const scoreRowH = hasPts ? Math.ceil(scoreSize * 0.84) : 0;
 
-    const leadFont = edFont(BODY_FONT, 17, 600);
-    const leadStr = part.heroLeadText ? edTruncate(c, part.heroLeadText, leftW - 12, leadFont) : '';
-    const leadBox = leadStr ? edMeasureBox(c, leadStr, leadFont) : { height: 0 };
+    const leadFont = edFont(BODY_FONT, Math.max(13, Math.round(16 * scale)), 700, false, 0.04);
+    const rawLead = (part.heroLeadText || '').toUpperCase();
+    const leadStr = rawLead ? edTruncate(c, rawLead, leftW - 32, leadFont) : '';
+    const leadBox = leadStr ? edMeasureBox(c, leadStr, leadFont) : { width: 0, height: 0 };
+    const leadPillH = leadStr ? Math.max(26, Math.round(32 * scale)) : 0;
+    const leadPillW = leadStr ? Math.min(leftW - 12, leadBox.width + 26) : 0;
 
     const champH =
       crownH +
-      4 +
-      pillH +
-      10 +
+      crownGap +
       avatarR * 2 +
+      ribbonOverlap +
       10 +
       nBox.height +
-      (hasPts ? 4 + scoreRowH + (leadStr ? 4 + leadBox.height : 0) : leadStr ? 8 + leadBox.height : 0);
+      (hasPts ? 4 + scoreRowH + (leadStr ? 8 + leadPillH : 0) : leadStr ? 10 + leadPillH : 0);
 
-    const drawRowH = interlockRows.length === 1 ? 58 : interlockRows.length === 2 ? 54 : 48;
-    const targetStandingsH = interlockRows.length ? 16 + 22 + interlockRows.length * drawRowH + 16 : 0;
-    const champSpaceH = interlockRows.length ? Math.max(champH, colH - targetStandingsH - 18) : colH;
-    const topOffset = isInterlocking
-      ? Math.max(0, Math.round((champSpaceH - champH) / 2))
-      : Math.round(Math.max(0, colH - champH) / 2);
+    // 3. Reconcile exact gapToStandings <= 28px and padBottom <= 28px
+    let actualBoxH = initialStandingsH;
+    let sY = colBottom - actualBoxH;
+    let champTop = colTop;
+    let gapToStandings: number | undefined;
+    let actualWinnerStageH = colH;
 
-    let wy = colTop + topOffset;
-    drawAmberCrown(c, cx, wy + crownH);
-    wy += crownH + 4;
+    if (interlockRows.length > 0) {
+      const targetGap = 24;
+      const maxTopPad = Math.max(8, Math.min(22, Math.round((colH - initialStandingsH - champH - targetGap) * 0.48)));
+      champTop = colTop + maxTopPad;
+      const desiredSY = champTop + champH + targetGap;
+      const neededBoxH = colBottom - desiredSY;
+      const maxCleanBoxH = 18 + baseHeaderH + interlockRows.length * (baseRowH + 14) + 28;
+      actualBoxH = Math.max(initialStandingsH, Math.min(maxCleanBoxH, neededBoxH));
+      sY = colBottom - actualBoxH;
+      actualWinnerStageH = sY - colTop;
+      const remaining = sY - champH - colTop;
+      champTop = colTop + Math.max(6, Math.min(24, remaining - targetGap));
+      gapToStandings = Math.round(sY - (champTop + champH));
+    } else {
+      champTop = colTop + Math.max(4, Math.round((colH - champH) / 2));
+      actualWinnerStageH = colH;
+      gapToStandings = !isInterlocking && hasBoard ? gap2 : undefined;
+    }
 
-    const pillW = Math.min(leftW, rBox.width + 22);
-    fillRoundedRect(c, cx - pillW / 2, wy, pillW, pillH, 6, AMBER);
-    edDrawLine(c, roleLabel, cx, wy + Math.round((pillH - rBox.height) / 2), roleFont, 'center', '#0B0D12');
-    wy += pillH + 10;
+    // Large radial amber spotlight (~280-300px diameter) clipped cleanly inside stage bounds
+    const spotCy = Math.min(ED_H - 120, Math.max(140, champTop + crownH + crownGap + avatarR));
+    drawRadialFill(
+      c,
+      cx,
+      spotCy,
+      Math.round(150 * scale),
+      [
+        [0, 'rgba(245, 158, 11, 0.28)'],
+        [0.55, 'rgba(245, 158, 11, 0.08)'],
+        [1, 'rgba(11, 13, 18, 0)'],
+      ],
+      {
+        x: Math.max(0, heroLeft - 24),
+        y: Math.max(0, colTop - 20),
+        w: Math.min(ED_W - Math.max(0, heroLeft - 24), leftW + 48),
+        h: Math.min(ED_H - Math.max(0, colTop - 20), actualWinnerStageH + 24),
+      }
+    );
 
-    drawCircularAvatar(c, winner.cameo, cx, wy + avatarR, avatarR, {
+    let wy = champTop;
+    drawAmberCrown(c, cx, wy + crownH, scale);
+    wy += crownH + crownGap;
+
+    const avCy = wy + avatarR;
+    drawCircularAvatar(c, winner.cameo, cx, avCy, avatarR, {
       ringColor: AMBER,
-      ringWidth: 4,
+      ringWidth: 5,
       bgColor: CARD,
       textColor: AMBER,
-      glowColor: 'rgba(245, 158, 11, 0.36)',
-      glowBlur: 24,
+      glowColor: 'rgba(245, 158, 11, 0.42)',
+      glowBlur: 26,
     });
-    wy += avatarR * 2 + 10;
+
+    // Large CHAMPION ribbon draped cleanly over bottom of avatar circle
+    const ribbonW = Math.min(leftW - 18, Math.max(188, rBox.width + 54));
+    const ribbonY = wy + avatarR * 2 - ribbonOverlap;
+    fillRoundedRect(c, cx - ribbonW / 2, ribbonY, ribbonW, ribbonH, 8, AMBER, '#0B0D12', 2);
+    edDrawLine(c, roleLabel, cx, ribbonY + Math.round((ribbonH - rBox.height) / 2), roleFont, 'center', '#0B0D12');
+
+    wy = ribbonY + ribbonH + 10;
 
     // Centered exact player name
-    edDrawLine(c, dispName, cx, wy, nameFont, 'center', INK);
+    edDrawLine(c, dispName, cx, wy, nameFont, 'center', '#FFFFFF');
     wy += nBox.height;
 
     if (hasPts && winner.scoreFormatted) {
       wy += 4;
-      const sw = edWidth(c, winner.scoreFormatted, scoreFont);
-      const pw = edWidth(c, 'PTS', ptsFont);
       const totW = sw + 8 + pw;
       const sx = cx - totW / 2;
       edSet(c, scoreFont);
@@ -495,32 +568,42 @@ export function drawPoster(
       c.fillText('PTS', sx + sw + 8, baseLine);
       wy += scoreRowH;
       if (leadStr) {
-        wy += 4;
-        edDrawLine(c, leadStr, cx, wy, leadFont, 'center', MUTED);
-        wy += leadBox.height;
+        wy += 8;
+        fillRoundedRect(c, cx - leadPillW / 2, wy, leadPillW, leadPillH, 8, AMBER_SOFT, AMBER_BORDER, 1.2);
+        edDrawLine(c, leadStr, cx, wy + Math.round((leadPillH - leadBox.height) / 2), leadFont, 'center', INK);
       }
     } else if (leadStr) {
-      wy += 8;
-      edDrawLine(c, leadStr, cx, wy, leadFont, 'center', AMBER);
-      wy += leadBox.height;
+      wy += 10;
+      fillRoundedRect(c, cx - leadPillW / 2, wy, leadPillW, leadPillH, 8, AMBER_SOFT, AMBER_BORDER, 1.2);
+      edDrawLine(c, leadStr, cx, wy + Math.round((leadPillH - leadBox.height) / 2), leadFont, 'center', AMBER);
     }
+
+    winnerHeroAudit = {
+      avatarDiameter: avatarR * 2,
+      scoreFontSize: scoreSize,
+      contentWidth: Math.max(Math.round(300 * scale), avatarR * 2, sw + 8 + pw, nBox.width, leadPillW, ribbonW),
+      contentHeight: champH,
+      boxWidth: leftW,
+      boxHeight: actualWinnerStageH,
+      gapToRunners: gapToStandings,
+    };
 
     // Interlocking Standings (narrow leftW <= 500px) content-hugged flush to colBottom
     if (interlockRows.length > 0) {
-      const actualBoxH = Math.min(colH - champH - 12, targetStandingsH);
-      const sY = colBottom - actualBoxH;
-      const usedInnerH = 22 + interlockRows.length * drawRowH;
-      standingsPadTop = Math.max(12, Math.floor((actualBoxH - usedInnerH) / 2));
-      standingsPadBottom = Math.min(24, Math.max(12, actualBoxH - standingsPadTop - usedInnerH));
+      const availForRows = actualBoxH - baseHeaderH;
+      const drawRowH = Math.min(baseRowH + 14, Math.max(46, Math.floor((availForRows - 28) / interlockRows.length)));
+      const usedInnerH = baseHeaderH + interlockRows.length * drawRowH;
+      standingsPadTop = Math.max(14, Math.min(26, Math.floor((actualBoxH - usedInnerH) / 2)));
+      standingsPadBottom = Math.max(14, Math.min(28, actualBoxH - standingsPadTop - usedInnerH));
       runnersBoxW = leftW;
 
       fillRoundedRect(c, heroLeft, sY, leftW, actualBoxH, 14, CARD, BORDER, 1.2);
-      edDrawLine(c, 'STANDINGS', heroLeft + 16, sY + standingsPadTop - 2, edFont(MONO_FONT, 12, 700, false, 0.12), 'left', AMBER);
+      edDrawLine(c, 'STANDINGS', heroLeft + 18, sY + standingsPadTop - 2, edFont(MONO_FONT, 13, 700, false, 0.12), 'left', AMBER);
 
-      let ry = sY + standingsPadTop + 22;
+      let ry = sY + standingsPadTop + baseHeaderH;
       interlockRows.forEach((row) => {
-        const avR = 13;
-        const avCx = heroLeft + 16 + avR;
+        const avR = 15;
+        const avCx = heroLeft + 18 + avR;
         const avCy = ry + drawRowH / 2;
         const avImg = row.playerId ? runnerAvatars?.get(row.playerId) : null;
         drawRunnerAvatar(c, row, avImg, avCx, avCy, avR, {
@@ -532,33 +615,33 @@ export function drawPoster(
 
         const rkX = avCx + avR + 8;
         const rkW = 26;
-        const rkH = 20;
+        const rkH = 22;
         fillRoundedRect(c, rkX, Math.round(avCy - rkH / 2), rkW, rkH, 5, AMBER_SOFT, AMBER_BORDER, 1);
-        const rkF = edFont(MONO_FONT, 11, 700);
+        const rkF = edFont(MONO_FONT, 12, 700);
         const rkB = edMeasureBox(c, row.rankText, rkF);
         edDrawLine(c, row.rankText, rkX + rkW / 2, Math.round(avCy - rkB.height / 2), rkF, 'center', AMBER);
 
-        let rightRes = 16;
+        let rightRes = 18;
         let scoreLeftX = heroLeft + leftW - rightRes;
         if (row.deltaText && row.deltaText !== '—') {
           const ds = `(${row.deltaText.replace('-', '−')})`;
-          const df = edFont(MONO_FONT, 14, 500);
+          const df = edFont(MONO_FONT, 15, 500);
           const db = edMeasureBox(c, ds, df);
           edDrawLine(c, ds, heroLeft + leftW - rightRes, Math.round(avCy - db.height / 2), df, 'right', MUTED);
           rightRes += db.width + 6;
         }
         if (row.scoreFormatted !== undefined) {
-          const sf = edFont(MONO_FONT, 18, 700);
-          const sw = edWidth(c, row.scoreFormatted, sf);
+          const sf = edFont(MONO_FONT, 22, 800);
+          const swRow = edWidth(c, row.scoreFormatted, sf);
           const sb = edMeasureBox(c, row.scoreFormatted, sf);
-          scoreLeftX = heroLeft + leftW - rightRes - sw;
+          scoreLeftX = heroLeft + leftW - rightRes - swRow;
           edDrawLine(c, row.scoreFormatted, heroLeft + leftW - rightRes, Math.round(avCy - sb.height / 2), sf, 'right', row.isWinner ? AMBER : INK);
-          rightRes += sw + 10;
+          rightRes += swRow + 10;
         }
 
         const nX = rkX + rkW + 8;
         const maxNW = Math.max(48, heroLeft + leftW - rightRes - nX);
-        const nf = edFit(c, row.playerName, maxNW, edFont(BODY_FONT, 17, 600), 12);
+        const nf = edFit(c, row.playerName, maxNW, edFont(BODY_FONT, 21, 700), 12);
         const dispN = edTruncate(c, row.playerName, maxNW, nf);
         const nb = edMeasureBox(c, dispN, nf);
         edDrawLine(c, dispN, nX, Math.round(avCy - nb.height / 2), nf, 'left', INK);
@@ -812,6 +895,7 @@ export function drawPoster(
         ? { leftTop: colTop, leftBottom: colBottom, rightTop: colTop, rightBottom: colBottom }
         : undefined,
       runnersBoxWidth: runnersBoxW,
+      winnerHero: winnerHeroAudit,
     }
   );
 }

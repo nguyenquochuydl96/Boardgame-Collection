@@ -3509,3 +3509,123 @@ test('Interlocking 2-col layout enforces centered winner, 3p interlocking height
     }
   }
 });
+
+test('Winner hero fill ratios (>=72-75%) and extreme stress matrix (long names, 4-digit & negative scores) hold across Blueprint/Poster/Magazine', () => {
+  const image = (width: number, height: number) => ({ naturalWidth: width, naturalHeight: height } as HTMLImageElement);
+  const cover = image(900, 1200);
+  const avatar = image(400, 400);
+
+  const createCtx = () => {
+    const violations: string[] = [];
+    const check = (kind: string, x: number, y: number, w: number, h: number) => {
+      if (x < -1 || y < -1 || x + w > W + 1 || y + h > H + 1) {
+        violations.push(`${kind}(${Math.round(x)},${Math.round(y)},${Math.round(w)}x${Math.round(h)})`);
+      }
+    };
+    let tx = 0, ty = 0, sx = 1, sy = 1;
+    const stack: Array<[number, number, number, number]> = [];
+    const surface = {
+      font: '', letterSpacing: '', fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1,
+      shadowColor: '', shadowBlur: 0, textAlign: 'left' as CanvasTextAlign, textBaseline: 'alphabetic' as CanvasTextBaseline,
+      save() { stack.push([tx, ty, sx, sy]); },
+      restore() { [tx, ty, sx, sy] = stack.pop() ?? [0, 0, 1, 1]; },
+      translate(dx: number, dy: number) { tx += dx * sx; ty += dy * sy; },
+      scale(fx: number, fy: number) { sx *= fx; sy *= fy; },
+      beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, bezierCurveTo() {}, arc() {}, fill() {}, stroke() {}, clip() {},
+      strokeRect(x: number, y: number, w: number, h: number) { check('strokeRect', tx + x * sx, ty + y * sy, w * sx, h * sy); },
+      fillRect(x: number, y: number, w: number, h: number) { check('fillRect', tx + x * sx, ty + y * sy, w * sx, h * sy); },
+      measureText(t: string) {
+        const size = Number(this.font.match(/([\d.]+)px/)?.[1] ?? 20);
+        return { width: Array.from(t).length * size * 0.48, actualBoundingBoxAscent: size * 0.72, actualBoundingBoxDescent: size * 0.2 };
+      },
+      ellipse(cx: number, cy: number, rx: number, ry: number) {
+        check('ellipse', tx + (cx - rx) * sx, ty + (cy - ry) * sy, rx * 2 * sx, ry * 2 * sy);
+      },
+      drawImage(...args: unknown[]) {
+        const [x, y, w, h] = args.length === 9 ? (args.slice(5, 9) as number[]) : (args.slice(1, 5) as number[]);
+        check('drawImage', tx + x * sx, ty + y * sy, w * sx, h * sy);
+      },
+      fillText(t: string, x: number, baseline: number) {
+        const m = this.measureText(t);
+        const w = m.width * sx;
+        const left = tx + x * sx - (this.textAlign === 'center' ? w / 2 : this.textAlign === 'right' ? w : 0);
+        const top = ty + (baseline - m.actualBoundingBoxAscent) * sy;
+        const h = (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) * sy;
+        check(`text(${t.slice(0, 12)})`, left, top, w, h);
+      },
+    };
+    return { ctx: surface as unknown as CanvasRenderingContext2D, violations };
+  };
+
+  const mkPlayers = (n: number, winners = 1, topName = 'Heo', topScore = 212) =>
+    Array.from({ length: n }, (_, i) => ({
+      playerId: `p${i}`,
+      playerName: i === 0 ? topName : `Player ${i + 1}`,
+      score: i < winners ? topScore : topScore - (i + 1) * 9,
+      isWinner: i < winners,
+      rank: i < winners ? 1 : i + 1,
+    }));
+
+  const extremeCases: Array<{
+    label: string;
+    session: PlaySession;
+    customDispatch?: string;
+    historicalDrama?: string;
+    useCover: boolean;
+  }> = [
+    { label: '3p', session: { ...arkShortNames, id: 'ex-3p', winnerIds: ['p0'], players: mkPlayers(3) }, useCover: true },
+    { label: 'long-winner-name', session: { ...arkShortNames, id: 'ex-lname', winnerIds: ['p0'], players: mkPlayers(3, 1, 'Nguyễn Hoàng Gia Bảo', 212) }, useCover: true },
+    { label: '4-digit-score', session: { ...arkShortNames, id: 'ex-1245', winnerIds: ['p0'], players: mkPlayers(3, 1, 'Heo', 1245) }, useCover: true },
+    { label: 'negative-score', session: { ...arkShortNames, id: 'ex-neg', lowestScoreWins: true, winnerIds: ['p0'], players: [{ playerId: 'p0', playerName: 'Heo', score: -12, isWinner: true, rank: 1 }, { playerId: 'p1', playerName: 'Hằng', score: -4, isWinner: false, rank: 2 }, { playerId: 'p2', playerName: 'Lộc', score: 3, isWinner: false, rank: 3 }] }, useCover: true },
+    { label: 'tie2', session: { ...arkShortNames, id: 'ex-tie2', winnerIds: ['p0', 'p1'], players: mkPlayers(4, 2) }, useCover: true },
+    { label: 'tie3', session: { ...arkShortNames, id: 'ex-tie3', winnerIds: ['p0', 'p1', 'p2'], players: mkPlayers(5, 3) }, useCover: true },
+    { label: 'win_only', session: { ...arkShortNames, id: 'ex-wo', scoringMode: 'win_only', winnerIds: ['p0'], players: mkPlayers(3).map(({ playerId, playerName, isWinner }) => ({ playerId, playerName, isWinner })) }, useCover: true },
+    { label: 'coop-won', session: { ...arkShortNames, id: 'ex-cw', scoringMode: 'coop', isCoop: true, coopOutcome: 'won', teamScore: 104, players: mkPlayers(4).map(({ playerId, playerName }) => ({ playerId, playerName, isWinner: true })) }, useCover: true },
+    { label: 'coop-lost', session: { ...arkShortNames, id: 'ex-cl', scoringMode: 'coop', isCoop: true, coopOutcome: 'lost', teamScore: 68, players: mkPlayers(4).map(({ playerId, playerName }) => ({ playerId, playerName, isWinner: false })) }, useCover: true },
+    { label: '2p', session: { ...arkShortNames, id: 'ex-2p', winnerIds: ['p0'], players: mkPlayers(2) }, useCover: true },
+    { label: '5p', session: { ...arkShortNames, id: 'ex-5p', winnerIds: ['p0'], players: mkPlayers(5) }, useCover: true },
+    { label: '8p-260-drama', session: { ...arkShortNames, id: 'ex-8p', winnerIds: ['p0'], players: mkPlayers(8) }, customDispatch: 'Z'.repeat(260), historicalDrama: 'ALL-TIME TABLE RECORD', useCover: true },
+    { label: '9p-nocover', session: { ...arkShortNames, id: 'ex-9p', winnerIds: ['p0'], players: mkPlayers(9) }, useCover: false },
+  ];
+
+  const drawers = [
+    { name: 'Blueprint', format: 'almanac' as ShareCardFormat, draw: drawBlueprint },
+    { name: 'Poster', format: 'gazette' as ShareCardFormat, draw: drawPoster },
+    { name: 'Magazine', format: 'cover_extra' as ShareCardFormat, draw: drawMagazine },
+  ];
+
+  for (const item of extremeCases) {
+    for (const { name, format, draw } of drawers) {
+      const { ctx, violations } = createCtx();
+      const card = buildSessionShareCardData(item.session, { format, customDispatch: item.customDispatch });
+      if (item.historicalDrama) card.historicalDrama = item.historicalDrama;
+      const cameos = getShareCardHonourees(card).map((p) => ({ ...p, image: avatar }));
+      const metrics = draw(ctx, card, item.useCover ? cover : null, false, cameos);
+
+      assert.deepEqual(violations, [], `${name} [${item.label}] bounds overflow: ${violations.join(', ')}`);
+      assert.ok(metrics.bottomY <= 1340, `${name} [${item.label}] bottomY=${metrics.bottomY} > 1340`);
+
+      if (item.label === '3p') {
+        const wh = metrics.winnerHero;
+        assert.ok(wh, `${name} 3p must report winnerHero metrics`);
+        if (name === 'Blueprint') {
+          assert.ok(wh.fillHeightRatio >= 0.74, `Blueprint 3p fillHeightRatio=${wh.fillHeightRatio} < 0.74`);
+          assert.ok(wh.fillWidthRatio >= 0.60, `Blueprint 3p fillWidthRatio=${wh.fillWidthRatio} < 0.60`);
+          assert.ok(wh.scoreFontSize >= 78, `Blueprint 3p scoreFontSize=${wh.scoreFontSize} < 78`);
+          assert.ok(wh.avatarDiameter >= 160, `Blueprint 3p avatarDiameter=${wh.avatarDiameter} < 160`);
+        } else if (name === 'Poster') {
+          assert.ok(wh.fillHeightRatio >= 0.72, `Poster 3p fillHeightRatio=${wh.fillHeightRatio} < 0.72`);
+          assert.ok(wh.fillWidthRatio >= 0.60, `Poster 3p fillWidthRatio=${wh.fillWidthRatio} < 0.60`);
+          assert.ok((wh.gapToRunners ?? 99) <= 32, `Poster 3p gapToRunners=${wh.gapToRunners} > 32`);
+          assert.ok(wh.scoreFontSize >= 84, `Poster 3p scoreFontSize=${wh.scoreFontSize} < 84`);
+          assert.ok(wh.avatarDiameter >= 170, `Poster 3p avatarDiameter=${wh.avatarDiameter} < 170`);
+        } else if (name === 'Magazine') {
+          assert.ok(wh.fillWidthRatio >= 0.85, `Magazine 3p fillWidthRatio=${wh.fillWidthRatio} < 0.85`);
+          assert.ok(wh.fillHeightRatio >= 0.72, `Magazine 3p fillHeightRatio=${wh.fillHeightRatio} < 0.72`);
+          assert.ok((wh.gapToRunners ?? 99) <= 26, `Magazine 3p gapToRunners=${wh.gapToRunners} > 26`);
+          assert.ok(wh.scoreFontSize >= 70, `Magazine 3p scoreFontSize=${wh.scoreFontSize} < 70`);
+        }
+      }
+    }
+  }
+});

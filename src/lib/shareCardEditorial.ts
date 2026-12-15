@@ -942,6 +942,21 @@ export interface LayoutSectionBox {
   height: number;
 }
 
+export interface WinnerHeroInput {
+  avatarDiameter: number;
+  scoreFontSize: number;
+  contentWidth: number;
+  contentHeight: number;
+  boxWidth: number;
+  boxHeight: number;
+  gapToRunners?: number;
+}
+
+export interface WinnerHeroMetrics extends WinnerHeroInput {
+  fillWidthRatio: number;
+  fillHeightRatio: number;
+}
+
 export interface EditorialGeometricAudit {
   winnerCenterX?: number;
   winnerContainerCenterX?: number;
@@ -952,6 +967,7 @@ export interface EditorialGeometricAudit {
     rightBottom: number;
   };
   runnersBoxWidth?: number;
+  winnerHero?: WinnerHeroInput;
 }
 
 export interface AdaptiveLayoutMetrics {
@@ -979,6 +995,7 @@ export interface AdaptiveLayoutMetrics {
     rightBottom: number;
   };
   runnersBoxWidth?: number;
+  winnerHero?: WinnerHeroMetrics;
 }
 
 export function buildLayoutMetrics(
@@ -1000,6 +1017,14 @@ export function buildLayoutMetrics(
     typeof audit?.winnerCenterX === 'number' && typeof audit?.winnerContainerCenterX === 'number'
       ? Math.round(Math.abs(audit.winnerCenterX - audit.winnerContainerCenterX) * 10) / 10
       : undefined;
+  const wh = audit?.winnerHero;
+  const winnerHero: WinnerHeroMetrics | undefined = wh
+    ? {
+        ...wh,
+        fillWidthRatio: Math.round((wh.contentWidth / Math.max(1, wh.boxWidth)) * 1000) / 1000,
+        fillHeightRatio: Math.round((wh.contentHeight / Math.max(1, wh.boxHeight)) * 1000) / 1000,
+      }
+    : undefined;
   return {
     sections,
     gaps,
@@ -1013,6 +1038,7 @@ export function buildLayoutMetrics(
     winnerCenterDelta,
     interlocking: audit?.interlocking,
     runnersBoxWidth: audit?.runnersBoxWidth,
+    winnerHero,
   };
 }
 
