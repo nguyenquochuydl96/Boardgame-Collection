@@ -32,11 +32,16 @@ import {
 } from './shareCardPrint';
 import { engravedMusic } from './shareCardOrnaments';
 import { loadCanvasImageSafe } from './shareCardRenderer';
+import { readyEditorialFonts } from './shareCardEditorial';
+import {
+  type DayDigestLayoutMetrics,
+  type DayDigestRenderAssets,
+} from './dayDigestEditorial';
+import { drawDayDigestMagazine } from './dayDigestMagazine';
+import { drawDayDigestPoster } from './dayDigestPoster';
+import { drawDayDigestBlueprint } from './dayDigestBlueprint';
 
-export interface DayDigestRenderAssets {
-  tablePhoto: HTMLImageElement | null;
-  covers: Array<{ gameName: string; image: HTMLImageElement | null }>;
-}
+export type { DayDigestRenderAssets };
 
 const CENTER = W / 2;
 
@@ -529,6 +534,22 @@ export function drawDayDigest(
 }
 
 /**
+ * Dispatches drawing by `d.style` (`newspaper`, `magazine`, `poster`, or `blueprint`)
+ * and returns adaptive geometric metrics for the 3 editorial styles.
+ */
+export function drawDayDigestByStyle(
+  c: Ink,
+  d: DayDigestData,
+  assets: DayDigestRenderAssets = { tablePhoto: null, covers: [] }
+): DayDigestLayoutMetrics | undefined {
+  if (d.style === 'magazine') return drawDayDigestMagazine(c, d, assets);
+  if (d.style === 'poster') return drawDayDigestPoster(c, d, assets);
+  if (d.style === 'blueprint') return drawDayDigestBlueprint(c, d, assets);
+  drawDayDigest(c, d, assets);
+  return undefined;
+}
+
+/**
  * Renders the 1080x1350 Play-Day Digest PNG Blob completely offline-safe.
  * Any missing or failed remote cover/photo falls back cleanly without breaking layout.
  */
@@ -539,9 +560,11 @@ export async function renderDayDigestCard(d: DayDigestData): Promise<Blob> {
       : undefined;
 
   const coversToLoad = d.gameCovers.slice(0, 4);
+  const isEditorial = d.style !== 'newspaper';
+  const honoureesToLoad = isEditorial ? d.mvpHonourees.slice(0, 2) : [];
 
-  const [, tablePhoto, loadedCovers] = await Promise.all([
-    readyFonts(),
+  const [, tablePhoto, loadedCovers, loadedAvatars] = await Promise.all([
+    isEditorial ? readyEditorialFonts() : readyFonts(),
     selectedPhotoUrl ? loadCanvasImageSafe(selectedPhotoUrl, 4000).catch(() => null) : Promise.resolve(null),
     Promise.all(
       coversToLoad.map(async (item) => ({
@@ -549,7 +572,22 @@ export async function renderDayDigestCard(d: DayDigestData): Promise<Blob> {
         image: item.coverUrl ? await loadCanvasImageSafe(item.coverUrl, 3500).catch(() => null) : null,
       }))
     ),
+    Promise.all(
+      honoureesToLoad.map(async (h) => ({
+        key: h.id || h.name,
+        name: h.name,
+        image: h.avatarUrl
+          ? await loadCanvasImageSafe(h.avatarUrl, 3500, { directOnly: true }).catch(() => null)
+          : null,
+      }))
+    ),
   ]);
+
+  const mvpAvatars = new Map<string, HTMLImageElement | null>();
+  for (const item of loadedAvatars) {
+    mvpAvatars.set(item.key, item.image);
+    if (item.name && item.name !== item.key) mvpAvatars.set(item.name, item.image);
+  }
 
   const canvas = document.createElement('canvas');
   canvas.width = W;
@@ -560,9 +598,10 @@ export async function renderDayDigestCard(d: DayDigestData): Promise<Blob> {
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
 
-  drawDayDigest(ctx, d, {
+  drawDayDigestByStyle(ctx, d, {
     tablePhoto,
     covers: loadedCovers,
+    mvpAvatars,
   });
 
   return new Promise((resolve, reject) =>

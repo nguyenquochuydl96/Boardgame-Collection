@@ -1,8 +1,10 @@
 import { BoardGame, GameLocation, PlaySession, Player } from '../types';
+import { getDeterministicAvatar } from './boardgameAvatars';
 import {
   formatNumber,
   getWoodenSpoonPlayerIds,
   normalizeLocationKey,
+  resolveAvatarImage,
   toLocalCalendarDate,
 } from './utils';
 import { isPendingPointsResult, resolveSessionLowestScoreWins, resolveSessionTeamScore } from './sessionResults';
@@ -20,6 +22,24 @@ import {
 import { resolveGameLoreProfile } from './shareCardGameLore';
 
 export type DayArchetype = 'sweep' | 'split' | 'marathon' | 'coop' | 'classic';
+export type DayDigestStyle = 'newspaper' | 'magazine' | 'poster' | 'blueprint';
+
+export interface DayDigestHonouree {
+  id?: string;
+  name: string;
+  avatarUrl?: string;
+  avatarEmoji?: string;
+  color: string;
+  monogram: string;
+}
+
+export interface EligibleDayDigestDay {
+  dateKey: string;
+  dateFormatted: string;
+  totalGames: number;
+  uniqueGamesCount: number;
+  primaryLocation?: string;
+}
 
 export interface DayDigestLineupItem {
   sessionId: string;
@@ -53,6 +73,7 @@ export interface DayDigestOptions {
   gamesById?: ReadonlyMap<string, BoardGame>;
   players?: readonly Player[];
   locations?: readonly GameLocation[];
+  style?: DayDigestStyle;
   storySeed?: number;
   trackSeed?: number;
   showMusic?: boolean;
@@ -67,6 +88,7 @@ export interface DayDigestData {
   dateFormatted: string; // e.g. "Dec 7, 2026"
   issueCode: string; // e.g. "DAY-20261207"
   issueNumber: string; // e.g. "NO. 2026.1207"
+  style: DayDigestStyle;
   archetype: DayArchetype;
   templateId: string;
   totalGames: number;
@@ -80,6 +102,7 @@ export interface DayDigestData {
   headline: string;
   commentary: string;
   mvpBox: DayDigestAwardBox;
+  mvpHonourees: DayDigestHonouree[];
   highlightBox: DayDigestAwardBox;
   highlightText: string;
   lineup: DayDigestLineupItem[];
@@ -287,6 +310,101 @@ export function groupSessionsByLocalDay(
     });
   }
   return map;
+}
+
+/**
+ * Lists all local calendar dates eligible for Play-Day Digest (`>= 2` completed sessions),
+ * sorted newest -> oldest with game counts and primary location.
+ */
+export function listEligibleDayDigestDays(
+  sessions: readonly PlaySession[],
+  gamesById?: ReadonlyMap<string, BoardGame>,
+  locations?: readonly GameLocation[]
+): EligibleDayDigestDay[] {
+  const locationsByKey = new Map<string, string>();
+  if (locations) {
+    for (const loc of locations) {
+      const k = normalizeLocationKey(loc.name);
+      if (k && !locationsByKey.has(k)) locationsByKey.set(k, loc.name.trim());
+    }
+  }
+
+  const grouped = groupSessionsByLocalDay(sessions, gamesById);
+  const eligible: EligibleDayDigestDay[] = [];
+
+  for (const [dateKey, daySessions] of grouped.entries()) {
+    if (daySessions.length < 2) continue;
+
+    const uniqueGameKeys = new Set<string>();
+    const venueCounts = new Map<string, { label: string; count: number }>();
+
+    for (const session of daySessions) {
+      const storeGame = session.gameId ? gamesById?.get(session.gameId) : undefined;
+      const gameName = (storeGame?.name || session.gameName || 'Untitled Game').normalize('NFC').trim() || 'Untitled Game';
+      uniqueGameKeys.add(session.gameId || gameName.toLowerCase());
+
+      if (session.location?.trim()) {
+        const rawLoc = session.location.trim();
+        const locKey = normalizeLocationKey(rawLoc);
+        const canonical = (locKey && locationsByKey.get(locKey)) || rawLoc;
+        const bucketKey = locKey || rawLoc.toLowerCase();
+        const existing = venueCounts.get(bucketKey);
+        if (existing) existing.count += 1;
+        else venueCounts.set(bucketKey, { label: canonical, count: 1 });
+      }
+    }
+
+    let primaryLocation: string | undefined;
+    if (venueCounts.size > 0) {
+      const sortedVenues = [...venueCounts.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+      primaryLocation = sortedVenues[0].label;
+    }
+
+    eligible.push({
+      dateKey,
+      dateFormatted: formatCalendarDateLabel(dateKey),
+      totalGames: daySessions.length,
+      uniqueGamesCount: uniqueGameKeys.size,
+      ...(primaryLocation ? { primaryLocation } : {}),
+    });
+  }
+
+  eligible.sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+  return eligible;
+}
+
+function resolveDayHonouree(
+  playerId: string,
+  player: Player | undefined,
+  name: string
+): DayDigestHonouree {
+  const defaultBg = getDeterministicAvatar(name);
+  const rawAvatar = player?.avatar?.trim();
+  const color = player?.color || defaultBg.color;
+  const avatarUrl = resolveAvatarImage(rawAvatar) || undefined;
+  const automatic = player?.avatarIsDefault ?? (player?.isGuest && rawAvatar === '🎲');
+  const avatarEmoji =
+    !avatarUrl &&
+    !automatic &&
+    rawAvatar &&
+    rawAvatar.length <= 32 &&
+    /[\p{Extended_Pictographic}\p{Regional_Indicator}\u20E3]/u.test(rawAvatar) &&
+    !/\s/u.test(rawAvatar)
+      ? rawAvatar
+      : undefined;
+
+  const words = name.normalize('NFC').trim().split(/\s+/);
+  const initials = words.length > 1 ? [words[0], words[words.length - 1]] : words;
+  const monogram = initials.map((word) => Array.from(word)[0]).join('').toUpperCase() || 'P';
+
+  return {
+    ...(playerId ? { id: playerId } : {}),
+    name,
+    ...(avatarUrl ? { avatarUrl } : {}),
+    ...(avatarEmoji ? { avatarEmoji } : {}),
+    color,
+    monogram,
+  };
 }
 
 function buildDayMusicPool(
@@ -745,11 +863,21 @@ export function buildDayDigestData(
   const visibleLineup = allLineup.slice(0, MAX_DAY_DIGEST_LINEUP);
   const overflowCount = Math.max(0, allLineup.length - MAX_DAY_DIGEST_LINEUP);
 
+  const mvpHonourees: DayDigestHonouree[] =
+    !allCoop && (mvpEntries.length === 1 || mvpEntries.length === 2)
+      ? mvpEntries.map(([playerId, rec]) =>
+          resolveDayHonouree(playerId, playersById.get(playerId), rec.name)
+        )
+      : [];
+
+  const style: DayDigestStyle = options.style ?? 'newspaper';
+
   return {
     dateKey: normalizedDateKey,
     dateFormatted,
     issueCode,
     issueNumber,
+    style,
     archetype,
     templateId: chosenTemplate.id,
     totalGames,
@@ -763,6 +891,7 @@ export function buildDayDigestData(
     headline,
     commentary,
     mvpBox,
+    mvpHonourees,
     highlightBox,
     highlightText,
     lineup: visibleLineup,

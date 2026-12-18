@@ -1,7 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Calendar,
   Camera,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Download,
   Image as ImageIcon,
@@ -21,6 +24,9 @@ import {
   MAX_DAY_DIGEST_NOTE,
   buildDayDigestData,
   formatCalendarDateLabel,
+  groupSessionsByLocalDay,
+  listEligibleDayDigestDays,
+  type DayDigestStyle,
 } from '../../lib/dayDigestCard';
 import { renderDayDigestCard } from '../../lib/dayDigestRenderer';
 import { formatNumber } from '../../lib/utils';
@@ -35,6 +41,13 @@ export interface DayDigestShareModalProps {
   dateKey: string | null;
 }
 
+const STYLE_OPTIONS: ReadonlyArray<{ id: DayDigestStyle; label: string }> = [
+  { id: 'newspaper', label: 'Newspaper' },
+  { id: 'magazine', label: 'Magazine' },
+  { id: 'poster', label: 'Poster' },
+  { id: 'blueprint', label: 'Blueprint' },
+];
+
 export const DayDigestShareModal: React.FC<DayDigestShareModalProps> = ({
   isOpen,
   onClose,
@@ -45,6 +58,27 @@ export const DayDigestShareModal: React.FC<DayDigestShareModalProps> = ({
   const players = usePlayerStore((state) => state.players);
   const locations = useLocationStore((state) => state.locations);
 
+  const gamesById = useMemo(() => new Map(games.map((g) => [g.id, g])), [games]);
+  const eligibleDays = useMemo(
+    () => listEligibleDayDigestDays(sessions, gamesById, locations),
+    [sessions, gamesById, locations]
+  );
+  const groupedByDay = useMemo(
+    () => groupSessionsByLocalDay(sessions, gamesById),
+    [sessions, gamesById]
+  );
+
+  const dayHasPhotos = (targetDateKey: string | null): boolean => {
+    if (!targetDateKey) return false;
+    const list = groupedByDay.get(targetDateKey);
+    if (!list) return false;
+    return list.some(
+      (s) => Array.isArray(s.photos) && s.photos.some((p) => typeof p === 'string' && p.trim().length > 0)
+    );
+  };
+
+  const [activeDateKey, setActiveDateKey] = useState<string | null>(dateKey);
+  const [style, setStyle] = useState<DayDigestStyle>('newspaper');
   const [showCustomize, setShowCustomize] = useState(false);
   const [customHeadline, setCustomHeadline] = useState('');
   const [debouncedHeadline, setDebouncedHeadline] = useState('');
@@ -73,6 +107,9 @@ export const DayDigestShareModal: React.FC<DayDigestShareModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
+    const isRequestedValid = Boolean(dateKey && eligibleDays.some((item) => item.dateKey === dateKey));
+    const resolvedKey = isRequestedValid ? dateKey : eligibleDays[0]?.dateKey ?? dateKey ?? null;
+    setActiveDateKey(resolvedKey);
     setShowCustomize(false);
     setCustomHeadline('');
     setDebouncedHeadline('');
@@ -81,11 +118,29 @@ export const DayDigestShareModal: React.FC<DayDigestShareModalProps> = ({
     setStorySeed(0);
     setTrackSeed(0);
     setShowMusic(true);
-    setVisualMode('photo');
+    setVisualMode(dayHasPhotos(resolvedKey) ? 'photo' : 'covers');
     setPhotoIndex(0);
     setCopied(false);
     setError(null);
+    // Intentionally sync only when opening the modal or changing caller-provided dateKey
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, dateKey]);
+
+  const handleSelectDate = (nextDateKey: string) => {
+    if (!nextDateKey || nextDateKey === activeDateKey) return;
+    const targetHasPhotos = dayHasPhotos(nextDateKey);
+    setActiveDateKey(nextDateKey);
+    setCustomHeadline('');
+    setDebouncedHeadline('');
+    setCustomClosingNote('');
+    setDebouncedNote('');
+    setPhotoIndex(0);
+    setStorySeed(0);
+    setTrackSeed(0);
+    setVisualMode((prev) => (targetHasPhotos && prev === 'photo' ? 'photo' : 'covers'));
+    setCopied(false);
+    setError(null);
+  };
 
   // 280ms debounce so typing custom headline / closing note never triggers full PNG re-renders on each keystroke
   useEffect(() => {
@@ -100,11 +155,13 @@ export const DayDigestShareModal: React.FC<DayDigestShareModalProps> = ({
   useEffect(() => () => releasePreviewUrl(), []);
 
   const digestData = useMemo(() => {
-    if (!isOpen || !dateKey) return null;
-    return buildDayDigestData(dateKey, sessions, {
+    if (!isOpen || !activeDateKey) return null;
+    return buildDayDigestData(activeDateKey, sessions, {
       games,
+      gamesById,
       players,
       locations,
+      style,
       storySeed,
       trackSeed,
       showMusic,
@@ -115,11 +172,13 @@ export const DayDigestShareModal: React.FC<DayDigestShareModalProps> = ({
     });
   }, [
     isOpen,
-    dateKey,
+    activeDateKey,
     sessions,
     games,
+    gamesById,
     players,
     locations,
+    style,
     storySeed,
     trackSeed,
     showMusic,
@@ -167,10 +226,10 @@ export const DayDigestShareModal: React.FC<DayDigestShareModalProps> = ({
     };
   }, [isOpen, digestData, renderNonce]);
 
-  const safeDateSlug = (dateKey || 'play-day').replace(/[^0-9-]/g, '') || 'play-day';
+  const safeDateSlug = (activeDateKey || 'play-day').replace(/[^0-9-]/g, '') || 'play-day';
   const fileName = `play-day-digest-${safeDateSlug}.png`;
-  const modalTitle = dateKey
-    ? `Play-Day Digest · ${formatCalendarDateLabel(dateKey)}`
+  const modalTitle = activeDateKey
+    ? `Play-Day Digest · ${formatCalendarDateLabel(activeDateKey)}`
     : 'Play-Day Digest';
 
   const canNativeShare = Boolean(
@@ -229,11 +288,34 @@ export const DayDigestShareModal: React.FC<DayDigestShareModalProps> = ({
   const dayPhotoCount = digestData?.dayPhotos.length ?? 0;
   const currentVisualMode = digestData?.visualMode ?? 'covers';
   const currentPhotoNum = digestData ? digestData.selectedPhotoIndex + 1 : 1;
+  const activeDayIndex = eligibleDays.findIndex((item) => item.dateKey === activeDateKey);
+  const canGoOlder = activeDayIndex >= 0 && activeDayIndex < eligibleDays.length - 1;
+  const canGoNewer = activeDayIndex > 0;
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={modalTitle} maxWidthClass="max-w-xl">
       {!digestData ? (
         <div className="py-10 text-center space-y-3">
+          {eligibleDays.length > 0 && (
+            <div className="mx-auto flex max-w-sm items-center gap-1.5">
+              <select
+                aria-label="Select play day"
+                value={activeDateKey ?? ''}
+                onChange={(event) => handleSelectDate(event.target.value)}
+                className="min-w-0 flex-1 min-h-10 rounded-xl border border-[var(--line)] bg-[var(--card-2)] px-2.5 text-xs sm:text-sm font-semibold text-[var(--ink)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
+              >
+                <option value="" disabled>
+                  Choose an eligible play day…
+                </option>
+                {eligibleDays.map((day) => (
+                  <option key={day.dateKey} value={day.dateKey}>
+                    {day.dateFormatted} · {formatNumber(day.totalGames)} plays
+                    {day.primaryLocation ? ` · ${day.primaryLocation}` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <p className="text-sm text-[var(--muted)]">
             At least 2 completed sessions on the same day are required to print a Play-Day Digest.
           </p>
@@ -243,6 +325,58 @@ export const DayDigestShareModal: React.FC<DayDigestShareModalProps> = ({
         </div>
       ) : (
         <div className="min-w-0 space-y-3 pt-1">
+          {/* Play-Day History Picker (mobile-safe single row, zero horizontal overflow) */}
+          {eligibleDays.length > 0 && (
+            <div className="flex min-w-0 items-center gap-1.5">
+              <button
+                type="button"
+                aria-label="Older play day"
+                title="Older play day"
+                disabled={!canGoOlder}
+                onClick={() => canGoOlder && handleSelectDate(eligibleDays[activeDayIndex + 1].dateKey)}
+                className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--accent)] ${
+                  canGoOlder
+                    ? 'cursor-pointer border-[var(--line)] bg-[var(--card-2)] text-[var(--ink)] hover:border-[var(--accent)]/40 hover:bg-[var(--card-3)]'
+                    : 'cursor-not-allowed border-[var(--line)]/60 bg-[var(--card-2)]/40 text-[var(--muted)]/40'
+                }`}
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+
+              <div className="relative min-w-0 flex-1">
+                <Calendar className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--accent)]" />
+                <select
+                  aria-label="Select play day"
+                  data-testid="day-digest-date-select"
+                  value={activeDateKey ?? ''}
+                  onChange={(event) => handleSelectDate(event.target.value)}
+                  className="min-w-0 w-full min-h-10 truncate rounded-xl border border-[var(--line)] bg-[var(--card-2)] pl-8 pr-2.5 text-xs sm:text-sm font-semibold text-[var(--ink)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
+                >
+                  {eligibleDays.map((day) => (
+                    <option key={day.dateKey} value={day.dateKey}>
+                      {day.dateFormatted} · {formatNumber(day.totalGames)} plays
+                      {day.primaryLocation ? ` · ${day.primaryLocation}` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <button
+                type="button"
+                aria-label="Newer play day"
+                title="Newer play day"
+                disabled={!canGoNewer}
+                onClick={() => canGoNewer && handleSelectDate(eligibleDays[activeDayIndex - 1].dateKey)}
+                className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--accent)] ${
+                  canGoNewer
+                    ? 'cursor-pointer border-[var(--line)] bg-[var(--card-2)] text-[var(--ink)] hover:border-[var(--accent)]/40 hover:bg-[var(--card-3)]'
+                    : 'cursor-not-allowed border-[var(--line)]/60 bg-[var(--card-2)]/40 text-[var(--muted)]/40'
+                }`}
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+          )}
           {/* Compact Collapsible Customization Drawer */}
           <div className="border-b border-[var(--border-subtle)] pb-2.5">
             <button
@@ -289,10 +423,11 @@ export const DayDigestShareModal: React.FC<DayDigestShareModalProps> = ({
             )}
           </div>
 
-          {/* 1080x1350 Newspaper Preview Stage */}
+          {/* 1080x1350 Play-Day Digest Preview Stage */}
           <div
             data-testid="day-digest-preview-stage"
             data-date={digestData.dateKey}
+            data-style={digestData.style}
             data-archetype={digestData.archetype}
             data-template-id={digestData.templateId}
             data-track-key={digestData.musicKey}
@@ -339,8 +474,34 @@ export const DayDigestShareModal: React.FC<DayDigestShareModalProps> = ({
             ) : null}
           </div>
 
-          {/* Compact Mobile Quick Controls */}
+          {/* 4 Visual Styles + Compact Mobile Quick Controls */}
           <div className="space-y-2">
+            <div
+              role="group"
+              aria-label="Play-Day Digest layout style"
+              className="grid grid-cols-4 gap-1.5"
+            >
+              {STYLE_OPTIONS.map((option) => {
+                const isActive = style === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    aria-pressed={isActive}
+                    title={`Switch digest style to ${option.label}`}
+                    onClick={() => setStyle(option.id)}
+                    className={`inline-flex min-h-10 cursor-pointer items-center justify-center rounded-xl border px-1.5 text-[11px] sm:text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--accent)] ${
+                      isActive
+                        ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] shadow-sm'
+                        : 'border-[var(--line)] bg-[var(--card-2)] text-[var(--muted)] hover:border-[var(--accent)]/40 hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    <span className="truncate">{option.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
             <div className="grid grid-cols-3 gap-1.5">
               <button
                 type="button"
