@@ -34,6 +34,7 @@ import {
   edWrap,
   fillRoundedRect,
   fitCoverBox,
+  measureMagazineMasthead,
   measureTrackedText,
   resolveMagazineFocalY,
   type AdaptiveLayoutMetrics,
@@ -75,6 +76,7 @@ export {
   edWrap,
   fillRoundedRect,
   fitCoverBox,
+  measureMagazineMasthead,
   measureTrackedText,
   resolveMagazineFocalY,
   type BoxRect,
@@ -96,6 +98,8 @@ export interface DayDigestLayoutMetrics extends AdaptiveLayoutMetrics {
   maxSectionGap: number;
   displayedLineupCount?: number;
   displayedOverflowCount?: number;
+  artBannerHeight?: number;
+  lineupToSoundtrackGap?: number;
 }
 
 export interface ResolvedDayVisual {
@@ -161,7 +165,12 @@ export function buildDayDigestMetrics(
   boxPaddings: Record<string, { padTop: number; padBottom: number }>,
   coverAudit?: AdaptiveLayoutMetrics['coverAudit'],
   audit?: EditorialGeometricAudit,
-  extra?: { displayedLineupCount?: number; displayedOverflowCount?: number }
+  extra?: {
+    displayedLineupCount?: number;
+    displayedOverflowCount?: number;
+    artBannerHeight?: number;
+    lineupToSoundtrackGap?: number;
+  }
 ): DayDigestLayoutMetrics {
   const base = buildLayoutMetrics(sections, boxPaddings, coverAudit, audit);
   return {

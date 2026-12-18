@@ -5,7 +5,6 @@ import {
   DISPLAY_FONT,
   ED_H,
   ED_W,
-  MAGAZINE_DIGEST_HEADER_H,
   buildDayDigestMetrics,
   buildMvpCameos,
   drawDayMvpAvatarGroup,
@@ -22,6 +21,7 @@ import {
   edTruncate,
   edWrap,
   fillRoundedRect,
+  measureMagazineMasthead,
   resolveDayVisualKind,
   resolveMagazineFocalY,
   type BoxRect,
@@ -64,7 +64,10 @@ export function drawDayDigestMagazine(
   const visual = resolveDayVisualKind(d, assets);
   const cameos = buildMvpCameos(d, assets);
 
-  // ==================== PASS 1: MEASURE HEADLINE & BOTTOM SPREAD ====================
+  // ==================== PASS 1: BOTTOM-UP MEASURE HEADLINE & SPREAD ====================
+  const mastLayout = measureMagazineMasthead(c, 'TABLETOP');
+  const headerBottomY = mastLayout.headerBottomY;
+
   let hlSize = 52;
   let hlF = edFont(DISPLAY_FONT, hlSize, 800);
   let hlLines = edWrap(c, d.headline, CW, hlF, { maxLines: 2 });
@@ -84,40 +87,44 @@ export function drawDayDigestMagazine(
     }
   }
   const hlM = edMeasureLines(c, hlLines, hlF, 1.12);
+  const hlTopPad = 24;
+  const hlBotPad = 30;
+  const headlineBandH = hlTopPad + hlM.height + hlBotPad;
 
   const buildSpreadMeasures = (compact: boolean) => {
-    // 1. Left Sidebar (#EDF2F0, w = 328)
+    // 1. Left Sidebar (#EDF2F0, w = 328) — snug, zero empty gray voids
     const sbPadX = 22;
-    const sbPadY = compact ? 22 : 28;
+    const sbPadY = compact ? 20 : 26;
+    const botPad = compact ? 20 : 24;
     const sbInnerW = LEFT_W - sbPadX * 2; // 284
 
     const mvpLabF = edFont(BODY_FONT, 13.5, 800, false, 0.09);
     const mvpLabB = edMeasureBox(c, d.mvpBox.label, mvpLabF);
 
     const avatarR = compact
-      ? cameos.length === 1 ? 54 : cameos.length === 2 ? 46 : 40
-      : cameos.length === 1 ? 64 : cameos.length === 2 ? 52 : 46;
+      ? cameos.length === 1 ? 50 : cameos.length === 2 ? 44 : 38
+      : cameos.length === 1 ? 58 : cameos.length === 2 ? 50 : 44;
     const avatarBlockH = cameos.length === 2 ? Math.round(avatarR * 0.68) * 2 : avatarR * 2;
 
-    const mvpValF = edFit(c, d.mvpBox.value, sbInnerW, edFont(DISPLAY_FONT, compact ? 27 : 31, 800), 19);
+    const mvpValF = edFit(c, d.mvpBox.value, sbInnerW, edFont(DISPLAY_FONT, compact ? 26 : 30, 800), 18);
     const mvpValLines = edWrap(c, d.mvpBox.value, sbInnerW, mvpValF, { maxLines: 2 });
     const mvpValM = edMeasureLines(c, mvpValLines, mvpValF, 1.16);
 
-    const mvpSubF = edFont(BODY_FONT, compact ? 16 : 17.5, 500);
+    const mvpSubF = edFont(BODY_FONT, compact ? 15.5 : 17, 500);
     const mvpSubLines = d.mvpBox.subtext ? edWrap(c, d.mvpBox.subtext, sbInnerW, mvpSubF, { maxLines: 2 }) : [];
-    const mvpSubM = edMeasureLines(c, mvpSubLines, mvpSubF, 1.26);
+    const mvpSubM = edMeasureLines(c, mvpSubLines, mvpSubF, 1.24);
 
     const divGap = compact ? 14 : 18;
     const highLabF = edFont(BODY_FONT, 13.5, 800, false, 0.09);
     const highLabB = edMeasureBox(c, d.highlightBox.label, highLabF);
 
-    const highValF = edFit(c, d.highlightBox.value, sbInnerW, edFont(DISPLAY_FONT, compact ? 22 : 24.5, 800), 16);
+    const highValF = edFit(c, d.highlightBox.value, sbInnerW, edFont(DISPLAY_FONT, compact ? 21 : 24, 800), 16);
     const highValLines = edWrap(c, d.highlightBox.value, sbInnerW, highValF, { maxLines: 2 });
     const highValM = edMeasureLines(c, highValLines, highValF, 1.18);
 
     const highSubF = edFont(BODY_FONT, compact ? 15.5 : 17, 500);
     const highSubLines = d.highlightBox.subtext ? edWrap(c, d.highlightBox.subtext, sbInnerW, highSubF, { maxLines: 2 }) : [];
-    const highSubM = edMeasureLines(c, highSubLines, highSubF, 1.26);
+    const highSubM = edMeasureLines(c, highSubLines, highSubF, 1.24);
 
     const snapCellW = 136;
     const snapCellGap = 12;
@@ -125,16 +132,17 @@ export function drawDayDigestMagazine(
     const snapRowGap = 10;
     const snapGridH = snapCellH * 2 + snapRowGap;
 
-    const mvpSecH = mvpLabB.height + 12 + avatarBlockH + 12 + mvpValM.height + (mvpSubLines.length > 0 ? 6 + mvpSubM.height : 0);
-    const highSecH = highLabB.height + 8 + highValM.height + (highSubLines.length > 0 ? 6 + highSubM.height : 0);
+    const mvpSecH = mvpLabB.height + 14 + avatarBlockH + 14 + mvpValM.height + (mvpSubLines.length > 0 ? 6 + mvpSubM.height : 0);
+    const highSecH = highLabB.height + 10 + highValM.height + (highSubLines.length > 0 ? 6 + highSubM.height : 0);
 
-    const leftSidebarH =
-      sbPadY * 2 +
+    const leftNaturalH =
+      sbPadY +
       mvpSecH +
       divGap * 2 +
       highSecH +
       divGap * 2 +
-      snapGridH;
+      snapGridH +
+      botPad;
 
     // 2. Right Column (w = 616) — show up to 8 plays (7 with closing note)
     const sourceLineup = d.fullLineup ?? d.lineup;
@@ -143,41 +151,43 @@ export function drawDayDigestMagazine(
     const visibleLineup = sourceLineup.slice(0, maxVisibleRows);
     const displayedOverflow = Math.max(0, sourceLineup.length - visibleLineup.length);
 
-    const commSize = compact ? 24 : d.commentary.length > 105 ? 28 : 30;
+    const commSize = compact ? 23 : d.commentary.length > 105 ? 26 : 28;
     const commF = edFont(DISPLAY_FONT, commSize, 700);
-    const commLines = edWrap(c, d.commentary, RIGHT_W, commF, { maxLines: compact ? 3 : 4 });
-    const commM = edMeasureLines(c, commLines, commF, 1.3);
+    const commLines = edWrap(c, d.commentary, RIGHT_W, commF, { maxLines: compact ? 3 : d.commentary.length > 150 ? 4 : 3 });
+    const commM = edMeasureLines(c, commLines, commF, 1.28);
 
-    const lineupHeadF = edFont(BODY_FONT, 14.5, 800, false, 0.09);
+    const lineupHeadF = edFont(BODY_FONT, 14, 800, false, 0.09);
     const lineupHeadB = edMeasureBox(c, 'TABLE LINEUP', lineupHeadF);
     const count = visibleLineup.length;
     const rowStep = compact
-      ? count >= 7 ? 36 : count >= 5 ? 42 : 46
-      : count >= 7 ? 39 : count >= 5 ? 46 : 52;
-    const overflowH = displayedOverflow > 0 ? 28 : 0;
+      ? count >= 8 ? 37 : count >= 6 ? 40 : count === 5 ? 44 : 46
+      : count >= 8 ? 41 : count >= 6 ? 45 : count === 5 ? 50 : 52;
+    const overflowH = displayedOverflow > 0 ? 26 : 0;
 
-    const noteF = edFont(BODY_FONT, compact ? 16 : 17.5, 500, true);
+    const noteF = edFont(BODY_FONT, compact ? 15.5 : 17, 500, true);
     const noteLines = d.customClosingNote
       ? edWrap(c, `“${d.customClosingNote}”`, RIGHT_W - 20, noteF, { maxLines: compact ? 2 : 3 })
       : [];
-    const noteM = edMeasureLines(c, noteLines, noteF, 1.3);
+    const noteM = edMeasureLines(c, noteLines, noteF, 1.28);
 
-    const bottomStripH = 48;
-    const baseCommGap = compact ? 14 : 18;
-    const rightMinH =
+    const stGap = compact ? 18 : 22;
+    const bottomStripH = 38;
+    const baseCommGap = compact ? 16 : 22;
+    const rightNaturalH =
       commM.height +
       baseCommGap +
       lineupHeadB.height +
       10 +
       count * rowStep +
       overflowH +
-      (noteLines.length > 0 ? (compact ? 10 : 14) + noteM.height : 0) +
-      (compact ? 14 : 18) +
+      (noteLines.length > 0 ? 10 + noteM.height : 0) +
+      stGap +
       bottomStripH;
 
     return {
       sbPadX,
       sbPadY,
+      botPad,
       sbInnerW,
       mvpLabF,
       mvpLabB,
@@ -205,7 +215,7 @@ export function drawDayDigestMagazine(
       snapCellH,
       snapRowGap,
       snapGridH,
-      leftSidebarH,
+      leftNaturalH,
       visibleLineup,
       displayedOverflow,
       commF,
@@ -219,38 +229,38 @@ export function drawDayDigestMagazine(
       noteF,
       noteLines,
       noteM,
+      stGap,
       bottomStripH,
-      rightMinH,
+      rightNaturalH,
     };
   };
 
   const spreadTopPad = 30;
   const spreadBotPad = 30;
-  const hlGapTop = 10;
-  const hlPadBot = 28;
 
   let m = buildSpreadMeasures(false);
-  const rawSpreadH = Math.max(m.leftSidebarH, m.rightMinH) + spreadTopPad + spreadBotPad;
-  const idealStripH = ED_H - rawSpreadH - (MAGAZINE_DIGEST_HEADER_H + hlGapTop + hlM.height + hlPadBot);
-  const stripH = Math.max(255, Math.min(290, Math.round(idealStripH)));
-
-  const artTopY = MAGAZINE_DIGEST_HEADER_H;
-  const stripBottom = artTopY + stripH;
-  const hlTop = stripBottom + hlGapTop;
-  const heroBottomY = hlTop + hlM.height + hlPadBot;
-  const colH = ED_H - heroBottomY - spreadTopPad - spreadBotPad;
-  if (Math.max(m.leftSidebarH, m.rightMinH) > colH) {
+  const maxSpreadContentH = ED_H - spreadTopPad - spreadBotPad - headerBottomY - headlineBandH - 240;
+  if (Math.max(m.leftNaturalH, m.rightNaturalH) > maxSpreadContentH) {
     m = buildSpreadMeasures(true);
   }
 
-  // ==================== PASS 2: FLUSH HEADER + PANORAMIC VISUAL BANNER ====================
+  const colH = Math.max(m.leftNaturalH, m.rightNaturalH);
+  const bottomSpreadH = colH + spreadTopPad + spreadBotPad;
+  const heroBottomY = ED_H - bottomSpreadH;
+
+  const stripTop = headerBottomY;
+  const stripBottom = heroBottomY - headlineBandH;
+  const stripH = Math.max(180, stripBottom - stripTop);
+  const hlTop = stripBottom + hlTopPad;
+
+  // ==================== PASS 2: BREATHABLE HEADER + PANORAMIC VISUAL BANNER ====================
   c.fillStyle = PAPER_WARM;
   c.fillRect(0, 0, ED_W, ED_H);
 
   c.fillStyle = EMERALD;
   c.fillRect(0, 0, ED_W, heroBottomY);
 
-  // A. Dedicated Flush Emerald Masthead Bar (y = 0 .. 206)
+  // A. Breathable Ink-Measured Emerald Masthead Bar
   const pillLabel = `PLAY-DAY DIGEST · ${d.dateFormatted.toUpperCase()}`;
   const metaParts = [
     `${d.totalGames} PLAYS`,
@@ -260,7 +270,7 @@ export function drawDayDigestMagazine(
   const metaText = metaParts.join(' · ');
   const mast = drawMagazineMasthead(c, {
     bgColor: EMERALD,
-    headerH: MAGAZINE_DIGEST_HEADER_H,
+    headerH: headerBottomY,
     pillText: pillLabel,
     pillBg: CORAL,
     metaText,
@@ -268,14 +278,13 @@ export function drawDayDigestMagazine(
     textShadow: false,
   });
 
-  // B. Sharp-Top Panoramic Visual Strip (y = 206 .. stripBottom, 260..300px), Bottom Fade Only
-  const stripTop = artTopY;
+  // B. Panoramic Visual Strip Receiving All Remaining Top Space (~340..405px), 120px Bottom Fade
   let coverAudit: DayDigestLayoutMetrics['coverAudit'];
 
   const applyBottomFadeOnly = () => {
     c.fillStyle = 'rgba(19, 60, 50, 0.10)';
     c.fillRect(0, stripTop, ED_W, stripH);
-    const fadeH = Math.min(115, stripH);
+    const fadeH = Math.min(120, stripH);
     drawLinearFill(c, 0, stripBottom - fadeH, ED_W, fadeH, [
       [0, 'rgba(19, 60, 50, 0)'],
       [0.55, 'rgba(19, 60, 50, 0.72)'],
@@ -341,13 +350,15 @@ export function drawDayDigestMagazine(
   const colTop = heroBottomY + spreadTopPad;
   const colBottom = colTop + colH;
 
-  // Left Sidebar (#EDF2F0) — 3 balanced sections anchored cleanly top -> middle -> DAY SNAPSHOT bottom
+  // Left Sidebar (#EDF2F0) — tight natural spacing with zero blank gaps
   fillRoundedRect(c, LEFT_X, colTop, LEFT_W, colH, 20, SAGE_BG, SAGE_BORDER, 1.5);
   const leftCx = LEFT_X + Math.round(LEFT_W / 2);
-  let ly = colTop + m.sbPadY;
+  const extraLeft = Math.max(0, colH - m.leftNaturalH);
+  const perGapExtra = Math.min(14, Math.floor(extraLeft / 6));
+  let ly = colTop + m.sbPadY + Math.round(perGapExtra * 0.5);
 
   edDrawLine(c, edTruncate(c, d.mvpBox.label, m.sbInnerW, m.mvpLabF), leftCx, ly, m.mvpLabF, 'center', CORAL);
-  ly += m.mvpLabB.height + 12;
+  ly += m.mvpLabB.height + 14;
 
   const avCy = ly + Math.round(m.avatarBlockH / 2);
   drawDayMvpAvatarGroup(c, d, cameos, leftCx, avCy, m.avatarR, {
@@ -358,25 +369,26 @@ export function drawDayDigestMagazine(
     badgeBg: WHITE,
     badgeText: EMERALD,
   });
-  ly += m.avatarBlockH + 12;
+  ly += m.avatarBlockH + 14;
 
   ly += edDrawLines(c, m.mvpValLines, leftCx, ly, m.mvpValF, 'center', INK, 1.16);
   if (m.mvpSubLines.length > 0) {
-    ly += 6 + edDrawLines(c, m.mvpSubLines, leftCx, ly + 6, m.mvpSubF, 'center', MUTED, 1.26);
+    ly += 6 + edDrawLines(c, m.mvpSubLines, leftCx, ly + 6, m.mvpSubF, 'center', MUTED, 1.24);
   }
 
-  const snapGridTop = colBottom - m.sbPadY - m.snapGridH;
-  const div2Y = snapGridTop - m.divGap;
-  const extraSpace = Math.max(0, div2Y - (ly + m.divGap * 2 + m.highSecH));
-  const div1Y = ly + m.divGap + Math.round(extraSpace * 0.4);
+  const snapGridTop = colBottom - m.botPad - Math.round(perGapExtra * 0.5) - m.snapGridH;
+  const divGapCapped = Math.min(34, m.divGap + perGapExtra);
+  const div2Y = snapGridTop - divGapCapped;
+  const availHighSpan = Math.max(0, div2Y - (ly + divGapCapped + m.highSecH + divGapCapped));
+  const div1Y = ly + divGapCapped + Math.min(12, Math.round(availHighSpan * 0.3));
   drawRule(c, LEFT_X + m.sbPadX, div1Y, LEFT_X + LEFT_W - m.sbPadX, div1Y, SAGE_RULE, 1.2);
 
   let hy2 = Math.round((div1Y + div2Y - m.highSecH) / 2);
   edDrawLine(c, edTruncate(c, d.highlightBox.label, m.sbInnerW, m.highLabF), leftCx, hy2, m.highLabF, 'center', EMERALD);
-  hy2 += m.highLabB.height + 8;
+  hy2 += m.highLabB.height + 10;
   hy2 += edDrawLines(c, m.highValLines, leftCx, hy2, m.highValF, 'center', INK, 1.18);
   if (m.highSubLines.length > 0) {
-    edDrawLines(c, m.highSubLines, leftCx, hy2 + 6, m.highSubF, 'center', MUTED, 1.26);
+    edDrawLines(c, m.highSubLines, leftCx, hy2 + 6, m.highSubF, 'center', MUTED, 1.24);
   }
 
   drawRule(c, LEFT_X + m.sbPadX, div2Y, LEFT_X + LEFT_W - m.sbPadX, div2Y, SAGE_RULE, 1.2);
@@ -407,8 +419,9 @@ export function drawDayDigestMagazine(
 
   // Right Column (Commentary + TABLE LINEUP up to 8 rows + Closing Note + Soundtrack)
   let ry = colTop;
-  ry += edDrawLines(c, m.commLines, RIGHT_X, ry, m.commF, 'left', INK, 1.3);
-  const commBottomGap = Math.min(26, Math.max(m.baseCommGap, Math.round((colH - m.rightMinH) * 0.2 + m.baseCommGap)));
+  ry += edDrawLines(c, m.commLines, RIGHT_X, ry, m.commF, 'left', INK, 1.28);
+  const extraRight = Math.max(0, colH - m.rightNaturalH);
+  const commBottomGap = Math.min(28, m.baseCommGap + Math.round(extraRight * 0.15));
   ry += commBottomGap;
 
   edDrawLine(c, 'TABLE LINEUP', RIGHT_X, ry, m.lineupHeadF, 'left', CORAL);
@@ -417,8 +430,8 @@ export function drawDayDigestMagazine(
   ry += 4;
 
   const rowCount = m.visibleLineup.length;
-  const slackAfterComm = Math.max(0, colH - m.rightMinH - (commBottomGap - m.baseCommGap));
-  const maxStep = rowCount >= 7 ? 44 : rowCount >= 5 ? 52 : 62;
+  const slackAfterComm = Math.max(0, extraRight - (commBottomGap - m.baseCommGap));
+  const maxStep = rowCount >= 8 ? 46 : rowCount >= 6 ? 52 : 66;
   const extraPerRow = rowCount > 0
     ? Math.min(Math.max(0, maxStep - m.rowStep), Math.floor(slackAfterComm / (rowCount + 1)))
     : 0;
@@ -460,13 +473,15 @@ export function drawDayDigestMagazine(
   }
 
   if (m.noteLines.length > 0) {
-    const noteTop = ry + 12;
+    const noteTop = ry + 10;
     fillRoundedRect(c, RIGHT_X, noteTop, 4, m.noteM.height + 4, 2, EMERALD);
-    edDrawLines(c, m.noteLines, RIGHT_X + 16, noteTop + 2, m.noteF, 'left', MUTED, 1.3);
+    edDrawLines(c, m.noteLines, RIGHT_X + 16, noteTop + 2, m.noteF, 'left', MUTED, 1.28);
+    ry = noteTop + m.noteM.height;
   }
 
   // Bottom strip anchored flush with colBottom
   const bottomStripTop = colBottom - m.bottomStripH;
+  const lineupToSoundtrackGap = Math.max(0, Math.round(bottomStripTop - ry));
   drawRule(c, RIGHT_X, bottomStripTop, RIGHT_X + RIGHT_W, bottomStripTop, LINEUP_RULE, 1.2);
   const stripTextY = bottomStripTop + Math.round((m.bottomStripH - 18) / 2);
   const hasMusic = Boolean(d.showMusic && d.musicTitle);
@@ -499,12 +514,15 @@ export function drawDayDigestMagazine(
       mastheadWidth: mast.mastheadWidth,
       mastheadFontSize: mast.mastheadFontSize,
       mastheadTrackingRatio: mast.mastheadTrackingRatio,
+      headerBottomY: mast.headerBottomY,
       heroBottomY,
       interlocking: { leftTop: colTop, leftBottom: colBottom, rightTop: colTop, rightBottom: colBottom },
     },
     {
       displayedLineupCount: rowCount,
       displayedOverflowCount: m.displayedOverflow,
+      artBannerHeight: stripH,
+      lineupToSoundtrackGap,
     }
   );
 }

@@ -2732,8 +2732,9 @@ test('4 distinct share card styles isolate palettes, omit duplicated hero winner
       },
       measureText(text: string) {
         const size = Number(this.font.match(/([\d.]+)px/)?.[1] ?? 20);
-        const factor = this.font.includes('Montserrat') ? 0.78 : 0.48;
-        return { width: Array.from(text).length * size * factor, actualBoundingBoxAscent: size * 0.72, actualBoundingBoxDescent: size * 0.20 };
+        const isMast = this.font.includes('Montserrat');
+        const factor = isMast ? 0.85 : 0.48;
+        return { width: Array.from(text).length * size * factor, actualBoundingBoxAscent: size * 0.72, actualBoundingBoxDescent: isMast ? size * 0.02 : size * 0.20 };
       },
       ellipse(cx: number, cy: number, rx: number, ry: number) {
         const ax = tx + cx * sx, ay = ty + cy * sy, arx = rx * sx, ary = ry * sy;
@@ -2932,8 +2933,9 @@ test('2-pass adaptive layout eliminates dead gaps (<= 52px) across 2p-8p and sca
       fillRect(x: number, y: number, w: number, h: number) { checkRect('fillRect', tx + x * sx, ty + y * sy, w * sx, h * sy); },
       measureText(text: string) {
         const size = Number(this.font.match(/([\d.]+)px/)?.[1] ?? 20);
-        const factor = this.font.includes('Montserrat') ? 0.78 : 0.48;
-        return { width: Array.from(text).length * size * factor, actualBoundingBoxAscent: size * 0.72, actualBoundingBoxDescent: size * 0.20 };
+        const isMast = this.font.includes('Montserrat');
+        const factor = isMast ? 0.85 : 0.48;
+        return { width: Array.from(text).length * size * factor, actualBoundingBoxAscent: size * 0.72, actualBoundingBoxDescent: isMast ? size * 0.02 : size * 0.20 };
       },
       ellipse(cx: number, cy: number, rx: number, ry: number) {
         checkRect('ellipse', tx + (cx - rx) * sx, ty + (cy - ry) * sy, rx * 2 * sx, ry * 2 * sy);
@@ -2992,6 +2994,7 @@ test('2-pass adaptive layout eliminates dead gaps (<= 52px) across 2p-8p and sca
         assert.ok((metrics.mastheadWidth ?? 0) >= 900 && (metrics.mastheadWidth ?? 0) <= 990, `${name} ${playerCount}p mastheadWidth=${metrics.mastheadWidth} out of 900..990`);
         assert.ok((metrics.mastheadFontSize ?? 0) >= 120, `${name} ${playerCount}p mastheadFontSize=${metrics.mastheadFontSize} < 120`);
         assert.ok((metrics.mastheadTrackingRatio ?? 1) <= 0.05, `${name} ${playerCount}p mastheadTrackingRatio=${metrics.mastheadTrackingRatio} > 0.05`);
+        assert.ok((metrics.headerBottomY ?? 0) >= 215 && (metrics.headerBottomY ?? 0) <= 245, `${name} ${playerCount}p headerBottomY=${metrics.headerBottomY} out of 215..245`);
 
         const hero = metrics.sections.find((s) => s.name === 'emeraldHero');
         assert.ok(hero && hero.height >= 680 && hero.height <= 970, `Magazine ${playerCount}p emeraldHero=${hero?.height} out of 680..970`);
@@ -3029,6 +3032,7 @@ test('Magazine rebuilt 55/45 layout locks wide TABLETOP masthead, floating winne
   const avatar = { naturalWidth: 400, naturalHeight: 400 } as HTMLImageElement;
   const texts: string[] = [];
   const usedFonts: string[] = [];
+  const drawImages: number[][] = [];
   const mastChars: Array<{ ch: string; font: string }> = [];
 
   const ctx = {
@@ -3058,11 +3062,14 @@ test('Magazine rebuilt 55/45 layout locks wide TABLETOP masthead, floating winne
     fill() {},
     stroke() {},
     ellipse() {},
-    drawImage() {},
+    drawImage(...args: unknown[]) {
+      if (args.length === 9) drawImages.push(args.slice(1).map(Number));
+    },
     measureText(text: string) {
       const size = Number(ctx.font.match(/([\d.]+)px/)?.[1] ?? 20);
-      const factor = ctx.font.includes('Montserrat') ? 0.78 : 0.48;
-      return { width: Array.from(text).length * size * factor, actualBoundingBoxAscent: size * 0.72, actualBoundingBoxDescent: size * 0.2 };
+      const isMast = ctx.font.includes('Montserrat');
+      const factor = isMast ? 0.85 : 0.48;
+      return { width: Array.from(text).length * size * factor, actualBoundingBoxAscent: size * 0.72, actualBoundingBoxDescent: isMast ? size * 0.02 : size * 0.2 };
     },
     fillText(text: string) {
       texts.push(text);
@@ -3095,11 +3102,15 @@ test('Magazine rebuilt 55/45 layout locks wide TABLETOP masthead, floating winne
   assert.ok((metrics.mastheadFontSize ?? 0) >= 120, `Magazine mastheadFontSize=${metrics.mastheadFontSize} < 120`);
   assert.ok((metrics.mastheadTrackingRatio ?? 1) <= 0.05, `Magazine mastheadTrackingRatio=${metrics.mastheadTrackingRatio} > 0.05`);
   assert.ok((metrics.mastheadWidth ?? 0) >= 900 && (metrics.mastheadWidth ?? 0) <= 990, `Magazine mastheadWidth=${metrics.mastheadWidth} out of 900..990`);
+  assert.ok((metrics.headerBottomY ?? 0) >= 215 && (metrics.headerBottomY ?? 0) <= 245, `Magazine headerBottomY=${metrics.headerBottomY} out of 215..245`);
   assert.equal(usedFonts.some((f) => /JetBrains Mono|monospace/i.test(f)), false, 'Magazine must not use monospace fonts');
-  assert.equal(metrics.coverAudit?.imageRect.y, 198, 'Magazine cover must start below 198px emerald masthead');
-  assert.equal(resolveMagazineFocalY({ naturalWidth: 900, naturalHeight: 1200 } as HTMLImageElement, 'session', false), 0.9);
+  assert.equal(metrics.coverAudit?.imageRect.y, metrics.headerBottomY, 'Magazine cover must start cleanly below breathable masthead');
+  const heroCrop = drawImages.find(([, , , , , , dw]) => dw === W);
+  assert.ok(heroCrop && heroCrop[3] <= cover.naturalHeight * 0.47 + 1, `Portrait cover must cap srcH <= 47% (got ${heroCrop?.[3]})`);
+  assert.ok(heroCrop && heroCrop[1] >= cover.naturalHeight * 0.45, `Portrait cover must shift crop down past box logo (sy=${heroCrop?.[1]})`);
+  assert.equal(resolveMagazineFocalY({ naturalWidth: 900, naturalHeight: 1200 } as HTMLImageElement, 'session', false), 0.98);
   assert.equal(resolveMagazineFocalY({ naturalWidth: 900, naturalHeight: 1200 } as HTMLImageElement, 'digest', false), 0.9);
-  assert.equal(resolveMagazineFocalY({ naturalWidth: 1000, naturalHeight: 1000 } as HTMLImageElement, 'session', false), 0.6);
+  assert.equal(resolveMagazineFocalY({ naturalWidth: 1000, naturalHeight: 1000 } as HTMLImageElement, 'session', false), 0.62);
   assert.equal(resolveMagazineFocalY({ naturalWidth: 1000, naturalHeight: 1000 } as HTMLImageElement, 'digest', false), 0.58);
   assert.equal(resolveMagazineFocalY({ naturalWidth: 1600, naturalHeight: 900 } as HTMLImageElement, 'session', false), 0.5);
   assert.equal(resolveMagazineFocalY({ naturalWidth: 900, naturalHeight: 1200 } as HTMLImageElement, 'session', true), 0.5);
@@ -3222,8 +3233,9 @@ test('3-tier adaptive density handles 2p/3p/5p/8p/9p/ties/win_only/coop/260-char
       fillRect(x: number, y: number, w: number, h: number) { check('fillRect', tx + x * sx, ty + y * sy, w * sx, h * sy); },
       measureText(t: string) {
         const size = Number(this.font.match(/([\d.]+)px/)?.[1] ?? 20);
-        const factor = this.font.includes('Montserrat') ? 0.78 : 0.48;
-        return { width: Array.from(t).length * size * factor, actualBoundingBoxAscent: size * 0.72, actualBoundingBoxDescent: size * 0.2 };
+        const isMast = this.font.includes('Montserrat');
+        const factor = isMast ? 0.85 : 0.48;
+        return { width: Array.from(t).length * size * factor, actualBoundingBoxAscent: size * 0.72, actualBoundingBoxDescent: isMast ? size * 0.02 : size * 0.2 };
       },
       ellipse(cx: number, cy: number, rx: number, ry: number) {
         check('ellipse', tx + (cx - rx) * sx, ty + (cy - ry) * sy, rx * 2 * sx, ry * 2 * sy);
@@ -3316,8 +3328,9 @@ test('Rebuilt Magazine layout passes full stress matrix (2p-9p, ties, win_only, 
       fillRect(x: number, y: number, w: number, h: number) { check('fillRect', tx + x * sx, ty + y * sy, w * sx, h * sy); },
       measureText(t: string) {
         const size = Number(this.font.match(/([\d.]+)px/)?.[1] ?? 20);
-        const factor = this.font.includes('Montserrat') ? 0.78 : 0.48;
-        return { width: Array.from(t).length * size * factor, actualBoundingBoxAscent: size * 0.72, actualBoundingBoxDescent: size * 0.2 };
+        const isMast = this.font.includes('Montserrat');
+        const factor = isMast ? 0.85 : 0.48;
+        return { width: Array.from(t).length * size * factor, actualBoundingBoxAscent: size * 0.72, actualBoundingBoxDescent: isMast ? size * 0.02 : size * 0.2 };
       },
       ellipse(cx: number, cy: number, rx: number, ry: number) {
         check('ellipse', tx + (cx - rx) * sx, ty + (cy - ry) * sy, rx * 2 * sx, ry * 2 * sy);

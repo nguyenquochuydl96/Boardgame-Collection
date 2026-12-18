@@ -603,7 +603,8 @@ export function drawFullBleedCover(
   c: Ink,
   img: HTMLImageElement,
   rect: BoxRect,
-  focalY = 0.5
+  focalY = 0.5,
+  maxSourceHeightFraction?: number
 ): BoxRect {
   c.save();
   c.beginPath();
@@ -615,8 +616,16 @@ export function drawFullBleedCover(
   c.clip();
   if (img.naturalWidth > 0 && img.naturalHeight > 0) {
     const scale = Math.max(rect.w / img.naturalWidth, rect.h / img.naturalHeight);
-    const sw = rect.w / scale;
-    const sh = rect.h / scale;
+    let sw = rect.w / scale;
+    let sh = rect.h / scale;
+    if (maxSourceHeightFraction && maxSourceHeightFraction > 0 && maxSourceHeightFraction < 1) {
+      const maxSh = img.naturalHeight * maxSourceHeightFraction;
+      if (sh > maxSh) {
+        const zoom = maxSh / sh;
+        sh *= zoom;
+        sw *= zoom;
+      }
+    }
     const sx = (img.naturalWidth - sw) / 2;
     const clampedFocal = Math.max(0, Math.min(1, focalY));
     const sy = Math.max(0, Math.min(img.naturalHeight - sh, (img.naturalHeight - sh) * clampedFocal));
@@ -993,6 +1002,7 @@ export interface EditorialGeometricAudit {
   mastheadWidth?: number;
   mastheadFontSize?: number;
   mastheadTrackingRatio?: number;
+  headerBottomY?: number;
   heroBottomY?: number;
   interlocking?: {
     leftTop: number;
@@ -1025,6 +1035,7 @@ export interface AdaptiveLayoutMetrics {
   mastheadWidth?: number;
   mastheadFontSize?: number;
   mastheadTrackingRatio?: number;
+  headerBottomY?: number;
   heroBottomY?: number;
   interlocking?: {
     leftTop: number;
@@ -1077,6 +1088,7 @@ export function buildLayoutMetrics(
     mastheadWidth: audit?.mastheadWidth,
     mastheadFontSize: audit?.mastheadFontSize,
     mastheadTrackingRatio: audit?.mastheadTrackingRatio,
+    headerBottomY: audit?.headerBottomY,
     heroBottomY: audit?.heroBottomY,
     interlocking: audit?.interlocking,
     runnersBoxWidth: audit?.runnersBoxWidth,
@@ -1345,9 +1357,69 @@ export function resolveMagazineFocalY(
   if (isPhoto) return 0.5;
   const aspect = img.naturalHeight > 0 ? img.naturalWidth / img.naturalHeight : 1;
   if (mode === 'session') {
-    return aspect < 0.85 ? 0.9 : aspect <= 1.15 ? 0.6 : 0.5;
+    return aspect < 0.85 ? 0.98 : aspect <= 1.15 ? 0.62 : 0.5;
   }
   return aspect < 0.85 ? 0.9 : aspect <= 1.15 ? 0.58 : 0.5;
+}
+
+export interface MeasuredMastheadLayout {
+  size: number;
+  width: number;
+  trackingRatio: number;
+  inkTop: number;
+  baselineY: number;
+  inkBottom: number;
+  pillTop: number;
+  pillH: number;
+  yCenter: number;
+  pillBottom: number;
+  headerBottomY: number;
+}
+
+export function measureMagazineMasthead(c: Ink, wordmark = 'TABLETOP'): MeasuredMastheadLayout {
+  const trackingRatio = 0.03;
+  let size = 136;
+  let mastF = edFont(MASTHEAD_FONT, size, 800, false, trackingRatio);
+  let mastM = measureTrackedText(c, wordmark, mastF);
+  while (mastM.width > 965 && size > 120) {
+    size -= 1;
+    mastF = edFont(MASTHEAD_FONT, size, 800, false, trackingRatio);
+    mastM = measureTrackedText(c, wordmark, mastF);
+  }
+
+  edSet(c, edFont(MASTHEAD_FONT, size, 800, false, 0));
+  const raw = c.measureText(wordmark);
+  const inkAscent =
+    Number.isFinite(raw.actualBoundingBoxAscent) && raw.actualBoundingBoxAscent > 0
+      ? raw.actualBoundingBoxAscent
+      : size * 0.72;
+  const inkDescent =
+    Number.isFinite(raw.actualBoundingBoxDescent) && raw.actualBoundingBoxDescent >= 0
+      ? raw.actualBoundingBoxDescent
+      : size * 0.02;
+
+  const inkTop = 42;
+  const baselineY = Math.round(inkTop + inkAscent);
+  const inkBottom = Math.round(baselineY + inkDescent);
+  const pillTop = inkBottom + 28;
+  const pillH = 38;
+  const yCenter = pillTop + Math.round(pillH / 2);
+  const pillBottom = pillTop + pillH;
+  const headerBottomY = pillBottom + 28;
+
+  return {
+    size,
+    width: Math.round(mastM.width),
+    trackingRatio,
+    inkTop,
+    baselineY,
+    inkBottom,
+    pillTop,
+    pillH,
+    yCenter,
+    pillBottom,
+    headerBottomY,
+  };
 }
 
 export function drawMagazineMasthead(
@@ -1364,30 +1436,21 @@ export function drawMagazineMasthead(
   }
 ): { mastheadWidth: number; mastheadFontSize: number; mastheadTrackingRatio: number; headerBottomY: number } {
   const padX = options.padX ?? 52;
-  const headerH = options.headerH ?? MAGAZINE_DIGEST_HEADER_H;
   const wordmark = options.wordmark ?? 'TABLETOP';
-  const trackingRatio = 0.03;
   const ivory = '#FAF9F6';
+
+  const m = measureMagazineMasthead(c, wordmark);
+  const headerH = options.headerH ?? m.headerBottomY;
 
   if (options.bgColor) {
     c.fillStyle = options.bgColor;
     c.fillRect(0, 0, ED_W, headerH);
   }
 
-  let size = 156;
-  let mastF = edFont(MASTHEAD_FONT, size, 800, false, trackingRatio);
-  let mastM = measureTrackedText(c, wordmark, mastF);
-  while (mastM.width > 976 && size > 120) {
-    size -= 1;
-    mastF = edFont(MASTHEAD_FONT, size, 800, false, trackingRatio);
-    mastM = measureTrackedText(c, wordmark, mastF);
-  }
-
   const glyphs = Array.from(wordmark);
-  const trackingPx = size * trackingRatio;
-  const baselineY = 36 + Math.round(size * 0.68);
+  const trackingPx = m.size * m.trackingRatio;
   c.save();
-  edSet(c, edFont(MASTHEAD_FONT, size, 800, false, 0));
+  edSet(c, edFont(MASTHEAD_FONT, m.size, 800, false, 0));
   c.fillStyle = ivory;
   c.textAlign = 'left';
   c.textBaseline = 'alphabetic';
@@ -1395,24 +1458,21 @@ export function drawMagazineMasthead(
     c.shadowColor = 'rgba(0, 0, 0, 0.22)';
     c.shadowBlur = 6;
   }
-  let cursorX = ED_W / 2 - mastM.width / 2;
+  let cursorX = ED_W / 2 - m.width / 2;
   for (const ch of glyphs) {
-    c.fillText(ch, cursorX, baselineY);
+    c.fillText(ch, cursorX, m.baselineY);
     cursorX += c.measureText(ch).width + trackingPx;
   }
   c.restore();
 
-  const yCenter = 168;
-  const pillH = 36;
-  const pillPadX = 20;
-  const pillY = yCenter - Math.round(pillH / 2);
+  const pillPadX = 22;
   const pillF = edFont(BODY_FONT, 16, 700, false, 0.04);
   const pillM = edMeasureBox(c, options.pillText, pillF);
   const pillW = Math.min(480, Math.ceil(pillM.width) + pillPadX * 2);
-  fillRoundedRect(c, padX, pillY, pillW, pillH, 18, options.pillBg);
+  fillRoundedRect(c, padX, m.pillTop, pillW, m.pillH, 19, options.pillBg);
   const dispPill = edTruncate(c, options.pillText, pillW - pillPadX, pillF);
   const dispPillB = edMeasureBox(c, dispPill, pillF);
-  edDrawLine(c, dispPill, padX + Math.round(pillW / 2), yCenter - Math.round(dispPillB.height / 2), pillF, 'center', '#FFFFFF');
+  edDrawLine(c, dispPill, padX + Math.round(pillW / 2), m.yCenter - Math.round(dispPillB.height / 2), pillF, 'center', '#FFFFFF');
 
   const metaMaxW = Math.max(180, ED_W - padX * 2 - pillW - 60);
   const metaF = edFit(c, options.metaText, metaMaxW, edFont(BODY_FONT, 16, 700, false, 0.04), 11.5);
@@ -1423,19 +1483,19 @@ export function drawMagazineMasthead(
     c.shadowColor = 'rgba(0, 0, 0, 0.28)';
     c.shadowBlur = 4;
   }
-  edDrawLine(c, dispMeta, ED_W - padX, yCenter - Math.round(metaB.height / 2), metaF, 'right', ivory);
+  edDrawLine(c, dispMeta, ED_W - padX, m.yCenter - Math.round(metaB.height / 2), metaF, 'right', ivory);
   c.restore();
 
   const lineStart = padX + pillW + 22;
   const lineEnd = ED_W - padX - metaB.width - 22;
   if (lineEnd - lineStart >= 40) {
-    drawRule(c, lineStart, yCenter, lineEnd, yCenter, 'rgba(255, 255, 255, 0.42)', 1.5);
+    drawRule(c, lineStart, m.yCenter, lineEnd, m.yCenter, 'rgba(255, 255, 255, 0.42)', 1.5);
   }
 
   return {
-    mastheadWidth: Math.round(mastM.width),
-    mastheadFontSize: size,
-    mastheadTrackingRatio: trackingRatio,
+    mastheadWidth: m.width,
+    mastheadFontSize: m.size,
+    mastheadTrackingRatio: m.trackingRatio,
     headerBottomY: headerH,
   };
 }

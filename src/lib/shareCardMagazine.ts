@@ -6,7 +6,6 @@ import {
   DISPLAY_FONT,
   ED_H,
   ED_W,
-  MAGAZINE_SESSION_HEADER_H,
   buildLayoutMetrics,
   computeMatchVitals,
   drawCircularAvatar,
@@ -375,7 +374,6 @@ export function drawMagazine(
   const metaText = metaParts.join(' · ');
   const mast = drawMagazineMasthead(c, {
     bgColor: EMERALD_DEEP,
-    headerH: MAGAZINE_SESSION_HEADER_H,
     pillText: issueLabel,
     pillBg: CORAL,
     metaText,
@@ -383,17 +381,20 @@ export function drawMagazine(
     textShadow: false,
   });
 
-  // B. Full-Bleed Artwork Strictly Below Header (y = 198 .. heroBottomY)
+  // B. Full-Bleed Artwork Strictly Below Breathable Header
   const artTopY = mast.headerBottomY;
   const artH = Math.max(180, heroBottomY - artTopY);
   let coverAudit: AdaptiveLayoutMetrics['coverAudit'];
   if (hasImage && img) {
     const artRect: BoxRect = { x: 0, y: artTopY, w: ED_W, h: artH };
-    drawFullBleedCover(c, img, artRect, resolveMagazineFocalY(img, 'session', photo));
+    const imgAspect = img.naturalHeight > 0 ? img.naturalWidth / img.naturalHeight : 1;
+    const maxSrcFrac = !photo && imgAspect < 0.85 ? 0.47 : undefined;
+    drawFullBleedCover(c, img, artRect, resolveMagazineFocalY(img, 'session', photo), maxSrcFrac);
     c.fillStyle = 'rgba(15, 51, 42, 0.08)';
     c.fillRect(0, artTopY, ED_W, artH);
-    drawLinearFill(c, 0, artTopY, ED_W, 62, [
-      [0, 'rgba(15, 51, 42, 0.98)'],
+    drawLinearFill(c, 0, artTopY, ED_W, 96, [
+      [0, 'rgba(15, 51, 42, 1)'],
+      [0.35, 'rgba(15, 51, 42, 0.72)'],
       [1, 'rgba(15, 51, 42, 0)'],
     ]);
     const scrimTop = Math.max(artTopY, heroBottomY - 260);
@@ -630,6 +631,7 @@ export function drawMagazine(
       mastheadWidth: mast.mastheadWidth,
       mastheadFontSize: mast.mastheadFontSize,
       mastheadTrackingRatio: mast.mastheadTrackingRatio,
+      headerBottomY: mast.headerBottomY,
       heroBottomY,
       runnersBoxWidth: RIGHT_W,
       winnerHero: winnerAudit.winnerHero,

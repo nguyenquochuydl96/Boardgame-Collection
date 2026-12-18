@@ -509,12 +509,13 @@ function createInstrumentedCanvasContext() {
     },
     measureText(text: string) {
       const size = parseFontSize(currentFont);
-      const factor = currentFont.includes('Montserrat') ? 0.78 : 0.56;
+      const isMast = currentFont.includes('Montserrat');
+      const factor = isMast ? 0.85 : 0.56;
       const w = Array.from(text).length * size * factor;
       return {
         width: w,
-        actualBoundingBoxAscent: size * 0.78,
-        actualBoundingBoxDescent: size * 0.22,
+        actualBoundingBoxAscent: isMast ? size * 0.72 : size * 0.78,
+        actualBoundingBoxDescent: isMast ? size * 0.02 : size * 0.22,
         actualBoundingBoxLeft: 0,
         actualBoundingBoxRight: w,
       } as TextMetrics;
@@ -956,9 +957,10 @@ test('Editorial Day Digest styles (Magazine, Poster, Blueprint) satisfy strict g
         assert.ok((metrics.mastheadFontSize ?? 0) >= 120, `${style}/${sc.name}: mastheadFontSize=${metrics.mastheadFontSize} < 120`);
         assert.ok((metrics.mastheadTrackingRatio ?? 1) <= 0.05, `${style}/${sc.name}: mastheadTrackingRatio=${metrics.mastheadTrackingRatio} > 0.05`);
         assert.equal(mock.usedFonts.some((f) => /JetBrains Mono|monospace/i.test(f)), false, `${style}/${sc.name}: Magazine must not use monospace fonts`);
+        assert.ok((metrics.headerBottomY ?? 0) >= 215 && (metrics.headerBottomY ?? 0) <= 245, `${style}/${sc.name}: headerBottomY=${metrics.headerBottomY} out of 215..245`);
         if (metrics.coverAudit) {
-          assert.equal(metrics.coverAudit.imageRect.y, 208, `${style}/${sc.name}: cover strip must start at y=208`);
-          assert.ok(metrics.coverAudit.imageRect.h >= 255 && metrics.coverAudit.imageRect.h <= 290, `${style}/${sc.name}: panoramic strip h=${metrics.coverAudit.imageRect.h} out of 255..290`);
+          assert.equal(metrics.coverAudit.imageRect.y, metrics.headerBottomY, `${style}/${sc.name}: cover strip must start at headerBottomY`);
+          assert.ok(metrics.coverAudit.imageRect.h >= 240, `${style}/${sc.name}: panoramic strip h=${metrics.coverAudit.imageRect.h} < 240`);
         }
       } else {
         assert.ok((metrics.mastheadWidth ?? 0) >= 880, `${style}/${sc.name}: mastheadWidth=${metrics.mastheadWidth} < 880`);
@@ -1004,6 +1006,8 @@ test('Day Digest Magazine displays up to 8 lineup rows (7 with note) while keepi
   assert.deepEqual(mock8.violations, []);
   assert.equal(metrics8.displayedLineupCount, 8);
   assert.equal(metrics8.displayedOverflowCount, 0);
+  assert.ok((metrics8.artBannerHeight ?? 0) >= 330, `8-game artBannerHeight=${metrics8.artBannerHeight} < 330`);
+  assert.ok((metrics8.lineupToSoundtrackGap ?? 999) <= 36, `8-game lineupToSoundtrackGap=${metrics8.lineupToSoundtrackGap} > 36`);
   assert.ok(metrics8.bottomY <= 1340, `8-game bottomY=${metrics8.bottomY} > 1340`);
 
   const data8WithNote = buildDayDigestData('2026-12-15', day8, {
