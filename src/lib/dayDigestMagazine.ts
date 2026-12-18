@@ -8,12 +8,11 @@ import {
   MONO_FONT,
   buildDayDigestMetrics,
   buildMvpCameos,
-  drawDayGalleryCovers,
+  drawBlurredBackdrop,
+  drawCoverInRect,
   drawDayMvpAvatarGroup,
-  drawDayOfflinePlaques,
-  drawDayPhotoFrame,
+  drawLinearFill,
   drawRule,
-  drawVinylAndEqualizer,
   edDrawLine,
   edDrawLines,
   edFit,
@@ -25,570 +24,451 @@ import {
   edWrap,
   fillRoundedRect,
   fitCoverBox,
-  drawCoverInRect,
   resolveDayVisualKind,
-  solveDayVerticalBudget,
   type BoxRect,
   type DayDigestLayoutMetrics,
   type DayDigestRenderAssets,
   type LayoutSectionBox,
 } from './dayDigestEditorial';
 
-const BG = '#FFFFFF';
 const EMERALD = '#133C32';
 const EMERALD_DARK = '#0D2B24';
-const EMERALD_BORDER = '#255B4D';
 const CORAL = '#E8503A';
-const CORAL_SOFT = '#FFF1EE';
-const CORAL_BORDER = '#F8CFC7';
-const INK = '#111111';
-const MUTED = '#52525B';
-const CARD_BG = '#F4F7F6';
-const ROW_BORDER = '#D4DDD9';
-const FOOTER_RULE = '#E4EAE7';
-const MINT = '#A7C4BC';
+const PAPER_WARM = '#FAF9F6';
+const SAGE_BG = '#EDF2F0';
+const SAGE_BORDER = '#D9E2DE';
+const SAGE_RULE = '#D5DFDB';
+const LINEUP_RULE = '#DCE3E0';
+const ROW_DIVIDER = '#EAEFED';
+const INK = '#141917';
+const MUTED = '#525B57';
+const INDEX_GRAY = '#8B9590';
+const WHITE = '#FFFFFF';
 const GREEN = '#166534';
 
-const PAD_X = 56;
-const CW = ED_W - PAD_X * 2; // 968
+const PAD_X = 52;
+const CW = ED_W - PAD_X * 2; // 976
+const LEFT_X = PAD_X; // 52
+const LEFT_W = 328;
+const COL_GAP = 32;
+const RIGHT_X = LEFT_X + LEFT_W + COL_GAP; // 412
+const RIGHT_W = ED_W - PAD_X - RIGHT_X; // 616
 
-interface AwardTextMeasure {
-  labelFont: ReturnType<typeof edFont>;
-  labelBox: { width: number; height: number };
-  valFont: ReturnType<typeof edFont>;
-  valLines: string[];
-  valM: ReturnType<typeof edMeasureLines>;
-  subFont: ReturnType<typeof edFont>;
-  subLines: string[];
-  subM: ReturnType<typeof edMeasureLines>;
-  totalTextH: number;
-}
-
-function measureAwardContent(
-  c: Ink,
-  box: DayDigestData['mvpBox'],
-  textW: number,
-  maxValLines = 2,
-  valSizeStart = 30
-): AwardTextMeasure {
-  const labelFont = edFont(MONO_FONT, 12, 700, false, 0.09);
-  const labelBox = edMeasureBox(c, box.label, labelFont);
-
-  let valFont = edFont(DISPLAY_FONT, valSizeStart, 800);
-  let valLines = edWrap(c, box.value, textW, valFont, { maxLines: maxValLines });
-  while (valLines.length > 1 && valFont.size > 20 && edWidth(c, box.value, valFont) > textW * 1.45) {
-    valFont = { ...valFont, size: valFont.size - 2 };
-    valLines = edWrap(c, box.value, textW, valFont, { maxLines: maxValLines });
-  }
-  const valM = edMeasureLines(c, valLines, valFont, 1.15);
-
-  const subFont = edFont(BODY_FONT, 17, 600);
-  const subLines = box.subtext ? edWrap(c, box.subtext, textW, subFont, { maxLines: 2 }) : [];
-  const subM = edMeasureLines(c, subLines, subFont, 1.24);
-
-  const totalTextH = labelBox.height + 10 + valM.height + (subLines.length > 0 ? 8 + subM.height : 0);
-  return { labelFont, labelBox, valFont, valLines, valM, subFont, subLines, subM, totalTextH };
-}
-
-function drawMagazineMvpCard(
-  c: Ink,
-  d: DayDigestData,
-  cameos: ReturnType<typeof buildMvpCameos>,
-  rect: BoxRect,
-  compact: boolean
-): { padTop: number; padBottom: number } {
-  fillRoundedRect(c, rect.x, rect.y, rect.w, rect.h, 14, BG);
-
-  const padX = 20;
-  const maxR = compact ? 34 : cameos.length === 2 ? 46 : 56;
-  const avatarR = Math.min(maxR, Math.max(30, Math.floor((rect.h - 32) / 2)));
-  const avatarSpan = cameos.length === 2 ? Math.round(avatarR * 2.55) : avatarR * 2;
-  const gapAvatarText = 16;
-  const textX = rect.x + padX + avatarSpan + gapAvatarText;
-  const textW = Math.max(120, rect.x + rect.w - padX - textX);
-
-  const tm = measureAwardContent(c, d.mvpBox, textW, 2, compact ? 25 : 30);
-  const actualAvatarH = cameos.length === 2 ? Math.round(avatarR * 1.68) : avatarR * 2;
-  const contentH = Math.max(d.mvpHonourees.length > 0 ? actualAvatarH : avatarR * 2, tm.totalTextH);
-  const padV = Math.max(12, Math.round((rect.h - contentH) / 2));
-
-  const avatarCx = rect.x + padX + Math.round(avatarSpan / 2);
-  const avatarCy = rect.y + Math.round(rect.h / 2);
-  drawDayMvpAvatarGroup(c, d, cameos, avatarCx, avatarCy, avatarR, {
-    ringColor: CORAL,
-    ringWidth: 3,
-    bgColor: EMERALD,
-    textColor: '#FFFFFF',
-    badgeBg: CARD_BG,
-    badgeText: EMERALD,
-  });
-
-  const textTop = rect.y + Math.round((rect.h - tm.totalTextH) / 2);
-  const pillW = Math.min(textW, tm.labelBox.width + 18);
-  fillRoundedRect(c, textX, textTop, pillW, tm.labelBox.height + 8, 6, CORAL_SOFT, CORAL_BORDER, 1);
-  edDrawLine(c, edTruncate(c, d.mvpBox.label, textW - 14, tm.labelFont), textX + 9, textTop + 4, tm.labelFont, 'left', CORAL);
-
-  let curY = textTop + tm.labelBox.height + 14;
-  curY += edDrawLines(c, tm.valLines, textX, curY, tm.valFont, 'left', INK, 1.15);
-  if (tm.subLines.length > 0) {
-    edDrawLines(c, tm.subLines, textX, curY + 6, tm.subFont, 'left', MUTED, 1.24);
-  }
-
-  return { padTop: padV, padBottom: Math.max(12, rect.h - padV - contentH) };
-}
-
-function drawMagazineHighlightCard(
-  c: Ink,
-  d: DayDigestData,
-  rect: BoxRect,
-  compact: boolean
-): { padTop: number; padBottom: number } {
-  fillRoundedRect(c, rect.x, rect.y, rect.w, rect.h, 14, BG);
-  const padX = 22;
-  const textW = rect.w - padX * 2;
-  const tm = measureAwardContent(c, d.highlightBox, textW, 2, compact ? 24 : 29);
-  const contentH = tm.totalTextH + 6;
-  const padV = Math.max(12, Math.round((rect.h - contentH) / 2));
-
-  const pillW = Math.min(textW, tm.labelBox.width + 18);
-  const pillTop = rect.y + padV;
-  fillRoundedRect(c, rect.x + padX, pillTop, pillW, tm.labelBox.height + 8, 6, '#EAF3F0');
-  edDrawLine(
-    c,
-    edTruncate(c, d.highlightBox.label, textW - 14, tm.labelFont),
-    rect.x + padX + 9,
-    pillTop + 4,
-    tm.labelFont,
-    'left',
-    EMERALD
-  );
-
-  let curY = pillTop + tm.labelBox.height + 14;
-  curY += edDrawLines(c, tm.valLines, rect.x + padX, curY, tm.valFont, 'left', INK, 1.15);
-  if (tm.subLines.length > 0) {
-    edDrawLines(c, tm.subLines, rect.x + padX, curY + 6, tm.subFont, 'left', MUTED, 1.24);
-  }
-
-  return { padTop: padV, padBottom: Math.max(12, rect.h - padV - contentH) };
-}
-
-/** Style 2: Magazine — High-contrast Emerald & White Glossy Editorial with 2-Pass Adaptive Solver. */
+/** Style 2: Magazine — Full-Bleed Emerald 44/56 Cover Header + Equal-Height Asymmetric 2-Col Spread. */
 export function drawDayDigestMagazine(
   c: Ink,
   d: DayDigestData,
   assets: DayDigestRenderAssets = { tablePhoto: null, covers: [] }
 ): DayDigestLayoutMetrics {
-  c.fillStyle = BG;
-  c.fillRect(0, 0, ED_W, ED_H);
-
   const visual = resolveDayVisualKind(d, assets);
   const cameos = buildMvpCameos(d, assets);
-  const isInterlocking = visual.kind === 'interlocking';
 
-  // ==================== A. MASTHEAD ("TABLETOP") ====================
+  // ==================== PASS 1: MEASURE BOTTOM 2-COL SPREAD ====================
+  const buildSpreadMeasures = (compact: boolean) => {
+    // 1. Left Sidebar (#EDF2F0, w = 328)
+    const sbPadX = 22;
+    const sbPadY = compact ? 18 : 22;
+    const sbInnerW = LEFT_W - sbPadX * 2; // 284
+
+    const mvpLabF = edFont(MONO_FONT, 13, 800, false, 0.08);
+    const mvpLabB = edMeasureBox(c, d.mvpBox.label, mvpLabF);
+
+    const avatarR = compact
+      ? cameos.length === 1 ? 46 : cameos.length === 2 ? 44 : 38
+      : cameos.length === 1 ? 56 : cameos.length === 2 ? 52 : 46;
+    const avatarBlockH = cameos.length === 2 ? Math.round(avatarR * 0.68) * 2 : avatarR * 2;
+
+    const mvpValF = edFit(c, d.mvpBox.value, sbInnerW, edFont(DISPLAY_FONT, compact ? 26 : 30, 800), 18);
+    const mvpValLines = edWrap(c, d.mvpBox.value, sbInnerW, mvpValF, { maxLines: 2 });
+    const mvpValM = edMeasureLines(c, mvpValLines, mvpValF, 1.16);
+
+    const mvpSubF = edFont(BODY_FONT, compact ? 16 : 18, 500);
+    const mvpSubLines = d.mvpBox.subtext ? edWrap(c, d.mvpBox.subtext, sbInnerW, mvpSubF, { maxLines: 2 }) : [];
+    const mvpSubM = edMeasureLines(c, mvpSubLines, mvpSubF, 1.26);
+
+    const divGap = compact ? 14 : 18;
+    const highLabF = edFont(MONO_FONT, 13, 800, false, 0.08);
+    const highLabB = edMeasureBox(c, d.highlightBox.label, highLabF);
+
+    const highValF = edFit(c, d.highlightBox.value, sbInnerW, edFont(DISPLAY_FONT, compact ? 22 : 24, 800), 16);
+    const highValLines = edWrap(c, d.highlightBox.value, sbInnerW, highValF, { maxLines: 2 });
+    const highValM = edMeasureLines(c, highValLines, highValF, 1.18);
+
+    const highSubF = edFont(BODY_FONT, compact ? 16 : 18, 500);
+    const highSubLines = d.highlightBox.subtext ? edWrap(c, d.highlightBox.subtext, sbInnerW, highSubF, { maxLines: 2 }) : [];
+    const highSubM = edMeasureLines(c, highSubLines, highSubF, 1.26);
+
+    const statStr = `${d.uniqueGamesCount} ${d.uniqueGamesCount === 1 ? 'GAME' : 'GAMES'} · ${d.uniquePlayersCount} ${d.uniquePlayersCount === 1 ? 'PLAYER' : 'PLAYERS'}`;
+    const statF = edFont(MONO_FONT, 14, 700, false, 0.06);
+    const statB = edMeasureBox(c, statStr, statF);
+
+    const leftSidebarH =
+      sbPadY * 2 +
+      mvpLabB.height +
+      12 +
+      avatarBlockH +
+      12 +
+      mvpValM.height +
+      (mvpSubLines.length > 0 ? 6 + mvpSubM.height : 0) +
+      divGap * 2 +
+      highLabB.height +
+      8 +
+      highValM.height +
+      (highSubLines.length > 0 ? 6 + highSubM.height : 0) +
+      divGap * 2 +
+      statB.height;
+
+    // 2. Right Column (w = 616)
+    const commF = edFont(DISPLAY_FONT, compact ? 22 : 26, 700);
+    const commLines = edWrap(c, d.commentary, RIGHT_W, commF, { maxLines: compact ? 3 : 4 });
+    const commM = edMeasureLines(c, commLines, commF, 1.32);
+
+    const lineupHeadF = edFont(MONO_FONT, 14, 800, false, 0.08);
+    const lineupHeadB = edMeasureBox(c, 'TABLE LINEUP', lineupHeadF);
+    const rowStep = compact ? 42 : d.lineup.length >= 4 ? 46 : 52;
+    const overflowH = d.overflowCount > 0 ? 26 : 0;
+
+    const noteF = edFont(BODY_FONT, compact ? 16 : 17, 500, true);
+    const noteLines = d.customClosingNote
+      ? edWrap(c, `“${d.customClosingNote}”`, RIGHT_W - 20, noteF, { maxLines: compact ? 2 : 3 })
+      : [];
+    const noteM = edMeasureLines(c, noteLines, noteF, 1.3);
+
+    const bottomStripH = 44;
+    const rightMinH =
+      commM.height +
+      (compact ? 14 : 18) +
+      lineupHeadB.height +
+      10 +
+      d.lineup.length * rowStep +
+      overflowH +
+      (noteLines.length > 0 ? (compact ? 10 : 14) + noteM.height : 0) +
+      (compact ? 14 : 18) +
+      bottomStripH;
+
+    return {
+      sbPadX,
+      sbPadY,
+      sbInnerW,
+      mvpLabF,
+      mvpLabB,
+      avatarR,
+      avatarBlockH,
+      mvpValF,
+      mvpValLines,
+      mvpValM,
+      mvpSubF,
+      mvpSubLines,
+      mvpSubM,
+      divGap,
+      highLabF,
+      highLabB,
+      highValF,
+      highValLines,
+      highValM,
+      highSubF,
+      highSubLines,
+      highSubM,
+      statStr,
+      statF,
+      statB,
+      leftSidebarH,
+      commF,
+      commLines,
+      commM,
+      lineupHeadF,
+      lineupHeadB,
+      rowStep,
+      overflowH,
+      noteF,
+      noteLines,
+      noteM,
+      bottomStripH,
+      rightMinH,
+    };
+  };
+
+  let m = buildSpreadMeasures(false);
+  if (Math.max(m.leftSidebarH, m.rightMinH) + 68 > 760) {
+    m = buildSpreadMeasures(true);
+  }
+
+  const colH = Math.min(710, Math.max(m.leftSidebarH, m.rightMinH));
+  const spreadTopPad = 32;
+  const spreadBotPad = 32;
+  const spreadH = colH + spreadTopPad + spreadBotPad;
+  const heroBottomY = ED_H - spreadH;
+
+  // ==================== PASS 2: FULL-BLEED EMERALD COVER HEADER ====================
+  c.fillStyle = PAPER_WARM;
+  c.fillRect(0, 0, ED_W, ED_H);
+
+  c.fillStyle = EMERALD;
+  c.fillRect(0, 0, ED_W, heroBottomY);
+
+  // A. Masthead ("TABLETOP")
   const mastTop = 24;
-  let mastSize = 166;
+  let mastSize = 180;
   let mastF = edFont(DISPLAY_FONT, mastSize, 900, false, 0.02);
-  while (mastSize > 118 && edWidth(c, 'TABLETOP', mastF) > 940) {
+  while (mastSize < 248 && edWidth(c, 'TABLETOP', mastF) < 920) {
+    mastSize += 2;
+    mastF = edFont(DISPLAY_FONT, mastSize, 900, false, 0.02);
+  }
+  while (mastSize > 118 && edWidth(c, 'TABLETOP', mastF) > 965) {
     mastSize -= 2;
     mastF = edFont(DISPLAY_FONT, mastSize, 900, false, 0.02);
   }
+  const mastheadWidth = Math.round(edWidth(c, 'TABLETOP', mastF));
   const mastBox = edMeasureBox(c, 'TABLETOP', mastF);
-  edDrawLine(c, 'TABLETOP', ED_W / 2, mastTop, mastF, 'center', INK);
+  edDrawLine(c, 'TABLETOP', ED_W / 2, mastTop, mastF, 'center', WHITE);
 
   const metaY = mastTop + mastBox.height + 10;
-  const pillFont = edFont(MONO_FONT, 12, 700, false, 0.08);
-  const pillLabel = `DAY DIGEST · ${d.dateFormatted.toUpperCase()}`;
-  const pillM = edMeasureBox(c, pillLabel, pillFont);
-  const pillW = Math.min(420, pillM.width + 24);
+  const pillLabel = `PLAY-DAY DIGEST · ${d.dateFormatted.toUpperCase()}`;
+  const pillF = edFont(MONO_FONT, 12, 800, false, 0.08);
+  const pillM = edMeasureBox(c, pillLabel, pillF);
+  const pillW = Math.min(440, pillM.width + 24);
   const pillH = pillM.height + 12;
   fillRoundedRect(c, PAD_X, metaY, pillW, pillH, 6, CORAL);
-  edDrawLine(c, edTruncate(c, pillLabel, pillW - 16, pillFont), PAD_X + 12, metaY + 6, pillFont, 'left', '#FFFFFF');
+  edDrawLine(c, edTruncate(c, pillLabel, pillW - 16, pillF), PAD_X + 12, metaY + 6, pillF, 'left', WHITE);
 
   const metaParts = [
     `${d.totalGames} PLAYS`,
     d.durationFormatted ? d.durationFormatted.toUpperCase() : undefined,
-    `${d.uniquePlayersCount}P`,
     d.primaryLocation ? d.primaryLocation.toUpperCase() : undefined,
   ].filter(Boolean);
   const metaText = metaParts.join(' · ');
-  const metaMaxW = Math.max(180, CW - pillW - 18);
-  const metaF = edFit(c, metaText, metaMaxW, edFont(MONO_FONT, 13, 600, false, 0.06), 10);
-  const metaBox = edMeasureBox(c, metaText, metaF);
-  edDrawLine(
-    c,
-    edTruncate(c, metaText, metaMaxW, metaF),
-    ED_W - PAD_X,
-    metaY + Math.round((pillH - metaBox.height) / 2),
-    metaF,
-    'right',
-    MUTED
-  );
+  const metaMaxW = Math.max(180, CW - pillW - 20);
+  const metaF = edFit(c, metaText, metaMaxW, edFont(MONO_FONT, 13, 700, false, 0.06), 10);
+  const dispMeta = edTruncate(c, metaText, metaMaxW, metaF);
+  const metaB = edMeasureBox(c, dispMeta, metaF);
+  edDrawLine(c, dispMeta, ED_W - PAD_X, metaY + Math.round((pillH - metaB.height) / 2), metaF, 'right', WHITE);
 
   const mastBottom = metaY + pillH;
 
-  // ==================== B. PASS-1 MEASURE LOWER SECTIONS ====================
-  const isDenseLineup = d.lineup.length >= 4 || d.overflowCount > 0 || Boolean(d.customClosingNote);
-  const showVitalsStrip = d.lineup.length <= 3 && !d.customClosingNote;
-
-  let hlSize = d.lineup.length >= 5 ? 35 : 40;
-  let hlFont = edFont(DISPLAY_FONT, hlSize, 800);
-  let hlLines = edWrap(c, d.headline, CW, hlFont, { balanced: true, maxLines: 2 });
-  while (hlLines.length > 2 && hlSize > 28) {
+  // B. Bottom Headline inside Emerald Header (anchored 28px above heroBottomY)
+  let hlSize = 48;
+  let hlF = edFont(DISPLAY_FONT, hlSize, 800);
+  let hlLines = edWrap(c, d.headline, CW, hlF, { maxLines: 3 });
+  while (hlLines.length > 3 && hlSize > 32) {
     hlSize -= 2;
-    hlFont = edFont(DISPLAY_FONT, hlSize, 800);
-    hlLines = edWrap(c, d.headline, CW, hlFont, { balanced: true, maxLines: 2 });
+    hlF = edFont(DISPLAY_FONT, hlSize, 800);
+    hlLines = edWrap(c, d.headline, CW, hlF, { maxLines: 3 });
   }
-  const hlM = edMeasureLines(c, hlLines, hlFont, 1.15);
+  if (hlLines.length === 3 && hlSize > 38) {
+    hlSize = 38;
+    hlF = edFont(DISPLAY_FONT, hlSize, 800);
+    hlLines = edWrap(c, d.headline, CW, hlF, { maxLines: 3 });
+  }
+  const hlM = edMeasureLines(c, hlLines, hlF, 1.14);
+  const hlTop = heroBottomY - 26 - hlM.height;
+  edDrawLines(c, hlLines, PAD_X, hlTop, hlF, 'left', WHITE, 1.14);
 
-  const bandPadTop = 22;
-  const bandPadBottom = 22;
-  const bandHeadGap = 16;
-
-  // Commentary + optional Closing Note
-  const noteLen = d.customClosingNote?.length ?? 0;
-  const commFontSize = isDenseLineup ? (noteLen > 0 ? 20 : 22) : 25;
-  const commFont = edFont(BODY_FONT, commFontSize, 500);
-  const commLines = edWrap(c, d.commentary, CW - 28, commFont, { maxLines: 3 });
-  const commM = edMeasureLines(c, commLines, commFont, 1.36);
-
-  const noteFont = edFont(BODY_FONT, isDenseLineup ? 18 : 20, 600, true);
-  const noteLines = d.customClosingNote
-    ? edWrap(c, `“${d.customClosingNote}”`, CW - 28, noteFont, { maxLines: 2 })
-    : [];
-  const noteM = edMeasureLines(c, noteLines, noteFont, 1.3);
-  const dispatchPadV = 6;
-  const dispatchH =
-    dispatchPadV * 2 +
-    commM.height +
-    (noteLines.length > 0 ? 18 + noteM.height : 0);
-
-  // Vitals strip (when sparse 2-3 game day)
-  const vitalsStripH = showVitalsStrip ? 74 : 0;
-
-  // Lineup height
-  const rowCount = d.lineup.length;
-  const baseRowStep = rowCount <= 2 ? 60 : rowCount === 3 ? 54 : rowCount === 4 ? 48 : 44;
-  const lineupHeaderH = 28;
-  const overflowRowH = d.overflowCount > 0 ? 26 : 0;
-  const lineupH = lineupHeaderH + rowCount * baseRowStep + overflowRowH;
-
-  // Footer height (Soundtrack OR crisp Colophon when showMusic === false)
-  const hasMusic = Boolean(d.showMusic && d.musicTitle);
-  const footerH = hasMusic ? 68 : 48;
-
-  const awardRowH = isInterlocking ? 0 : 134;
-  const awardRowGap = isInterlocking ? 0 : 16;
-
-  const numGaps = showVitalsStrip ? 5 : 4;
-  const fixedNonVisualH =
-    bandPadTop +
-    hlM.height +
-    bandHeadGap +
-    awardRowGap +
-    awardRowH +
-    bandPadBottom +
-    vitalsStripH +
-    lineupH +
-    dispatchH +
-    footerH;
-
-  const budget = solveDayVerticalBudget({
-    topY: mastBottom,
-    targetBottom: ED_H - 18,
-    fixedNonVisualH,
-    numGaps,
-    minVisualH: isInterlocking ? 290 : 176,
-    maxVisualH: isInterlocking ? 436 : 364,
-    minGap: 20,
-    maxGap: 32,
-  });
-
-  const gap = budget.gap;
-  const rowStep = baseRowStep + (rowCount > 0 ? Math.min(14, Math.floor(budget.extraSlack / rowCount)) : 0);
-  const actualLineupH = lineupHeaderH + rowCount * rowStep + overflowRowH;
-
-  // ==================== C. EMERALD FEATURE BAND ====================
-  const sections: LayoutSectionBox[] = [{ name: 'masthead', top: mastTop, bottom: mastBottom, height: mastBottom - mastTop }];
-
-  const bandTop = mastBottom + gap;
-  const stageAreaH = budget.visualH;
-  const bandContentH =
-    bandPadTop +
-    hlM.height +
-    bandHeadGap +
-    stageAreaH +
-    (isInterlocking ? 0 : awardRowGap + awardRowH) +
-    bandPadBottom;
-  const bandBottom = bandTop + bandContentH;
-
-  c.fillStyle = EMERALD;
-  c.fillRect(0, bandTop, ED_W, bandContentH);
-
-  edDrawLines(c, hlLines, PAD_X, bandTop + bandPadTop, hlFont, 'left', '#FFFFFF', 1.15);
-  const stageTop = bandTop + bandPadTop + hlM.height + bandHeadGap;
-
-  let mvpAudit = { padTop: 18, padBottom: 18 };
-  let highAudit = { padTop: 18, padBottom: 18 };
+  // C. Full-Bleed Edge-to-Edge Visual Band (x = 0..1080, mastBottom + 14 .. hlTop - 20)
+  const stripTop = mastBottom + 14;
+  const stripBottom = hlTop - 20;
+  const stripH = Math.max(120, stripBottom - stripTop);
   let coverAudit: DayDigestLayoutMetrics['coverAudit'];
-  let interlockingAudit: DayDigestLayoutMetrics['interlocking'];
 
-  if (isInterlocking) {
-    const coverImg = visual.loadedCovers[0].image;
-    const leftW = 416;
-    const colGap = 24;
-    const rightW = CW - leftW - colGap;
-    const rightX = PAD_X + leftW + colGap;
-
-    const colTop = stageTop;
-    const colBottom = colTop + stageAreaH;
-
-    // Fit cover tightly with 6px white frame inside left column
-    const imgRect = fitCoverBox(coverImg, PAD_X + 6, colTop + 6, leftW - 12, stageAreaH - 12, { x: 'center', y: 'center' });
-    const frameRect = drawCoverInRect(c, coverImg, imgRect, false, {
-      borderRadius: 10,
-      borderColor: '#FFFFFF',
-      borderWidth: 6,
-      padding: 6,
-      bgColor: '#FFFFFF',
-      shadowColor: 'rgba(0,0,0,0.28)',
+  if (visual.kind === 'photo' && visual.tablePhoto) {
+    const rect: BoxRect = { x: 0, y: stripTop, w: ED_W, h: stripH };
+    drawCoverInRect(c, visual.tablePhoto, rect, true);
+    drawLinearFill(c, 0, stripTop + Math.round(stripH * 0.45), ED_W, stripH - Math.round(stripH * 0.45), [
+      [0, 'rgba(19, 60, 50, 0)'],
+      [1, 'rgba(19, 60, 50, 0.88)'],
+    ]);
+    coverAudit = { imageRect: rect, frameRect: rect };
+  } else if (visual.kind === 'gallery') {
+    const tiles = visual.loadedCovers.slice(0, 4);
+    const gapTile = 4;
+    const tileW = Math.floor((ED_W - gapTile * (tiles.length - 1)) / tiles.length);
+    tiles.forEach((tile, idx) => {
+      const tx = idx * (tileW + gapTile);
+      const tw = idx === tiles.length - 1 ? ED_W - tx : tileW;
+      const tRect: BoxRect = { x: tx, y: stripTop, w: tw, h: stripH };
+      drawCoverInRect(c, tile.image, tRect, true);
+      if (idx === 0) coverAudit = { imageRect: tRect, frameRect: tRect };
+    });
+    drawLinearFill(c, 0, stripTop + Math.round(stripH * 0.52), ED_W, stripH - Math.round(stripH * 0.52), [
+      [0, 'rgba(19, 60, 50, 0)'],
+      [1, 'rgba(19, 60, 50, 0.88)'],
+    ]);
+  } else if (visual.kind === 'interlocking' && visual.loadedCovers[0]) {
+    const singleImg = visual.loadedCovers[0].image;
+    c.fillStyle = EMERALD_DARK;
+    c.fillRect(0, stripTop, ED_W, stripH);
+    drawBlurredBackdrop(c, singleImg, 0, stripTop, ED_W, stripH, 0.36);
+    drawLinearFill(c, 0, stripTop, ED_W, stripH, [
+      [0, 'rgba(19, 60, 50, 0.42)'],
+      [0.5, 'rgba(19, 60, 50, 0.25)'],
+      [1, 'rgba(19, 60, 50, 0.82)'],
+    ]);
+    const boxRect = fitCoverBox(singleImg, PAD_X, stripTop + 10, CW, Math.max(80, stripH - 20), {
+      x: 'center',
+      y: 'center',
+    });
+    const frameRect = drawCoverInRect(c, singleImg, boxRect, false, {
+      borderRadius: 12,
+      borderColor: WHITE,
+      borderWidth: 3,
+      padding: 3,
+      bgColor: WHITE,
+      shadowColor: 'rgba(0,0,0,0.34)',
       shadowBlur: 18,
     });
-
-    const cardGap = 12;
-    if (stageAreaH >= 340) {
-      const mvpH = Math.min(156, Math.round((stageAreaH - cardGap * 2) * 0.41));
-      const highH = Math.min(130, Math.round((stageAreaH - cardGap * 2) * 0.34));
-      const rosterH = stageAreaH - cardGap * 2 - mvpH - highH;
-      mvpAudit = drawMagazineMvpCard(c, d, cameos, { x: rightX, y: colTop, w: rightW, h: mvpH }, mvpH < 152);
-      highAudit = drawMagazineHighlightCard(c, d, { x: rightX, y: colTop + mvpH + cardGap, w: rightW, h: highH }, highH < 130);
-      const ryRoster = colTop + mvpH + cardGap + highH + cardGap;
-      fillRoundedRect(c, rightX, ryRoster, rightW, rosterH, 14, BG);
-      const rLabF = edFont(MONO_FONT, 11, 700, false, 0.09);
-      const rValF = edFit(c, d.uniquePlayerNames.join(' · ') || 'The Table', rightW - 44, edFont(BODY_FONT, 16, 700), 12);
-      const rLabB = edMeasureBox(c, 'AT THE TABLE', rLabF);
-      const rValB = edMeasureBox(c, d.uniquePlayerNames.join(' · ') || 'The Table', rValF);
-      const rPad = Math.max(10, Math.round((rosterH - (rLabB.height + 6 + rValB.height)) / 2));
-      edDrawLine(c, `AT THE TABLE · ${d.uniquePlayersCount}P`, rightX + 20, ryRoster + rPad, rLabF, 'left', CORAL);
-      edDrawLine(
-        c,
-        edTruncate(c, d.uniquePlayerNames.join(' · ') || 'The Table', rightW - 40, rValF),
-        rightX + 20,
-        ryRoster + rPad + rLabB.height + 6,
-        rValF,
-        'left',
-        INK
-      );
-    } else {
-      const mvpH = Math.round((stageAreaH - cardGap) * 0.54);
-      const highH = stageAreaH - cardGap - mvpH;
-      mvpAudit = drawMagazineMvpCard(c, d, cameos, { x: rightX, y: colTop, w: rightW, h: mvpH }, stageAreaH < 320);
-      highAudit = drawMagazineHighlightCard(c, d, { x: rightX, y: colTop + mvpH + cardGap, w: rightW, h: highH }, stageAreaH < 320);
-    }
-
-    coverAudit = {
-      imageRect: imgRect,
-      frameRect,
-      leftColTop: colTop,
-      leftColBottom: colBottom,
-      rightColTop: colTop,
-      rightColBottom: colBottom,
-    };
-    interlockingAudit = { leftTop: colTop, leftBottom: colBottom, rightTop: colTop, rightBottom: colBottom };
+    coverAudit = { imageRect: boxRect, frameRect };
   } else {
-    const visualBounds: BoxRect = { x: PAD_X, y: stageTop, w: CW, h: stageAreaH };
-    if (visual.kind === 'photo' && visual.tablePhoto) {
-      const { imageRect, outerRect } = drawDayPhotoFrame(c, visual.tablePhoto, visualBounds, {
-        borderRadius: 10,
-        borderColor: '#FFFFFF',
-        borderWidth: 5,
-        padding: 5,
-        bgColor: '#FFFFFF',
-        shadowColor: 'rgba(0,0,0,0.28)',
-        shadowBlur: 16,
-      });
-      coverAudit = { imageRect, frameRect: outerRect };
-    } else if (visual.kind === 'gallery') {
-      const drawn = drawDayGalleryCovers(c, visual.loadedCovers, visualBounds, {
-        borderRadius: 8,
-        borderColor: '#FFFFFF',
-        borderWidth: 4,
-        padding: 4,
-        bgColor: '#FFFFFF',
-        shadowColor: 'rgba(0,0,0,0.25)',
-        shadowBlur: 14,
-      });
-      if (drawn[0]) {
-        coverAudit = { imageRect: drawn[0].imageRect, frameRect: drawn[0].outerRect };
-      }
-    } else {
-      drawDayOfflinePlaques(c, d, visualBounds, {
-        cardBg: EMERALD_DARK,
-        borderColor: EMERALD_BORDER,
-        tagColor: MINT,
-        titleColor: '#FFFFFF',
-        radius: 12,
-      });
-    }
-
-    const awardTop = stageTop + stageAreaH + awardRowGap;
-    const cardGap = 16;
-    const cardW = Math.round((CW - cardGap) / 2);
-    mvpAudit = drawMagazineMvpCard(c, d, cameos, { x: PAD_X, y: awardTop, w: cardW, h: awardRowH }, false);
-    highAudit = drawMagazineHighlightCard(c, d, { x: PAD_X + cardW + cardGap, y: awardTop, w: CW - cardW - cardGap, h: awardRowH }, false);
-  }
-
-  sections.push({ name: 'feature', top: bandTop, bottom: bandBottom, height: bandContentH });
-  let cursorY = bandBottom;
-
-  // ==================== D. OPTIONAL DAY AT A GLANCE STRIP (SPARSE DAYS) ====================
-  if (showVitalsStrip) {
-    const vitalsTop = cursorY + gap;
-    const tiles = [
-      { label: 'TOTAL PLAYS', value: `${d.totalGames}` },
-      { label: 'UNIQUE BOXES', value: `${d.uniqueGamesCount}` },
-      { label: 'TIME AT TABLE', value: d.durationFormatted || `${d.uniquePlayersCount} PLAYERS` },
-      { label: d.primaryLocation ? 'VENUE' : 'PLAYERS', value: d.primaryLocation || `${d.uniquePlayersCount}` },
-    ];
-    const tileGap = 12;
-    const tileW = Math.floor((CW - tileGap * 3) / 4);
-    tiles.forEach((tile, idx) => {
-      const tx = PAD_X + idx * (tileW + tileGap);
-      fillRoundedRect(c, tx, vitalsTop, tileW, vitalsStripH, 10, CARD_BG, ROW_BORDER, 1.2);
-      const lF = edFont(MONO_FONT, 11, 700, false, 0.08);
-      const vF = edFit(c, tile.value, tileW - 20, edFont(DISPLAY_FONT, 22, 800), 14);
-      const lB = edMeasureBox(c, tile.label, lF);
-      const vB = edMeasureBox(c, tile.value, vF);
-      const innerH = lB.height + 6 + vB.height;
-      const ty = vitalsTop + Math.round((vitalsStripH - innerH) / 2);
-      edDrawLine(c, tile.label, tx + 14, ty, lF, 'left', MUTED);
-      edDrawLine(c, edTruncate(c, tile.value, tileW - 24, vF), tx + 14, ty + lB.height + 6, vF, 'left', EMERALD);
+    c.fillStyle = EMERALD_DARK;
+    c.fillRect(0, stripTop, ED_W, stripH);
+    const titles = d.gameCovers.slice(0, 4).map((g) => g.gameName);
+    const chips = titles.length > 0 ? titles : ['PLAY-DAY DIGEST'];
+    const gapC = 14;
+    const chipW = Math.min(230, Math.floor((CW - gapC * (chips.length - 1)) / chips.length));
+    const chipH = Math.min(118, stripH - 24);
+    const totW = chipW * chips.length + gapC * (chips.length - 1);
+    let cx = Math.round((ED_W - totW) / 2);
+    const cy = stripTop + Math.round((stripH - chipH) / 2);
+    chips.forEach((name, idx) => {
+      fillRoundedRect(c, cx, cy, chipW, chipH, 12, '#0B241E', 'rgba(169, 204, 194, 0.28)', 1.2);
+      const tf = edFit(c, name, chipW - 24, edFont(DISPLAY_FONT, 19, 700), 13);
+      const tl = edWrap(c, name, chipW - 24, tf, { maxLines: 2 });
+      const tm = edMeasureLines(c, tl, tf, 1.18);
+      edDrawLine(c, `GAME 0${idx + 1}`, cx + chipW / 2, cy + Math.max(12, Math.round((chipH - tm.height - 20) / 2)), edFont(MONO_FONT, 11, 700), 'center', CORAL);
+      edDrawLines(c, tl, cx + chipW / 2, cy + Math.max(12, Math.round((chipH - tm.height - 20) / 2)) + 18, tf, 'center', WHITE, 1.18);
+      cx += chipW + gapC;
     });
-    const vitalsBottom = vitalsTop + vitalsStripH;
-    sections.push({ name: 'vitals', top: vitalsTop, bottom: vitalsBottom, height: vitalsStripH });
-    cursorY = vitalsBottom;
   }
 
-  // ==================== E. TABLE LINEUP ====================
-  const lineupTop = cursorY + gap;
-  const headerTagF = edFont(MONO_FONT, 13, 700, false, 0.09);
-  const countTagF = edFont(MONO_FONT, 12, 600, false, 0.06);
-  edDrawLine(c, 'TABLE LINEUP', PAD_X, lineupTop, headerTagF, 'left', EMERALD);
-  edDrawLine(c, `${d.totalGames} GAMES LOGGED`, ED_W - PAD_X, lineupTop + 1, countTagF, 'right', MUTED);
+  // ==================== PASS 3: EQUAL-HEIGHT ASYMMETRIC BOTTOM SPREAD ====================
+  const colTop = heroBottomY + spreadTopPad;
+  const colBottom = colTop + colH;
 
-  let ry = lineupTop + lineupHeaderH;
-  const rowTextSize = rowStep >= 54 ? 19 : 17;
+  // Left Sidebar (#EDF2F0)
+  fillRoundedRect(c, LEFT_X, colTop, LEFT_W, colH, 20, SAGE_BG, SAGE_BORDER, 1.5);
+  const leftInnerSlack = Math.max(0, colH - m.leftSidebarH);
+  let ly = colTop + m.sbPadY + Math.round(leftInnerSlack * 0.28);
+  const leftCx = LEFT_X + Math.round(LEFT_W / 2);
+
+  edDrawLine(c, edTruncate(c, d.mvpBox.label, m.sbInnerW, m.mvpLabF), leftCx, ly, m.mvpLabF, 'center', CORAL);
+  ly += m.mvpLabB.height + 12;
+
+  const avCy = ly + Math.round(m.avatarBlockH / 2);
+  drawDayMvpAvatarGroup(c, d, cameos, leftCx, avCy, m.avatarR, {
+    ringColor: EMERALD,
+    ringWidth: 3,
+    bgColor: EMERALD,
+    textColor: WHITE,
+    badgeBg: WHITE,
+    badgeText: EMERALD,
+  });
+  ly += m.avatarBlockH + 12;
+
+  ly += edDrawLines(c, m.mvpValLines, leftCx, ly, m.mvpValF, 'center', INK, 1.16);
+  if (m.mvpSubLines.length > 0) {
+    ly += 6 + edDrawLines(c, m.mvpSubLines, leftCx, ly + 6, m.mvpSubF, 'center', MUTED, 1.26);
+  }
+
+  const extraDiv = Math.round(leftInnerSlack * 0.22);
+  const div1Y = ly + m.divGap + extraDiv;
+  drawRule(c, LEFT_X + m.sbPadX, div1Y, LEFT_X + LEFT_W - m.sbPadX, div1Y, SAGE_RULE, 1.2);
+  ly = div1Y + m.divGap + extraDiv;
+
+  edDrawLine(c, edTruncate(c, d.highlightBox.label, m.sbInnerW, m.highLabF), leftCx, ly, m.highLabF, 'center', EMERALD);
+  ly += m.highLabB.height + 8;
+  ly += edDrawLines(c, m.highValLines, leftCx, ly, m.highValF, 'center', INK, 1.18);
+  if (m.highSubLines.length > 0) {
+    edDrawLines(c, m.highSubLines, leftCx, ly + 6, m.highSubF, 'center', MUTED, 1.26);
+  }
+
+  const statY = colBottom - m.sbPadY - m.statB.height;
+  const div2Y = statY - m.divGap;
+  drawRule(c, LEFT_X + m.sbPadX, div2Y, LEFT_X + LEFT_W - m.sbPadX, div2Y, SAGE_RULE, 1.2);
+  edDrawLine(c, m.statStr, leftCx, statY, m.statF, 'center', MUTED);
+
+  // Right Column (Commentary + TABLE LINEUP + Closing Note + Soundtrack)
+  let ry = colTop;
+  ry += edDrawLines(c, m.commLines, RIGHT_X, ry, m.commF, 'left', INK, 1.32);
+  ry += Math.min(26, Math.max(14, Math.round((colH - m.rightMinH) * 0.35 + 16)));
+
+  edDrawLine(c, 'TABLE LINEUP', RIGHT_X, ry, m.lineupHeadF, 'left', CORAL);
+  ry += m.lineupHeadB.height + 6;
+  drawRule(c, RIGHT_X, ry, RIGHT_X + RIGHT_W, ry, LINEUP_RULE, 1.4);
+  ry += 4;
+
   const idxF = edFont(MONO_FONT, 14, 700);
-  const gameF = edFont(BODY_FONT, rowTextSize, 700);
-  const winF = edFont(BODY_FONT, rowTextSize - 1, 700);
-  const sumF = edFont(MONO_FONT, 13, 600);
+  const gameF = edFont(BODY_FONT, m.rowStep >= 48 ? 17 : 16, 700);
+  const metaRowF = edFont(BODY_FONT, m.rowStep >= 48 ? 16 : 15, 600);
 
   d.lineup.forEach((item, idx) => {
-    const rowBg = idx % 2 === 0 ? CARD_BG : BG;
-    fillRoundedRect(c, PAD_X, ry + 2, CW, rowStep - 4, 8, rowBg, ROW_BORDER, 1);
-
-    const numStr = String(idx + 1).padStart(2, '0');
-    const numBox = edMeasureBox(c, numStr, idxF);
-    edDrawLine(c, numStr, PAD_X + 14, ry + Math.round((rowStep - numBox.height) / 2), idxF, 'left', CORAL);
-
-    let rightCursor = ED_W - PAD_X - 14;
-    if (item.summaryLabel) {
-      const sM = edMeasureBox(c, item.summaryLabel, sumF);
-      const pillW = Math.min(130, sM.width + 18);
-      const pillH = Math.min(rowStep - 14, sM.height + 8);
-      fillRoundedRect(c, rightCursor - pillW, ry + Math.round((rowStep - pillH) / 2), pillW, pillH, 6, '#E8EFEC');
-      edDrawLine(
-        c,
-        edTruncate(c, item.summaryLabel, pillW - 10, sumF),
-        rightCursor - pillW / 2,
-        ry + Math.round((rowStep - sM.height) / 2),
-        sumF,
-        'center',
-        EMERALD
-      );
-      rightCursor -= pillW + 12;
+    const rowTop = ry;
+    if (idx > 0) {
+      drawRule(c, RIGHT_X, rowTop, RIGHT_X + RIGHT_W, rowTop, ROW_DIVIDER, 1);
     }
+    const numStr = String(idx + 1).padStart(2, '0');
+    const numB = edMeasureBox(c, numStr, idxF);
+    edDrawLine(c, numStr, RIGHT_X, rowTop + Math.round((m.rowStep - numB.height) / 2), idxF, 'left', INDEX_GRAY);
 
-    const maxWinW = Math.round(CW * 0.28);
-    const dispWin = edTruncate(c, item.winnerLabel, maxWinW, winF);
-    const winBox = edMeasureBox(c, dispWin, winF);
-    const winColor = item.isCoop ? (item.winnerLabel === 'Co-op Won' ? GREEN : CORAL) : INK;
-    edDrawLine(c, dispWin, rightCursor, ry + Math.round((rowStep - winBox.height) / 2), winF, 'right', winColor);
+    const rightDetail = item.summaryLabel ? `${item.winnerLabel} · ${item.summaryLabel}` : item.winnerLabel;
+    const maxRightW = Math.round(RIGHT_W * 0.44);
+    const dispRight = edTruncate(c, rightDetail, maxRightW, metaRowF);
+    const rightB = edMeasureBox(c, dispRight, metaRowF);
+    const rightColor = item.isCoop ? (item.winnerLabel === 'Co-op Won' ? GREEN : CORAL) : MUTED;
+    edDrawLine(c, dispRight, RIGHT_X + RIGHT_W, rowTop + Math.round((m.rowStep - rightB.height) / 2), metaRowF, 'right', rightColor);
 
-    const gameLeft = PAD_X + 46;
-    const maxGameW = Math.max(120, rightCursor - winBox.width - 18 - gameLeft);
+    const gameX = RIGHT_X + 34;
+    const maxGameW = Math.max(120, RIGHT_X + RIGHT_W - rightB.width - 16 - gameX);
     const dispGame = edTruncate(c, item.gameName, maxGameW, gameF);
-    const gameBox = edMeasureBox(c, dispGame, gameF);
-    edDrawLine(c, dispGame, gameLeft, ry + Math.round((rowStep - gameBox.height) / 2), gameF, 'left', INK);
+    const gameB = edMeasureBox(c, dispGame, gameF);
+    edDrawLine(c, dispGame, gameX, rowTop + Math.round((m.rowStep - gameB.height) / 2), gameF, 'left', INK);
 
-    ry += rowStep;
+    ry += m.rowStep;
   });
 
   if (d.overflowCount > 0) {
     const moreText = `+${d.overflowCount} more ${d.overflowCount === 1 ? 'game' : 'games'} logged`;
-    edDrawLine(c, moreText, PAD_X + 4, ry + 4, edFont(BODY_FONT, 15, 700, true), 'left', CORAL);
+    edDrawLine(c, moreText, RIGHT_X + 34, ry + 4, edFont(BODY_FONT, 15, 700, true), 'left', CORAL);
+    ry += m.overflowH;
   }
 
-  const lineupBottom = lineupTop + actualLineupH;
-  sections.push({ name: 'lineup', top: lineupTop, bottom: lineupBottom, height: actualLineupH });
-  cursorY = lineupBottom;
-
-  // ==================== F. COMMENTARY + CLOSING NOTE ====================
-  const dispatchTop = cursorY + gap;
-  const dispatchBottom = dispatchTop + dispatchH;
-  fillRoundedRect(c, PAD_X, dispatchTop, 6, dispatchH, 3, EMERALD);
-
-  let ty = dispatchTop + dispatchPadV;
-  ty += edDrawLines(c, commLines, PAD_X + 24, ty, commFont, 'left', INK, 1.36);
-  if (noteLines.length > 0) {
-    drawRule(c, PAD_X + 24, ty + 8, ED_W - PAD_X, ty + 8, FOOTER_RULE, 1);
-    edDrawLines(c, noteLines, PAD_X + 24, ty + 16, noteFont, 'left', MUTED, 1.3);
-  }
-  sections.push({ name: 'dispatch', top: dispatchTop, bottom: dispatchBottom, height: dispatchH });
-
-  // ==================== G. FOOTER / SOUNDTRACK ====================
-  const footerTop = dispatchBottom + gap;
-  const footerBottom = footerTop + footerH;
-  drawRule(c, PAD_X, footerTop, ED_W - PAD_X, footerTop, FOOTER_RULE, 1.2);
-
-  if (hasMusic) {
-    const rightSlotW = 160;
-    const leftMaxW = CW - rightSlotW - 20;
-    const tagF = edFont(MONO_FONT, 12, 700, false, 0.08);
-    const tagB = edMeasureBox(c, 'SOUNDTRACK', tagF);
-    const trackLabel = d.musicQuote
-      ? `“${d.musicQuote}” — ${d.musicArtist} (“${d.musicTitle}”)`
-      : `“${d.musicTitle}” — ${d.musicArtist}`;
-    const trF = edFit(c, trackLabel, leftMaxW, edFont(BODY_FONT, 18, 700), 13);
-    const dispTr = edTruncate(c, trackLabel, leftMaxW, trF);
-    const trB = edMeasureBox(c, dispTr, trF);
-
-    const blockH = tagB.height + 5 + trB.height;
-    const textTop = footerTop + Math.max(8, Math.round((footerH - blockH) / 2));
-    edDrawLine(c, 'SOUNDTRACK', PAD_X, textTop, tagF, 'left', CORAL);
-    edDrawLine(c, dispTr, PAD_X, textTop + tagB.height + 5, trF, 'left', INK);
-
-    drawVinylAndEqualizer(c, ED_W - PAD_X - rightSlotW, footerTop + 12, rightSlotW, footerH - 18, EMERALD, CORAL, d.musicKey || d.issueCode);
-  } else {
-    const colF = edFont(MONO_FONT, 12, 700, false, 0.08);
-    const colB = edMeasureBox(c, d.issueCode, colF);
-    const tyCol = footerTop + Math.round((footerH - colB.height) / 2);
-    edDrawLine(c, `PLAY-DAY DIGEST · ${d.dateFormatted.toUpperCase()}`, PAD_X, tyCol, colF, 'left', MUTED);
-    edDrawLine(c, `${d.issueNumber} · ${d.issueCode}`, ED_W - PAD_X, tyCol, colF, 'right', EMERALD);
+  if (m.noteLines.length > 0) {
+    const noteTop = ry + 12;
+    fillRoundedRect(c, RIGHT_X, noteTop, 4, m.noteM.height + 4, 2, EMERALD);
+    edDrawLines(c, m.noteLines, RIGHT_X + 16, noteTop + 2, m.noteF, 'left', MUTED, 1.3);
   }
 
-  sections.push({ name: 'footer', top: footerTop, bottom: footerBottom, height: footerH });
+  // Bottom strip anchored flush with colBottom
+  const bottomStripTop = colBottom - m.bottomStripH;
+  drawRule(c, RIGHT_X, bottomStripTop, RIGHT_X + RIGHT_W, bottomStripTop, LINEUP_RULE, 1.2);
+  const stripTextY = bottomStripTop + Math.round((m.bottomStripH - 18) / 2);
+  const hasMusic = Boolean(d.showMusic && d.musicTitle);
+  const stTagF = edFont(MONO_FONT, 12, 800, false, 0.08);
+  const leftLabel = hasMusic ? 'SOUNDTRACK' : 'PLAY-DAY DIGEST';
+  const leftTagB = edMeasureBox(c, leftLabel, stTagF);
+  edDrawLine(c, leftLabel, RIGHT_X, stripTextY, stTagF, 'left', hasMusic ? CORAL : MUTED);
+
+  const rightStr = hasMusic
+    ? `“${d.musicTitle}”${d.musicArtist ? ` — ${d.musicArtist}` : ''}`
+    : `${d.issueCode}`;
+  const rightMaxW = Math.max(160, RIGHT_W - leftTagB.width - 18);
+  const rValF = edFit(c, rightStr, rightMaxW, edFont(BODY_FONT, 15, 700), 12);
+  edDrawLine(c, edTruncate(c, rightStr, rightMaxW, rValF), RIGHT_X + RIGHT_W, stripTextY - 1, rValF, 'right', INK);
+
+  const sections: LayoutSectionBox[] = [
+    { name: 'emeraldHeader', top: 0, bottom: heroBottomY, height: heroBottomY },
+    { name: 'bottomSpread', top: heroBottomY, bottom: colBottom, height: colBottom - heroBottomY },
+  ];
 
   return buildDayDigestMetrics(
     'magazine',
     visual.kind,
     sections,
     {
-      mvpCard: mvpAudit,
-      highlightCard: highAudit,
-      dispatch: { padTop: dispatchPadV, padBottom: dispatchPadV },
+      sidebar: { padTop: m.sbPadY, padBottom: m.sbPadY },
     },
     coverAudit,
-    { interlocking: interlockingAudit }
+    {
+      mastheadWidth,
+      heroBottomY,
+      interlocking: { leftTop: colTop, leftBottom: colBottom, rightTop: colTop, rightBottom: colBottom },
+    }
   );
 }

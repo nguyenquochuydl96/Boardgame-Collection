@@ -3,8 +3,6 @@ import { FACE, TEXT, LABEL, INK, RED, GREEN, TEAM_RESULT, teamVerdict, type Ink,
 import { drawCameo, engravedMusic, type Cameo } from './shareCardOrnaments';
 import { scoreRows, type Row, honoursSeal, ledgerFigures, leaders, wrapLedgerName } from './shareCardLedger';
 import { drawMagazine } from './shareCardMagazine';
-import { drawPoster } from './shareCardPoster';
-import { drawBlueprint } from './shareCardBlueprint';
 
 // A block owns its ink bounds. Measuring a second possible setting never paints a
 // second impression; a long roster and an unusually tall accent are both real space.
@@ -243,7 +241,5 @@ export function ledger(c: Ink, d: Card, w: number, size: number, broad = false, 
 }
 
 export function drawFolio(c: Ink, d: Card, img: HTMLImageElement | null, photo: boolean, _bottom: number, cameos: readonly Cameo[] = []) {
-  if (d.format === 'cover_extra') drawMagazine(c, d, img, photo, cameos);
-  else if (d.format === 'gazette') drawPoster(c, d, img, photo, cameos);
-  else drawBlueprint(c, d, img, photo, cameos);
+  drawMagazine(c, d, img, photo, cameos);
 }

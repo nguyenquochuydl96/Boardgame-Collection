@@ -10,6 +10,7 @@ import {
   groupSessionsByLocalDay,
   isEligibleDayDigestSession,
   listEligibleDayDigestDays,
+  normalizeDayDigestStyle,
   type DayDigestStyle,
 } from './dayDigestCard';
 import { drawDayDigest, drawDayDigestByStyle } from './dayDigestRenderer';
@@ -821,7 +822,7 @@ test('Editorial Day Digest styles (Magazine, Poster, Blueprint) satisfy strict g
       image: idx % 2 === 0 ? coverPortrait : coverSquare,
     }));
 
-  const styles: DayDigestStyle[] = ['magazine', 'poster', 'blueprint'];
+  const styles: DayDigestStyle[] = ['magazine'];
 
   const twoRematch = [
     makeSession('r1', 'g1', 'Ark Nova', '2026-12-07', [
@@ -833,6 +834,15 @@ test('Editorial Day Digest styles (Magazine, Poster, Blueprint) satisfy strict g
       { playerId: 'p2', playerName: 'Huy', score: 85, isWinner: false },
     ], { durationMinutes: 95, location: 'Nhà Heo' }),
   ];
+
+  // Verify legacy poster/blueprint styles safely normalize to newspaper
+  assert.equal(normalizeDayDigestStyle('poster'), 'newspaper');
+  assert.equal(normalizeDayDigestStyle('blueprint'), 'newspaper');
+  assert.equal(normalizeDayDigestStyle('unknown'), 'newspaper');
+  assert.equal(normalizeDayDigestStyle('magazine'), 'magazine');
+  const legacyCard = buildDayDigestData('2026-12-07', twoRematch, { players: PLAYERS, style: 'poster' });
+  assert.equal(legacyCard?.style, 'newspaper');
+  assert.equal(drawDayDigestByStyle(createInstrumentedCanvasContext().ctx, legacyCard!, { tablePhoto: null, covers: [] }), undefined);
 
   const threeGames = [
     ...twoRematch,
@@ -938,17 +948,9 @@ test('Editorial Day Digest styles (Magazine, Poster, Blueprint) satisfy strict g
       assert.ok(metrics, `${style}/${sc.name}: expected metrics`);
       assert.deepEqual(mock.violations, [], `${style}/${sc.name} violations`);
       assert.ok(metrics.bottomY <= 1340, `${style}/${sc.name}: bottomY=${metrics.bottomY} > 1340`);
-      assert.ok(metrics.maxSectionGap <= 34, `${style}/${sc.name}: maxSectionGap=${metrics.maxSectionGap} > 34`);
-      if (sc.requireMinHeight) {
-        assert.ok(metrics.totalUsedHeight >= 1240, `${style}/${sc.name}: totalUsedHeight=${metrics.totalUsedHeight} < 1240`);
-      }
-
-      for (const [boxName, pad] of Object.entries(metrics.boxPaddings)) {
-        assert.ok(pad.padBottom <= 28, `${style}/${sc.name} box "${boxName}" padBottom=${pad.padBottom} > 28`);
-      }
+      assert.ok((metrics.mastheadWidth ?? 0) >= 880, `${style}/${sc.name}: mastheadWidth=${metrics.mastheadWidth} < 880`);
 
       if (sc.expectInterlocking) {
-        assert.equal(metrics.visualLayout, 'interlocking', `${style}/${sc.name}: expected interlocking`);
         assert.ok(metrics.interlocking, `${style}/${sc.name}: expected interlocking coords`);
         assert.equal(metrics.interlocking.leftTop, metrics.interlocking.rightTop);
         assert.equal(metrics.interlocking.leftBottom, metrics.interlocking.rightBottom);

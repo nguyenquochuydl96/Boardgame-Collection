@@ -1,4 +1,4 @@
-import type { DayDigestData } from './dayDigestCard';
+import { normalizeDayDigestStyle, type DayDigestData } from './dayDigestCard';
 import {
   W,
   H,
@@ -38,8 +38,6 @@ import {
   type DayDigestRenderAssets,
 } from './dayDigestEditorial';
 import { drawDayDigestMagazine } from './dayDigestMagazine';
-import { drawDayDigestPoster } from './dayDigestPoster';
-import { drawDayDigestBlueprint } from './dayDigestBlueprint';
 
 export type { DayDigestRenderAssets };
 
@@ -534,17 +532,15 @@ export function drawDayDigest(
 }
 
 /**
- * Dispatches drawing by `d.style` (`newspaper`, `magazine`, `poster`, or `blueprint`)
- * and returns adaptive geometric metrics for the 3 editorial styles.
+ * Dispatches drawing by `d.style` (`newspaper` or `magazine`; legacy values normalize to `newspaper`)
+ * and returns adaptive geometric metrics for the Magazine style.
  */
 export function drawDayDigestByStyle(
   c: Ink,
   d: DayDigestData,
   assets: DayDigestRenderAssets = { tablePhoto: null, covers: [] }
 ): DayDigestLayoutMetrics | undefined {
-  if (d.style === 'magazine') return drawDayDigestMagazine(c, d, assets);
-  if (d.style === 'poster') return drawDayDigestPoster(c, d, assets);
-  if (d.style === 'blueprint') return drawDayDigestBlueprint(c, d, assets);
+  if (normalizeDayDigestStyle(d.style) === 'magazine') return drawDayDigestMagazine(c, d, assets);
   drawDayDigest(c, d, assets);
   return undefined;
 }
@@ -560,7 +556,7 @@ export async function renderDayDigestCard(d: DayDigestData): Promise<Blob> {
       : undefined;
 
   const coversToLoad = d.gameCovers.slice(0, 4);
-  const isEditorial = d.style !== 'newspaper';
+  const isEditorial = normalizeDayDigestStyle(d.style) === 'magazine';
   const honoureesToLoad = isEditorial ? d.mvpHonourees.slice(0, 2) : [];
 
   const [, tablePhoto, loadedCovers, loadedAvatars] = await Promise.all([

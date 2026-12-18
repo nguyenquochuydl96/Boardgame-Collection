@@ -733,7 +733,7 @@ test('Lượt 1B: format switching preserves exact story & music, and allowPhoto
     ]
   );
 
-  const formats: ShareCardFormat[] = ['broadsheet', 'cover_extra', 'gazette', 'almanac'];
+  const formats: ShareCardFormat[] = ['broadsheet', 'cover_extra'];
   const cards = formats.map((format) =>
     buildSessionShareCardData(session, { format, shuffleSeed: 2, storySeed: 2, musicSeed: 0 })
   );
@@ -778,11 +778,11 @@ test('Lượt 1B: New Story keeps format & track unless crossing loss mood-lock 
   let normalSeed1 = -1;
   let normalSeed2 = -1;
   for (let s = 0; s < 20; s += 1) {
-    const probe = buildSessionShareCardData(cellarSession, { format: 'gazette', storySeed: s });
+    const probe = buildSessionShareCardData(cellarSession, { format: 'cover_extra', storySeed: s });
     if (probe.isLossLockedMusic && lossSeed === -1) lossSeed = s;
     if (!probe.isLossLockedMusic) {
       if (normalSeed1 === -1) normalSeed1 = s;
-      else if (normalSeed2 === -1 && probe.editionId !== buildSessionShareCardData(cellarSession, { format: 'gazette', storySeed: normalSeed1 }).editionId) {
+      else if (normalSeed2 === -1 && probe.editionId !== buildSessionShareCardData(cellarSession, { format: 'cover_extra', storySeed: normalSeed1 }).editionId) {
         normalSeed2 = s;
       }
     }
@@ -791,32 +791,32 @@ test('Lượt 1B: New Story keeps format & track unless crossing loss mood-lock 
   assert.ok(normalSeed1 >= 0 && normalSeed2 >= 0, 'Expected at least two non-loss-locked stories');
 
   // 1. Normal -> Normal via New Story: keeps format AND keeps exact musicKey
-  const normal1 = buildSessionShareCardData(cellarSession, { format: 'almanac', storySeed: normalSeed1 });
+  const normal1 = buildSessionShareCardData(cellarSession, { format: 'broadsheet', storySeed: normalSeed1 });
   const normal2 = buildSessionShareCardData(cellarSession, {
-    format: 'almanac',
+    format: 'broadsheet',
     storySeed: normalSeed2,
     lockedMusicKey: normal1.musicKey,
     lockedFromLossArticle: normal1.isLossLockedMusic,
   });
-  assert.equal(normal2.format, 'almanac');
+  assert.equal(normal2.format, 'broadsheet');
   assert.notEqual(normal2.editionId, normal1.editionId);
   assert.equal(normal2.musicKey, normal1.musicKey);
 
   // 2. Normal -> Loss-locked via New Story: MUST re-select a strict 'loss' mood track
   const intoLoss = buildSessionShareCardData(cellarSession, {
-    format: 'almanac',
+    format: 'broadsheet',
     storySeed: lossSeed,
     lockedMusicKey: normal1.musicKey,
     lockedFromLossArticle: normal1.isLossLockedMusic,
   });
-  assert.equal(intoLoss.format, 'almanac');
+  assert.equal(intoLoss.format, 'broadsheet');
   assert.equal(intoLoss.isLossLockedMusic, true);
   assert.equal(allMusicMoodByKey.get(intoLoss.musicKey!), 'loss');
   assert.notEqual(intoLoss.musicKey, normal1.musicKey);
 
   // 3. Loss-locked -> Normal via New Story: MUST re-select out of loss-locked track
   const outOfLoss = buildSessionShareCardData(cellarSession, {
-    format: 'almanac',
+    format: 'broadsheet',
     storySeed: normalSeed1,
     lockedMusicKey: intoLoss.musicKey,
     lockedFromLossArticle: true,
@@ -828,12 +828,12 @@ test('Lượt 1B: New Story keeps format & track unless crossing loss mood-lock 
   const lossTrackKeys: string[] = [intoLoss.musicKey!];
   for (let musicSeed = 1; musicSeed <= 6; musicSeed += 1) {
     const nextTrack = buildSessionShareCardData(cellarSession, {
-      format: 'almanac',
+      format: 'broadsheet',
       storySeed: lossSeed,
       musicSeed,
       baseMusicKey: intoLoss.musicKey,
     });
-    assert.equal(nextTrack.format, 'almanac');
+    assert.equal(nextTrack.format, 'broadsheet');
     assert.equal(nextTrack.editionId, intoLoss.editionId);
     assert.equal(nextTrack.headline, intoLoss.headline);
     assert.equal(allMusicMoodByKey.get(nextTrack.musicKey!), 'loss', `musicSeed=${musicSeed} must remain loss mood`);
@@ -1000,7 +1000,7 @@ test('Lượt 1B: historicalDrama renders within 1080x1350 Canvas bounds across 
     ]
   );
 
-  const formats: ShareCardFormat[] = ['broadsheet', 'cover_extra', 'gazette', 'almanac'];
+  const formats: ShareCardFormat[] = ['broadsheet', 'cover_extra'];
   const vietDrama = "SNAPPED NGUYỄN TRẦN ĐỖ BẢO LỘC ẮẲẴẶ'S 12-WIN STREAK";
 
   for (const format of formats) {

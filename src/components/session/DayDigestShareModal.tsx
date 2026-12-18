@@ -26,6 +26,7 @@ import {
   formatCalendarDateLabel,
   groupSessionsByLocalDay,
   listEligibleDayDigestDays,
+  normalizeDayDigestStyle,
   type DayDigestStyle,
 } from '../../lib/dayDigestCard';
 import { renderDayDigestCard } from '../../lib/dayDigestRenderer';
@@ -44,8 +45,6 @@ export interface DayDigestShareModalProps {
 const STYLE_OPTIONS: ReadonlyArray<{ id: DayDigestStyle; label: string }> = [
   { id: 'newspaper', label: 'Newspaper' },
   { id: 'magazine', label: 'Magazine' },
-  { id: 'poster', label: 'Poster' },
-  { id: 'blueprint', label: 'Blueprint' },
 ];
 
 export const DayDigestShareModal: React.FC<DayDigestShareModalProps> = ({
@@ -474,15 +473,15 @@ export const DayDigestShareModal: React.FC<DayDigestShareModalProps> = ({
             ) : null}
           </div>
 
-          {/* 4 Visual Styles + Compact Mobile Quick Controls */}
+          {/* 2 Visual Styles + Compact Mobile Quick Controls */}
           <div className="space-y-2">
             <div
               role="group"
               aria-label="Play-Day Digest layout style"
-              className="grid grid-cols-4 gap-1.5"
+              className="grid grid-cols-2 rounded-xl border border-[var(--line)] bg-[var(--card-2)] p-1"
             >
               {STYLE_OPTIONS.map((option) => {
-                const isActive = style === option.id;
+                const isActive = normalizeDayDigestStyle(style) === option.id;
                 return (
                   <button
                     key={option.id}
@@ -490,10 +489,10 @@ export const DayDigestShareModal: React.FC<DayDigestShareModalProps> = ({
                     aria-pressed={isActive}
                     title={`Switch digest style to ${option.label}`}
                     onClick={() => setStyle(option.id)}
-                    className={`inline-flex min-h-10 cursor-pointer items-center justify-center rounded-xl border px-1.5 text-[11px] sm:text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--accent)] ${
+                    className={`inline-flex min-h-9 cursor-pointer items-center justify-center rounded-lg px-2 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--accent)] ${
                       isActive
-                        ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] shadow-sm'
-                        : 'border-[var(--line)] bg-[var(--card-2)] text-[var(--muted)] hover:border-[var(--accent)]/40 hover:text-[var(--ink)]'
+                        ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-sm'
+                        : 'text-[var(--muted)] hover:text-[var(--ink)]'
                     }`}
                   >
                     <span className="truncate">{option.label}</span>

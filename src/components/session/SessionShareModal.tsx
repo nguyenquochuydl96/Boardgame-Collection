@@ -18,9 +18,11 @@ import { Button } from '../ui/Button';
 import { BoardGame, PlaySession } from '../../types';
 import {
   MAX_CUSTOM_DISPATCH,
+  type ActiveShareCardFormat,
   type ShareCardFormat,
   buildSessionShareCardData,
   extractCalendarDate,
+  normalizeShareCardFormat,
 } from '../../lib/shareCard';
 import { readSeenShareHistory, recordSeenShareHistory } from '../../lib/shareCardHistory';
 import { renderSessionShareCard } from '../../lib/shareCardRenderer';
@@ -35,11 +37,9 @@ export interface SessionShareModalProps {
   game?: BoardGame | null;
 }
 
-const FORMAT_OPTIONS: ReadonlyArray<{ id: ShareCardFormat; label: string }> = [
+const FORMAT_OPTIONS: ReadonlyArray<{ id: ActiveShareCardFormat; label: string }> = [
   { id: 'broadsheet', label: 'Newspaper' },
   { id: 'cover_extra', label: 'Magazine' },
-  { id: 'gazette', label: 'Poster' },
-  { id: 'almanac', label: 'Blueprint' },
 ];
 
 export const SessionShareModal: React.FC<SessionShareModalProps> = ({
@@ -245,7 +245,9 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
     setMusicSeed((seed) => seed + 1);
   };
 
-  const currentDisplayFormat: ShareCardFormat = lockedFormat ?? activeCardMeta?.format ?? 'broadsheet';
+  const currentDisplayFormat: ActiveShareCardFormat = normalizeShareCardFormat(
+    lockedFormat ?? activeCardMeta?.format
+  );
 
   const fileNameSlug = (game?.name || session.gameName || 'session')
     .normalize('NFD')
@@ -427,7 +429,7 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
             <div
               role="group"
               aria-label="Chronicle layout format"
-              className="grid grid-cols-4 gap-1.5"
+              className="grid grid-cols-2 rounded-xl border border-[var(--line)] bg-[var(--card-2)] p-1"
             >
               {FORMAT_OPTIONS.map((option) => {
                 const isActive = currentDisplayFormat === option.id;
@@ -438,10 +440,10 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
                     aria-pressed={isActive}
                     title={`Switch layout to ${option.label}`}
                     onClick={() => handleSelectFormat(option.id)}
-                    className={`inline-flex min-h-10 cursor-pointer items-center justify-center rounded-xl border px-1.5 text-[11px] sm:text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--accent)] ${
+                    className={`inline-flex min-h-9 cursor-pointer items-center justify-center rounded-lg px-2 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--accent)] ${
                       isActive
-                        ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] shadow-sm'
-                        : 'border-[var(--line)] bg-[var(--card-2)] text-[var(--muted)] hover:border-[var(--accent)]/40 hover:text-[var(--ink)]'
+                        ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-sm'
+                        : 'text-[var(--muted)] hover:text-[var(--ink)]'
                     }`}
                   >
                     <span className="truncate">{option.label}</span>

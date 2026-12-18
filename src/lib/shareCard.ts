@@ -31,13 +31,25 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 export type ShareCardMode = 'points' | 'win_only' | 'coop';
 export type ShareCardResultStatus = 'resolved' | 'pending';
 
-const formats = ['broadsheet', 'cover_extra', 'gazette', 'almanac'] as const;
-export type ShareCardFormat = typeof formats[number];
-const formatsWithoutPlate = formats.filter((f) => f !== 'cover_extra');
+export type ShareCardFormat = 'broadsheet' | 'cover_extra' | 'gazette' | 'almanac';
+export type ActiveShareCardFormat = 'broadsheet' | 'cover_extra';
+export type ShareCardStyle = 'newspaper' | 'magazine';
+
+const formats: readonly ActiveShareCardFormat[] = ['broadsheet', 'cover_extra'] as const;
+const formatsWithoutPlate: readonly ActiveShareCardFormat[] = ['broadsheet'] as const;
+
+export function normalizeShareCardStyle(value?: string | null): ShareCardStyle {
+  return value === 'magazine' || value === 'cover_extra' ? 'magazine' : 'newspaper';
+}
+
+export function normalizeShareCardFormat(value?: string | null): ActiveShareCardFormat {
+  return value === 'cover_extra' || value === 'magazine' ? 'cover_extra' : 'broadsheet';
+}
 
 export interface ShareCardPresentationOptions {
-  /** Fixed format for proofing; by default the edition rotates with Shuffle. */
-  format?: ShareCardFormat;
+  /** Fixed format or style for proofing; legacy 'poster'/'blueprint'/'gazette'/'almanac' normalize to 'broadsheet' (newspaper). */
+  format?: ShareCardFormat | ShareCardStyle | string;
+  style?: ShareCardStyle | string;
   /** Optional override for whether Photo Edition (cover_extra) may be auto-selected on shuffle. */
   allowPhotoFormat?: boolean;
   shuffleSeed?: number;
@@ -99,6 +111,7 @@ export interface ShareCardTeamPlayer extends ShareCardPlayerAvatar {
 export interface SessionShareCardData {
   mode: ShareCardMode;
   format?: ShareCardFormat;
+  style?: ShareCardStyle;
   issueLabel: string;
   gameTitle: string;
   coverUrl?: string;
@@ -253,10 +266,10 @@ function modulo(n: number, size: number) {
 
 function selectFormat(sessionKey: number, shuffle: number, hasImage: boolean, pairingCount: number) {
   const pool = hasImage ? formats : formatsWithoutPlate;
-  // After the last article/song pairing, only step when pairingCount shares a factor
-  // with pool.length so every (edition, song) pair still visits all available formats.
+  // After the last article/song pairing, step only on subsequent passes when pairingCount is a multiple
+  // of pool.length so every (edition, song) pair still visits all active formats.
   const run = Math.floor(shuffle / pairingCount);
-  const advance = pairingCount % pool.length === 0 || (pool.length === 4 && pairingCount % 2 === 0) ? run : 0;
+  const advance = run >= 0 && pairingCount % pool.length === 0 ? run : 0;
   return pool[modulo(stableHash(`format:${sessionKey}`) % pool.length + modulo(shuffle, pool.length) + advance, pool.length)];
 }
 
@@ -1178,6 +1191,11 @@ export function buildSessionShareCardData(
     ? detectHistoricalDrama(session, allSessions, game, players) ?? undefined
     : undefined;
 
+  const hasRequestedStyle = context.style !== undefined || context.format !== undefined;
+  const resolvedRequestedFormat = hasRequestedStyle
+    ? normalizeShareCardFormat(context.style ?? context.format)
+    : undefined;
+
   const base = {
     mode, gameTitle, coverUrl, tablePhotoUrl, dateFormatted, filenameDate, colophonText,
     issueLabel: `No. ${playNumber}${resolvedShuffleSeed ? `.${Math.abs(resolvedShuffleSeed) + 1}` : ''}`,
@@ -1193,9 +1211,12 @@ export function buildSessionShareCardData(
     calloutBadge: string,
     extras: { winnerGameStreak?: number; isNewRecord?: boolean; isNewRecordLow?: boolean; previousWorstScore?: number } = {},
   ) => {
-    if (!resolved) return { format: context.format, kicker: 'TABLE NEWS', stamp: 'PENDING',
-      calloutBadge: 'RESULT PENDING', headline: resolvedCustomHeadline ?? 'Result pending',
-      subhead: 'This game has no final result yet.', dispatch: '', musicTitle: '', musicArtist: '', footer: '' };
+    if (!resolved) {
+      const pendingFormat = resolvedRequestedFormat ?? 'broadsheet';
+      return { format: pendingFormat, style: normalizeShareCardStyle(pendingFormat), kicker: 'TABLE NEWS', stamp: 'PENDING',
+        calloutBadge: 'RESULT PENDING', headline: resolvedCustomHeadline ?? 'Result pending',
+        subhead: 'This game has no final result yet.', dispatch: '', musicTitle: '', musicArtist: '', footer: '' };
+    }
     const { pairCount, ...copy } = selectEdition({ desk, mode, gameBggId: game?.bggId, gameTitle,
       roster: rawPlayers.map(p => ({ name: getPlayerDetails(p).playerName, score: Number.isFinite(p.score) ? p.score : undefined, won: winnerIds.has(p.playerId), scoreBreakdown: p.scoreBreakdown })),
       lowest: mode === 'points' && resolveSessionLowestScoreWins(session, game),
@@ -1214,7 +1235,8 @@ export function buildSessionShareCardData(
       seenEditionIds,
       seenMusicKeys,
     });
-    return { ...copy, format: context.format ?? selectFormat(sessionKey, resolvedShuffleSeed, hasPlate, pairCount),
+    const finalFormat = resolvedRequestedFormat ?? selectFormat(sessionKey, resolvedShuffleSeed, hasPlate, pairCount);
+    return { ...copy, format: finalFormat, style: normalizeShareCardStyle(finalFormat),
       kicker: 'THE TABLE CHRONICLE', stamp: calloutBadge, calloutBadge };
   };
   const tableDesk = rawPlayers.length >= 5 ? 'crowded' : 'standard';

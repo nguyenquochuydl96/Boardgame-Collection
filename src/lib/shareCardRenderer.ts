@@ -7,8 +7,6 @@ import type { Cameo } from './shareCardOrnaments';
 import { musicDesk, correspondent, editorial, fitBlock, ledger, companyRoll } from './shareCardFolio';
 import { readyEditorialFonts } from './shareCardEditorial';
 import { drawMagazine } from './shareCardMagazine';
-import { drawPoster } from './shareCardPoster';
-import { drawBlueprint } from './shareCardBlueprint';
 
 export interface RenderShareCardOptions { useTablePhoto?: boolean }
 type Card = SessionShareCardData;
@@ -211,7 +209,8 @@ export async function renderSessionShareCard(d: Card, options: RenderShareCardOp
     return { playerId: p.playerId, monogram: p.monogram, avatarEmoji: url ? undefined : p.avatarEmoji,
       image: (url && await portraits.get(url)) || null };
   }));
-  const isNewspaper = !d.format || d.format === 'broadsheet';
+  const isMagazine = d.format === 'cover_extra' || d.style === 'magazine';
+  const isNewspaper = !isMagazine;
   const loadRunnerAvatars = async (): Promise<Map<string, HTMLImageElement | null>> => {
     const map = new Map<string, HTMLImageElement | null>();
     if (isNewspaper) return map;
@@ -245,12 +244,8 @@ export async function renderSessionShareCard(d: Card, options: RenderShareCardOp
     const bottom=H-82;
     drawBroadsheet(c,d,image,photo,bottom,cameos);
     pair(c,M,bottom+13,INNER);line(c,d.footer,center,bottom+25,fit(c,d.footer,INNER,type(29,600,TEXT,true),19),'center');
-  } else if (d.format === 'cover_extra') {
-    drawMagazine(c, d, image, photo, cameos, runnerAvatars);
-  } else if (d.format === 'gazette') {
-    drawPoster(c, d, image, photo, cameos, runnerAvatars);
   } else {
-    drawBlueprint(c, d, image, photo, cameos, runnerAvatars);
+    drawMagazine(c, d, image, photo, cameos, runnerAvatars);
   }
   return new Promise((ok,fail)=>canvas.toBlob(b=>b?ok(b):fail(new Error('PNG export failed')),'image/png'));
 }

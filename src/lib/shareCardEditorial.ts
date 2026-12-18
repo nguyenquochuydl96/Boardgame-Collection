@@ -271,30 +271,17 @@ export function drawLinearFill(
   c.save();
   if (typeof c.createLinearGradient === 'function') {
     const grad = horizontal ? c.createLinearGradient(x, y, x + w, y) : c.createLinearGradient(x, y, x, y + h);
-    for (const [offset, color] of stops) grad.addColorStop(offset, color);
-    c.fillStyle = grad;
-    c.fillRect(x, y, w, h);
+    if (grad && typeof grad.addColorStop === 'function') {
+      for (const [offset, color] of stops) grad.addColorStop(offset, color);
+      c.fillStyle = grad;
+      c.fillRect(x, y, w, h);
+    } else if (stops.length > 0) {
+      c.fillStyle = stops[stops.length - 1][1];
+      c.fillRect(x, y, w, h);
+    }
   } else if (stops.length > 0) {
     c.fillStyle = stops[stops.length - 1][1];
     c.fillRect(x, y, w, h);
-  }
-  c.restore();
-}
-
-export function drawRadialFill(
-  c: Ink,
-  cx: number,
-  cy: number,
-  rOuter: number,
-  stops: ReadonlyArray<[number, string]>,
-  bounds: { x: number; y: number; w: number; h: number }
-): void {
-  c.save();
-  if (typeof c.createRadialGradient === 'function') {
-    const grad = c.createRadialGradient(cx, cy, 0, cx, cy, rOuter);
-    for (const [offset, color] of stops) grad.addColorStop(offset, color);
-    c.fillStyle = grad;
-    c.fillRect(bounds.x, bounds.y, bounds.w, bounds.h);
   }
   c.restore();
 }
@@ -684,9 +671,6 @@ export interface MatchVitals {
   winModeLabel: string;
   magazineItems: MatchVitalItem[];
   magazineStripItems: MatchVitalItem[];
-  posterItems: MatchVitalItem[];
-  blueprintItems: MatchVitalItem[];
-  specVitalsLines: MatchVitalItem[];
 }
 
 export function pickDispatchTypography(
@@ -764,29 +748,12 @@ export function computeMatchVitals(d: SessionShareCardData): MatchVitals {
           { label: 'SPREAD', value: `${spread} PTS` },
           { label: 'WIN MODE', value: winModeLabel },
         ],
-        posterItems: [
-          { label: 'MARGIN', value: marginText },
-          { label: 'AVG', value: String(tableAvg) },
-          { label: 'PLAY', value: playLabel },
-        ],
-        blueprintItems: [
-          { label: 'TABLE AVG', value: `${tableAvg} PTS` },
-          { label: 'SPREAD', value: `${spread} PTS` },
-          { label: 'WIN MODE', value: winModeLabel },
-        ],
-        specVitalsLines: [
-          { label: 'PLAY', value: playLabel },
-          { label: 'AVG', value: String(tableAvg) },
-          { label: 'SPREAD', value: String(spread) },
-          { label: 'MODE', value: winModeLabel },
-        ],
       };
     }
   }
 
   if (d.mode === 'coop') {
     const outcomeFull = d.coopOutcome === 'won' ? 'CO-OP WON' : 'CO-OP LOST';
-    const outcomeShort = d.coopOutcome === 'won' ? 'WON' : 'LOST';
     const durVal = d.durationFormatted || d.playerCountFormatted || '—';
     const squadVal = d.playerCountFormatted || 'SQUAD';
     return {
@@ -802,22 +769,6 @@ export function computeMatchVitals(d: SessionShareCardData): MatchVitals {
         { label: 'STATUS', value: outcomeFull },
         { label: 'TIME', value: durVal },
         { label: 'TABLE', value: squadVal },
-      ],
-      posterItems: [
-        { label: 'STATUS', value: outcomeShort },
-        { label: 'TIME', value: durVal },
-        { label: 'PLAY', value: playLabel },
-      ],
-      blueprintItems: [
-        { label: 'STATUS', value: outcomeFull },
-        { label: 'SQUAD', value: squadVal },
-        { label: 'PLAY', value: playLabel },
-      ],
-      specVitalsLines: [
-        { label: 'PLAY', value: playLabel },
-        { label: 'STATUS', value: outcomeShort },
-        { label: 'SQUAD', value: squadVal },
-        { label: 'TIME', value: durVal },
       ],
     };
   }
@@ -836,22 +787,6 @@ export function computeMatchVitals(d: SessionShareCardData): MatchVitals {
       { label: 'PLAY', value: playLabel },
       { label: 'DURATION', value: durVal },
       { label: 'TABLE', value: pVal },
-      { label: 'MODE', value: 'WIN / LOSS' },
-    ],
-    posterItems: [
-      { label: 'PLAYERS', value: pVal },
-      { label: 'TIME', value: durVal },
-      { label: 'PLAY', value: playLabel },
-    ],
-    blueprintItems: [
-      { label: 'PLAY', value: playLabel },
-      { label: 'PLAYERS', value: pVal },
-      { label: 'MODE', value: 'WIN / LOSS' },
-    ],
-    specVitalsLines: [
-      { label: 'PLAY', value: playLabel },
-      { label: 'PLAYERS', value: pVal },
-      { label: 'TIME', value: durVal },
       { label: 'MODE', value: 'WIN / LOSS' },
     ],
   };
@@ -960,6 +895,8 @@ export interface WinnerHeroMetrics extends WinnerHeroInput {
 export interface EditorialGeometricAudit {
   winnerCenterX?: number;
   winnerContainerCenterX?: number;
+  mastheadWidth?: number;
+  heroBottomY?: number;
   interlocking?: {
     leftTop: number;
     leftBottom: number;
@@ -988,6 +925,8 @@ export interface AdaptiveLayoutMetrics {
   winnerCenterX?: number;
   winnerContainerCenterX?: number;
   winnerCenterDelta?: number;
+  mastheadWidth?: number;
+  heroBottomY?: number;
   interlocking?: {
     leftTop: number;
     leftBottom: number;
@@ -1036,6 +975,8 @@ export function buildLayoutMetrics(
     winnerCenterX: audit?.winnerCenterX,
     winnerContainerCenterX: audit?.winnerContainerCenterX,
     winnerCenterDelta,
+    mastheadWidth: audit?.mastheadWidth,
+    heroBottomY: audit?.heroBottomY,
     interlocking: audit?.interlocking,
     runnersBoxWidth: audit?.runnersBoxWidth,
     winnerHero,
@@ -1104,95 +1045,6 @@ export function drawVinylAndEqualizer(
     const bh = Math.max(6, Math.round(maxBarH * pct));
     c.fillStyle = i % 3 === 1 ? accentColor : primaryColor;
     c.fillRect(bx, cy + Math.round(maxBarH / 2) - bh, barW, bh);
-  }
-  c.restore();
-}
-
-export function drawAudioWaveform(
-  c: Ink,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  color: string,
-  dimColor: string,
-  seedText: string
-): void {
-  if (w < 48 || h < 18) return;
-  const cy = y + Math.round(h / 2);
-  const barW = 3;
-  const gap = 4;
-  const count = Math.min(24, Math.max(8, Math.floor((w + gap) / (barW + gap))));
-  const totalW = count * barW + (count - 1) * gap;
-  const startX = x + Math.max(0, Math.round((w - totalW) / 2));
-  const maxHalfH = Math.max(4, Math.floor((h - 4) / 2));
-
-  c.save();
-  c.fillStyle = dimColor;
-  c.fillRect(startX, cy - 0.5, totalW, 1);
-
-  let state = seedHash(seedText || 'waveform');
-  for (let i = 0; i < count; i += 1) {
-    state = (Math.imul(state ^ (i + 19), 1664525) + 1013904223) >>> 0;
-    // Slight envelope taper near ends for clean studio waveform silhouette
-    const pos = count > 1 ? i / (count - 1) : 0.5;
-    const envelope = 0.45 + 0.55 * Math.sin(pos * Math.PI);
-    const amp = 0.25 + ((state % 75) / 100);
-    const halfH = Math.max(3, Math.round(maxHalfH * envelope * amp));
-    c.fillStyle = i % 4 === 2 ? dimColor : color;
-    c.fillRect(startX + i * (barW + gap), cy - halfH, barW, halfH * 2);
-  }
-  c.restore();
-}
-
-export function drawDottedLeader(
-  c: Ink,
-  xStart: number,
-  xEnd: number,
-  baselineY: number,
-  color: string,
-  step = 10,
-  radius = 1.6
-): void {
-  const usableStart = xStart + 10;
-  const usableEnd = xEnd - 10;
-  const span = usableEnd - usableStart;
-  if (span < step * 2) return;
-  const count = Math.floor(span / step) + 1;
-  c.save();
-  c.fillStyle = color;
-  c.beginPath();
-  for (let i = 0; i < count; i += 1) {
-    const cx = usableEnd - i * step;
-    if (cx < usableStart) break;
-    c.moveTo(cx + radius, baselineY);
-    c.arc(cx, baselineY, radius, 0, Math.PI * 2);
-  }
-  c.fill();
-  c.restore();
-}
-
-export function drawBlueprintTickScale(
-  c: Ink,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  ratio: number,
-  activeColor: string,
-  emptyColor: string,
-  segments = 8
-): void {
-  if (w <= 8 || h <= 2 || segments <= 0) return;
-  const clamped = Math.max(0, Math.min(1, Number.isFinite(ratio) ? ratio : 0));
-  const activeCount = Math.max(1, Math.min(segments, Math.round(clamped * segments)));
-  const gap = 2;
-  const segW = (w - gap * (segments - 1)) / segments;
-  if (segW < 1.5) return;
-  c.save();
-  for (let i = 0; i < segments; i += 1) {
-    c.fillStyle = i < activeCount ? activeColor : emptyColor;
-    c.fillRect(x + i * (segW + gap), y, segW, h);
   }
   c.restore();
 }

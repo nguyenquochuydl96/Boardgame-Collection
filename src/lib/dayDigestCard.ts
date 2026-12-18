@@ -22,7 +22,11 @@ import {
 import { resolveGameLoreProfile } from './shareCardGameLore';
 
 export type DayArchetype = 'sweep' | 'split' | 'marathon' | 'coop' | 'classic';
-export type DayDigestStyle = 'newspaper' | 'magazine' | 'poster' | 'blueprint';
+export type DayDigestStyle = 'newspaper' | 'magazine';
+
+export function normalizeDayDigestStyle(value?: string | null): DayDigestStyle {
+  return value === 'magazine' ? 'magazine' : 'newspaper';
+}
 
 export interface DayDigestHonouree {
   id?: string;
@@ -73,7 +77,7 @@ export interface DayDigestOptions {
   gamesById?: ReadonlyMap<string, BoardGame>;
   players?: readonly Player[];
   locations?: readonly GameLocation[];
-  style?: DayDigestStyle;
+  style?: DayDigestStyle | string;
   storySeed?: number;
   trackSeed?: number;
   showMusic?: boolean;
@@ -870,7 +874,7 @@ export function buildDayDigestData(
         )
       : [];
 
-  const style: DayDigestStyle = options.style ?? 'newspaper';
+  const style: DayDigestStyle = normalizeDayDigestStyle(options.style);
 
   return {
     dateKey: normalizedDateKey,
