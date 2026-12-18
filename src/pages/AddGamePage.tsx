@@ -7,7 +7,6 @@ import {
   Sparkles,
   PenLine,
   CheckCircle2,
-  Settings,
   Loader2,
 } from 'lucide-react';
 import { PageTransition } from '../components/layout/PageTransition';
@@ -21,7 +20,6 @@ import { useSmartBack } from '../hooks/useSmartBack';
 import { useGameStore } from '../store/useGameStore';
 import { createGameCoverDataUri, STATUS_CONFIG, formatNumberInput, parseNumberInput, getLocalDateString, getGameThumbnail } from '../lib/utils';
 import { BGGGameDetail, GameStatus } from '../types';
-import { BGGConfigModal } from '../components/game/BGGConfigModal';
 import { BGGCardThumbnail } from '../components/game/BGGCardThumbnail';
 import { GameCoverImage } from '../components/game/GameCoverImage';
 import { PoweredByBGG } from '../components/ui/PoweredByBGG';
@@ -32,7 +30,6 @@ export const AddGamePage: React.FC = () => {
   const addGame = useGameStore((s) => s.addGame);
 
   const [activeTab, setActiveTab] = useState<'bgg' | 'manual'>('bgg');
-  const [isConfigOpen, setIsConfigOpen] = useState(false);
   const { query, setQuery, results, isLoading, isFetchingDetail, fetchDetail } =
     useBGGSearch('');
 
@@ -201,14 +198,6 @@ export const AddGamePage: React.FC = () => {
                 <span className="text-xs font-bold text-[var(--muted)]">Live BGG Catalog Lookup</span>
                 <PoweredByBGG variant="inline" />
               </div>
-              <button
-                type="button"
-                onClick={() => setIsConfigOpen(true)}
-                className="inline-flex items-center gap-1.5 text-xs text-[var(--accent)] hover:underline font-semibold transition-colors cursor-pointer"
-              >
-                <Settings className="w-3.5 h-3.5" />
-                Proxy &amp; Token Settings
-              </button>
             </div>
 
             <Input
@@ -528,9 +517,6 @@ export const AddGamePage: React.FC = () => {
             </div>
           </form>
         </Card>
-
-        {/* Modal */}
-        <BGGConfigModal isOpen={isConfigOpen} onClose={() => setIsConfigOpen(false)} />
       </div>
     </PageTransition>
   );

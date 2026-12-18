@@ -135,11 +135,15 @@ const GameCardComponent: React.FC<GameCardProps> = ({
             className="absolute left-0 top-0 bottom-0 w-2 bg-gradient-to-r from-black/15 via-black/5 to-transparent z-10 pointer-events-none"
           />
 
-          {/* Top Quick Overlay: Status Badge (left) + Quick Edit (right) — never overlaps on 390px 2-col cards */}
+          {/* Top Quick Overlay: Status Badge (non-Owned only) + Quick Edit (right) */}
           <div className="absolute top-2 left-2 right-2 flex items-center justify-between gap-1.5 z-20 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity duration-200 pointer-events-auto">
-            <div className="min-w-0 shrink max-w-[calc(100%-2.25rem)] rounded-full bg-[var(--card)] shadow-xs">
-              <GameStatusBadge status={game.status} className="text-[11px] px-2 py-0.5 truncate max-w-full" />
-            </div>
+            {game.status !== 'own' ? (
+              <div className="min-w-0 shrink max-w-[calc(100%-2.25rem)] rounded-full bg-[var(--card)] shadow-xs">
+                <GameStatusBadge status={game.status} className="text-[11px] px-2 py-0.5 truncate max-w-full" />
+              </div>
+            ) : (
+              <span />
+            )}
             {onEdit && (
               <button
                 type="button"
@@ -148,7 +152,7 @@ const GameCardComponent: React.FC<GameCardProps> = ({
                   e.stopPropagation();
                   onEdit(game);
                 }}
-                className="w-7 h-7 sm:w-8 sm:h-8 shrink-0 rounded-full flex items-center justify-center bg-[#161311]/85 hover:bg-[#161311] text-white/95 hover:text-white border border-white/15 transition-colors shadow-xs cursor-pointer"
+                className="w-7 h-7 sm:w-8 sm:h-8 shrink-0 rounded-full flex items-center justify-center bg-[#161311]/85 hover:bg-[#161311] text-white/95 hover:text-white border border-white/15 transition-colors shadow-xs cursor-pointer ml-auto"
                 title="Quick Edit Game"
                 aria-label={`Quick Edit ${game.name}`}
               >

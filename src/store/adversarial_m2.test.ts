@@ -165,8 +165,21 @@ test('CHALLENGE 2.1: GameCard renders 100+ character game title in Grid view wit
   // 1. Grid view must enforce line-clamp-1 on game title to prevent card blowout
   assert.ok(html.includes('line-clamp-1'), 'Grid view title must have line-clamp-1');
 
-  // 2. Status badge must have min-w-0 shrink to avoid pushing rating button out
-  assert.ok(html.includes('min-w-0 shrink'), 'Top badge container must have min-w-0 shrink');
+  // 2. Default 'own' status badge is hidden on grid cover art; special statuses render with min-w-0 shrink
+  assert.ok(!html.includes('>Owned<'), 'Default Owned badge must be hidden on grid view cover');
+  const wishlistHtml = renderToString(
+    React.createElement(
+      MemoryRouter,
+      null,
+      React.createElement(GameCard, {
+        game: { ...game, status: 'wishlist' },
+        viewMode: 'grid',
+        playCount: 0,
+        onEdit: () => {},
+      })
+    )
+  );
+  assert.ok(wishlistHtml.includes('min-w-0 shrink'), 'Top badge container must have min-w-0 shrink for special statuses');
 
   // 3. Action buttons cluster must have shrink-0
   assert.ok(html.includes('shrink-0'), 'Action buttons cluster must have shrink-0');

@@ -1,8 +1,6 @@
 import React, { useState, useEffect, useRef, Suspense } from 'react';
 import { NavLink, Link, useLocation } from 'react-router-dom';
 import {
-  Dices,
-  Plus,
   Play,
   Settings,
   Smartphone,
@@ -10,7 +8,6 @@ import {
   CloudCheck,
   Sun,
   Moon,
-  Sparkles,
   RefreshCw,
   PanelLeftClose,
   PanelLeftOpen,
@@ -433,6 +430,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     if (location.pathname.startsWith('/players/')) return 'Player Profile';
     if (location.pathname.startsWith('/players')) return 'Players & Rivals';
     if (location.pathname.startsWith('/stats')) return 'Collection Analytics';
+    if (location.pathname.startsWith('/recap')) return 'Year in Review';
     return 'Collection';
   };
 
@@ -557,7 +555,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             </div>
           ) : (
             <>
-              {/* Quick Session CTAs */}
+              {/* Quick Session CTA */}
               <Link to="/sessions/new" className="block">
                 <Button variant="primary" className="w-full justify-center rounded-xl font-bold">
                   <Play className="w-4 h-4 fill-current mr-1" />
@@ -565,57 +563,15 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                 </Button>
               </Link>
 
-              <Link to="/collection/add" className="block">
-                <Button variant="secondary" className="w-full justify-center rounded-xl text-xs font-semibold bg-[var(--sidebar-active)] text-[var(--sidebar-ink)] border-0">
-                  <Plus className="w-4 h-4 mr-1 text-[var(--accent)]" />
-                  Add Game
-                </Button>
-              </Link>
-
-              {/* Utility Tools Grid */}
-              <div className="grid grid-cols-3 gap-1.5 pt-1">
-                <button
-                  type="button"
-                  className={cn(
-                    'flex flex-col items-center justify-center gap-0.5 py-2 px-1 rounded-xl text-[11px] leading-tight transition-colors font-semibold cursor-pointer',
-                    statusView.tone === 'bad' ? 'text-[var(--bad)] bg-[var(--bad-soft)]'
-                      : statusView.tone === 'warn' ? 'text-[var(--warn)] bg-[var(--warn-soft)]'
-                      : statusView.tone === 'good' ? 'text-[var(--good)] bg-[var(--good-soft)]'
-                      : 'text-[var(--sidebar-ink)] opacity-75 hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/10'
-                  )}
-                  onClick={openCloudStatus}
-                  title={`Cloud sync: ${statusView.label}`}
-                  aria-label={`Cloud sync: ${statusView.label}`}
-                >
-                  {statusView.tone === 'good' ? (
-                    <CloudCheck className="w-4 h-4 shrink-0" />
-                  ) : (
-                    <Cloud className="w-4 h-4 shrink-0" />
-                  )}
-                  <span>{statusView.label}</span>
-                </button>
-
-                <button
-                  type="button"
-                  className="flex flex-col items-center justify-center gap-0.5 py-2 px-1 rounded-xl text-[11px] leading-tight text-[var(--sidebar-ink)] opacity-75 hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/10 font-semibold transition-colors cursor-pointer"
-                  onClick={() => setShowBGGModal(true)}
-                  title="BoardGameGeek API Settings"
-                >
-                  <Settings className="w-4 h-4 text-[var(--accent)] shrink-0" />
-                  <span>BGG</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={isUpdating}
-                  className="flex flex-col items-center justify-center gap-0.5 py-2 px-1 rounded-xl text-[11px] leading-tight text-[var(--sidebar-ink)] opacity-75 hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/10 font-semibold transition-colors cursor-pointer disabled:opacity-40"
-                  onClick={handleForceAppUpdate}
-                  title="Refresh app & clear PWA cache"
-                >
-                  <RefreshCw className={cn('w-4 h-4 shrink-0', isUpdating && 'animate-spin text-[var(--accent)]')} />
-                  <span>{isUpdating ? 'Sync...' : 'Update'}</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs bg-[var(--sidebar-active)] text-[var(--sidebar-ink)] opacity-85 hover:opacity-100 font-semibold transition-colors cursor-pointer"
+                onClick={() => setShowBGGModal(true)}
+                title="BoardGameGeek API Settings"
+              >
+                <Settings className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                <span>BGG Settings</span>
+              </button>
 
               {!isInstalled && (
                 <Button
@@ -815,13 +771,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             : 'pb-[calc(7rem+env(safe-area-inset-bottom))] lg:pb-12'
         )}
       >
-        {/* Desktop Top Header Bar (Breadcrumb / Status / Theme Switcher) */}
+        {/* Desktop Top Header Bar (Page Title / Status / Theme Switcher) */}
         <div className="hidden lg:flex items-center justify-between px-8 h-16 border-b border-[var(--line)] bg-[var(--bg)] sticky top-0 z-20">
           <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">
-              Collection
-            </span>
-            <span className="text-xs text-[var(--line)]">/</span>
             <h2 className="font-display font-bold text-sm text-[var(--ink)]">
               {getPageTitle()}
             </h2>

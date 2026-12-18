@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useRef, useEffect } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Trophy,
@@ -8,7 +8,6 @@ import {
   ArrowRight,
   Award,
   ChevronRight,
-  ChevronDown,
   Filter,
   RotateCcw,
 } from 'lucide-react';
@@ -68,46 +67,23 @@ interface StatsOverviewTabProps {
   sessions: PlaySession[];
   games: BoardGame[];
   players: Player[];
-  availableYears: string[];
 }
 
 export const StatsOverviewTab: React.FC<StatsOverviewTabProps> = React.memo(
-  ({ sessions, games, players, availableYears }) => {
+  ({ sessions, games, players }) => {
     // Time filter states
-    const [selectedYears, setSelectedYears] = useState<string[]>([]);
     const [startDate, setStartDate] = useState<string>('');
     const [endDate, setEndDate] = useState<string>('');
-    const [isYearPickerOpen, setIsYearPickerOpen] = useState(false);
-    const yearPickerRef = useRef<HTMLDivElement>(null);
 
     const [selectedStreakPlayer, setSelectedStreakPlayer] = useState<Player | null>(null);
     const [selectedStreakData, setSelectedStreakData] = useState<StreakData | null>(null);
 
-    // Close year picker popover on click outside
-    useEffect(() => {
-      const handleClickOutside = (e: MouseEvent) => {
-        if (yearPickerRef.current && !yearPickerRef.current.contains(e.target as Node)) {
-          setIsYearPickerOpen(false);
-        }
-      };
-      if (isYearPickerOpen) {
-        document.addEventListener('mousedown', handleClickOutside);
-      }
-      return () => {
-        document.removeEventListener('mousedown', handleClickOutside);
-      };
-    }, [isYearPickerOpen]);
-
-    // Overview sessions filtered by date range and selected years
+    // Overview sessions filtered by date range
     const overviewSessions = useMemo(() => {
       return sessions.filter((s) => {
         const sDate = toLocalCalendarDate(s.datePlayed);
         if (!sDate) return false;
-        const sYear = sDate.slice(0, 4);
 
-        if (selectedYears.length > 0 && !selectedYears.includes(sYear)) {
-          return false;
-        }
         if (startDate && sDate < startDate) {
           return false;
         }
@@ -116,7 +92,7 @@ export const StatsOverviewTab: React.FC<StatsOverviewTabProps> = React.memo(
         }
         return true;
       });
-    }, [sessions, selectedYears, startDate, endDate]);
+    }, [sessions, startDate, endDate]);
 
     const gamesById = useMemo(
       () => new Map(games.map((game) => [game.id, game])),
@@ -131,40 +107,25 @@ export const StatsOverviewTab: React.FC<StatsOverviewTabProps> = React.memo(
       [overviewSessions, gamesById]
     );
 
-    const hasActiveTimeFilter = selectedYears.length > 0 || !!startDate || !!endDate;
+    const hasActiveTimeFilter = !!startDate || !!endDate;
 
     const resetTimeFilter = () => {
-      setSelectedYears([]);
       setStartDate('');
       setEndDate('');
-      setIsYearPickerOpen(false);
     };
 
     const timeFilterLabel = useMemo(() => {
-      const parts: string[] = [];
-
       if (startDate && endDate) {
-        parts.push(`${formatDate(startDate)} – ${formatDate(endDate)}`);
-      } else if (startDate) {
-        parts.push(`From ${formatDate(startDate)}`);
-      } else if (endDate) {
-        parts.push(`Until ${formatDate(endDate)}`);
+        return `${formatDate(startDate)} – ${formatDate(endDate)}`;
       }
-
-      if (selectedYears.length > 0) {
-        const sorted = [...selectedYears].sort();
-        if (sorted.length === 1) {
-          parts.push(`Year ${sorted[0]}`);
-        } else if (sorted.length === availableYears.length) {
-          parts.push(`All Years (${sorted.length})`);
-        } else {
-          parts.push(`Years: ${sorted.join(', ')}`);
-        }
+      if (startDate) {
+        return `From ${formatDate(startDate)}`;
       }
-
-      if (parts.length === 0) return 'All Time';
-      return parts.join(' · ');
-    }, [selectedYears, startDate, endDate, availableYears]);
+      if (endDate) {
+        return `Until ${formatDate(endDate)}`;
+      }
+      return 'All Time';
+    }, [startDate, endDate]);
 
     // Play count per game
     const playCountByGame = useMemo(() => {
@@ -222,7 +183,6 @@ export const StatsOverviewTab: React.FC<StatsOverviewTabProps> = React.memo(
     }, [overviewSessions]);
 
     const longestSession = sortedByDuration[0];
-    const shortestSession = sortedByDuration[sortedByDuration.length - 1];
 
     const longestSessionThumbnail = useMemo(() => {
       if (!longestSession) return undefined;
@@ -230,13 +190,6 @@ export const StatsOverviewTab: React.FC<StatsOverviewTabProps> = React.memo(
       const g = games.find((item) => item.id === longestSession.gameId);
       return g?.thumbnail || g?.image;
     }, [longestSession, games]);
-
-    const shortestSessionThumbnail = useMemo(() => {
-      if (!shortestSession) return undefined;
-      if (shortestSession.gameThumbnail) return shortestSession.gameThumbnail;
-      const g = games.find((item) => item.id === shortestSession.gameId);
-      return g?.thumbnail || g?.image;
-    }, [shortestSession, games]);
 
     // Competitive winning streaks per player. Co-op outcomes never create or break
     // an individual's competitive streak.
@@ -343,105 +296,6 @@ export const StatsOverviewTab: React.FC<StatsOverviewTabProps> = React.memo(
                   >
                     ✕
                   </button>
-                )}
-              </div>
-
-              {/* 3. Year Multi-Select Checkbox Popover */}
-              <div className="relative" ref={yearPickerRef}>
-                <button
-                  type="button"
-                  onClick={() => setIsYearPickerOpen((prev) => !prev)}
-                  className={cn(
-                    'px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 select-none shadow-[inset_0_0_0_1px_var(--line)]',
-                    selectedYears.length > 0
-                      ? 'bg-amber-500/15 border border-amber-500/40 text-amber-700 dark:text-amber-300 font-extrabold'
-                      : 'bg-[var(--card-2)] text-[var(--ink-2)] hover:bg-[var(--card-3)] hover:text-[var(--ink)]'
-                  )}
-                  aria-expanded={isYearPickerOpen}
-                >
-                  <Calendar className="w-3.5 h-3.5 text-amber-500" />
-                  <span>
-                    {selectedYears.length === 0
-                      ? 'Year: All'
-                      : selectedYears.length === 1
-                      ? `Year: ${selectedYears[0]}`
-                      : `Years: ${selectedYears.length} selected`}
-                  </span>
-                  {selectedYears.length > 0 && (
-                    <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-amber-500 text-[#161311] font-mono font-bold">
-                      {selectedYears.length}
-                    </span>
-                  )}
-                  <ChevronDown
-                    className={cn(
-                      'w-3.5 h-3.5 transition-transform duration-200',
-                      isYearPickerOpen && 'rotate-180'
-                    )}
-                  />
-                </button>
-
-                {isYearPickerOpen && (
-                  <div className="absolute left-0 top-full mt-2 w-64 p-3 rounded-2xl bg-[var(--card)] border border-[var(--line-2)] shadow-2xl z-30 space-y-2 animate-in fade-in duration-150">
-                    <div className="flex items-center justify-between border-b border-[var(--line)] pb-2">
-                      <span className="text-xs font-bold text-[var(--ink)]">Select Years</span>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedYears([...availableYears])}
-                          className="text-[11px] font-bold text-[var(--accent)] hover:underline cursor-pointer"
-                        >
-                          All
-                        </button>
-                        <span className="text-[var(--muted)] text-[10px]">·</span>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedYears([])}
-                          className="text-[11px] font-bold text-rose-500 hover:underline cursor-pointer"
-                        >
-                          Clear
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="space-y-1 max-h-48 overflow-y-auto pr-1">
-                      {availableYears.map((yr) => {
-                        const isChecked = selectedYears.includes(yr);
-                        const count = sessions.filter(
-                          (s) => toLocalYearMonth(s.datePlayed)?.year === yr
-                        ).length;
-                        return (
-                          <label
-                            key={yr}
-                            className={cn(
-                              'flex items-center justify-between p-2 rounded-xl text-xs font-semibold cursor-pointer transition-colors select-none',
-                              isChecked
-                                ? 'bg-amber-500/15 text-amber-800 dark:text-amber-200 font-bold'
-                                : 'hover:bg-[var(--card-2)] text-[var(--ink-2)]'
-                            )}
-                          >
-                            <div className="flex items-center gap-2">
-                              <input
-                                type="checkbox"
-                                checked={isChecked}
-                                onChange={() => {
-                                  setSelectedYears((prev) =>
-                                    prev.includes(yr)
-                                      ? prev.filter((y) => y !== yr)
-                                      : [...prev, yr]
-                                  );
-                                }}
-                                className="w-4 h-4 rounded border-[var(--line-2)] text-amber-500 focus:ring-amber-400 cursor-pointer accent-amber-500"
-                              />
-                              <span>Year {yr}</span>
-                            </div>
-                            <span className="text-[11px] font-mono text-[var(--muted)]">
-                              {pluralize(count, 'play')}
-                            </span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </div>
                 )}
               </div>
 
@@ -616,7 +470,7 @@ export const StatsOverviewTab: React.FC<StatsOverviewTabProps> = React.memo(
             </Button>
           </Card>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 tabular-nums">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 tabular-nums">
             {/* 1. Most Played Game Card */}
             {mostPlayedGame && (
               <Link
@@ -680,44 +534,6 @@ export const StatsOverviewTab: React.FC<StatsOverviewTabProps> = React.memo(
                   <p className="text-[11px] text-[var(--muted)] truncate mt-0.5">
                     {formatDate(longestSession.datePlayed)}
                     {longestSession.location ? ` · ${longestSession.location}` : ''}
-                  </p>
-                </div>
-              </Link>
-            ) : (
-              <div className="p-4 rounded-2xl bg-[var(--card-2)] border border-[var(--line)] flex items-center justify-center text-xs text-[var(--muted)] italic">
-                No play sessions with recorded duration
-              </div>
-            )}
-
-            {/* 3. Shortest Session Card */}
-            {shortestSession ? (
-              <Link
-                to={`/sessions/${shortestSession.id}`}
-                className="p-4 sm:p-5 rounded-2xl bg-[var(--card)] border border-[var(--line)] hover:border-[var(--accent)] hover:shadow-md transition-all group cursor-pointer flex gap-3.5 items-center select-none"
-              >
-                <GameThumbBox
-                  src={shortestSessionThumbnail}
-                  alt={shortestSession.gameName}
-                  fallbackIcon={<Clock className="w-7 h-7 text-[var(--accent)]" />}
-                  fallbackBg="bg-[var(--accent)]/15 border-[var(--accent)]/30"
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-[var(--accent)] inline-flex items-center gap-1">
-                      <Clock className="w-3.5 h-3.5" />
-                      Shortest Play Session
-                    </span>
-                    <ArrowRight className="w-3.5 h-3.5 text-[var(--accent)] group-hover:translate-x-0.5 transition-transform shrink-0" />
-                  </div>
-                  <p className="font-display font-black text-2xl text-[var(--ink)] mt-0.5">
-                    {formatDuration(shortestSession.durationMinutes)}
-                  </p>
-                  <h4 className="font-display font-bold text-sm text-[var(--ink)] truncate group-hover:text-[var(--accent)] transition-colors">
-                    {shortestSession.gameName}
-                  </h4>
-                  <p className="text-[11px] text-[var(--muted)] truncate mt-0.5">
-                    {formatDate(shortestSession.datePlayed)}
-                    {shortestSession.location ? ` · ${shortestSession.location}` : ''}
                   </p>
                 </div>
               </Link>

@@ -220,7 +220,6 @@ export const StatsPage: React.FC = () => {
             sessions={sessions}
             games={games}
             players={players}
-            availableYears={availableYears}
           />
         )}
 

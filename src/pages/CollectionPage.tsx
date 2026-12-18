@@ -7,7 +7,6 @@ import {
   Plus,
   ArrowUpDown,
   ArrowDownUp,
-  Sparkles,
 } from 'lucide-react';
 import { PageTransition } from '../components/layout/PageTransition';
 import { GameGrid } from '../components/game/GameGrid';
@@ -25,9 +24,6 @@ const QuickEditGameModal = React.lazy(() =>
 );
 const CollectionImportModal = React.lazy(() =>
   import('../components/game/CollectionImportModal').then((m) => ({ default: m.CollectionImportModal }))
-);
-const WhatToPlayModal = React.lazy(() =>
-  import('../components/game/WhatToPlayModal').then((m) => ({ default: m.WhatToPlayModal }))
 );
 
 type FilterTab = 'all' | GameStatus;
@@ -88,7 +84,6 @@ export const CollectionPage: React.FC = () => {
   const [quickEditGame, setQuickEditGame] = useState<BoardGame | null>(null);
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [importModalTab, setImportModalTab] = useState<'import' | 'export'>('import');
-  const [isWhatToPlayOpen, setIsWhatToPlayOpen] = useState(false);
 
   // Status counts memoized once across [games]
   const statusCounts = useMemo(() => {
@@ -180,15 +175,6 @@ export const CollectionPage: React.FC = () => {
           <div className="flex items-center gap-2 flex-wrap">
             <button
               type="button"
-              onClick={() => setIsWhatToPlayOpen(true)}
-              className="px-4 py-2 rounded-full bg-[var(--card)] border border-[var(--line)] hover:bg-[var(--card-2)] text-amber-600 dark:text-amber-400 font-bold text-xs inline-flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer active:scale-95"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-              <span>What to Play?</span>
-            </button>
-
-            <button
-              type="button"
               onClick={() => {
                 setImportModalTab('import');
                 setIsImportOpen(true);
@@ -216,7 +202,10 @@ export const CollectionPage: React.FC = () => {
           aria-label="Filter collection by status"
           className="flex items-center gap-2 overflow-x-auto pb-1.5 scrollbar-none"
         >
-          {FILTER_TABS.map((tab) => {
+          {FILTER_TABS.filter((tab) => {
+            const count = statusCounts[tab.id] || 0;
+            return tab.id === 'all' || tab.id === 'own' || activeFilter === tab.id || count > 0;
+          }).map((tab) => {
             const count = statusCounts[tab.id] || 0;
             const isActive = activeFilter === tab.id;
 
@@ -430,11 +419,6 @@ export const CollectionPage: React.FC = () => {
               onClose={() => setIsImportOpen(false)}
               initialTab={importModalTab}
             />
-          </Suspense>
-        )}
-        {isWhatToPlayOpen && (
-          <Suspense fallback={null}>
-            <WhatToPlayModal isOpen={isWhatToPlayOpen} onClose={() => setIsWhatToPlayOpen(false)} />
           </Suspense>
         )}
       </div>

@@ -1,7 +1,6 @@
 import React, { Suspense, lazy, useMemo, useState, useEffect } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import {
-  Plus,
   Calendar,
   Search,
   Filter,
@@ -9,12 +8,9 @@ import {
   ChevronUp,
   Gamepad2,
   Users,
-  User,
   X,
   Check,
   RotateCcw,
-  Sparkles,
-  Play,
   Newspaper,
 } from 'lucide-react';
 import { PageTransition } from '../components/layout/PageTransition';
@@ -380,24 +376,13 @@ export const SessionsPage: React.FC = () => {
     <PageTransition>
       <div className="space-y-6">
         {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-[var(--text-primary)]">
-              Play Sessions History
-            </h1>
-            <p className="text-sm text-[var(--text-secondary)] tabular-nums">
-              {formatNumber(sessions.length)} tabletop sessions logged with friends
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2 flex-wrap">
-            <Link to="/sessions/new">
-              <Button variant="primary">
-                <Plus className="w-4 h-4 mr-1.5" />
-                New Session
-              </Button>
-            </Link>
-          </div>
+        <div>
+          <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-[var(--text-primary)]">
+            Play Sessions History
+          </h1>
+          <p className="text-sm text-[var(--text-secondary)] tabular-nums">
+            {formatNumber(sessions.length)} tabletop sessions logged with friends
+          </p>
         </div>
 
         {/* Active Session in Progress / Draft Session Card */}
@@ -429,17 +414,23 @@ export const SessionsPage: React.FC = () => {
               />
             </div>
 
-            {/* Quick Trigger Buttons */}
+            {/* Single-Row Filter Trigger Controls */}
             <div className="flex items-center gap-2 flex-wrap">
               <button
                 type="button"
                 onClick={() => {
-                  setIsFilterPanelOpen(true);
-                  setActiveFilterTab('players');
+                  if (isFilterPanelOpen && activeFilterTab === 'players') {
+                    setIsFilterPanelOpen(false);
+                  } else {
+                    setActiveFilterTab('players');
+                    setIsFilterPanelOpen(true);
+                  }
                 }}
                 className={cn(
                   'px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 border select-none',
-                  selectedPlayerIds.length > 0
+                  isFilterPanelOpen && activeFilterTab === 'players'
+                    ? 'bg-[var(--accent)] text-[var(--accent-ink)] border-transparent'
+                    : selectedPlayerIds.length > 0
                     ? 'bg-amber-500/20 border-amber-500/50 text-amber-700 dark:text-amber-300'
                     : 'bg-[var(--card-2)] border-[var(--line)] text-[var(--muted)] hover:text-[var(--ink)]'
                 )}
@@ -456,12 +447,18 @@ export const SessionsPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
-                  setIsFilterPanelOpen(true);
-                  setActiveFilterTab('games');
+                  if (isFilterPanelOpen && activeFilterTab === 'games') {
+                    setIsFilterPanelOpen(false);
+                  } else {
+                    setActiveFilterTab('games');
+                    setIsFilterPanelOpen(true);
+                  }
                 }}
                 className={cn(
                   'px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 border select-none',
-                  selectedGameIds.length > 0
+                  isFilterPanelOpen && activeFilterTab === 'games'
+                    ? 'bg-[var(--accent)] text-[var(--accent-ink)] border-transparent'
+                    : selectedGameIds.length > 0
                     ? 'bg-[var(--accent)]/15 border-[var(--accent)]/40 text-[var(--accent)]'
                     : 'bg-[var(--card-2)] border-[var(--line)] text-[var(--muted)] hover:text-[var(--ink)]'
                 )}
@@ -478,12 +475,18 @@ export const SessionsPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
-                  setIsFilterPanelOpen(true);
-                  setActiveFilterTab('time');
+                  if (isFilterPanelOpen && activeFilterTab === 'time') {
+                    setIsFilterPanelOpen(false);
+                  } else {
+                    setActiveFilterTab('time');
+                    setIsFilterPanelOpen(true);
+                  }
                 }}
                 className={cn(
                   'px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 border select-none',
-                  selectedYears.length > 0 || selectedMonths.length > 0
+                  isFilterPanelOpen && activeFilterTab === 'time'
+                    ? 'bg-[var(--accent)] text-[var(--accent-ink)] border-transparent'
+                    : selectedYears.length > 0 || selectedMonths.length > 0
                     ? 'bg-sky-500/20 border-sky-500/50 text-sky-700 dark:text-sky-300'
                     : 'bg-[var(--card-2)] border-[var(--line)] text-[var(--muted)] hover:text-[var(--ink)]'
                 )}
@@ -506,7 +509,7 @@ export const SessionsPage: React.FC = () => {
                     ? 'bg-[var(--accent)] text-[var(--accent-ink)] border-transparent'
                     : 'bg-[var(--card-2)] border-[var(--line)] text-[var(--muted)] hover:text-[var(--ink)]'
                 )}
-                title="Toggle advanced filter drawer"
+                title="Toggle filter drawer"
               >
                 <Filter className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Filters</span>
@@ -522,48 +525,6 @@ export const SessionsPage: React.FC = () => {
           {/* EXPANDABLE MULTI-SELECT FILTER DRAWER */}
           {isFilterPanelOpen && (
             <div className="pt-3 border-t border-[var(--line)] space-y-4 animate-in fade-in duration-200">
-              {/* Tab Navigation */}
-              <div className="flex p-1 rounded-xl bg-[var(--card-2)] border border-[var(--line)] gap-1">
-                <button
-                  type="button"
-                  onClick={() => setActiveFilterTab('players')}
-                  className={cn(
-                    'flex-1 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 select-none',
-                    activeFilterTab === 'players'
-                      ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-md'
-                      : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                  )}
-                >
-                  <Users className="w-3.5 h-3.5" />
-                  <span>👥 Players ({formatNumber(selectedPlayerIds.length)})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveFilterTab('games')}
-                  className={cn(
-                    'flex-1 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 select-none',
-                    activeFilterTab === 'games'
-                      ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-md'
-                      : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                  )}
-                >
-                  <Gamepad2 className="w-3.5 h-3.5" />
-                  <span>🎲 Games ({formatNumber(selectedGameIds.length)})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveFilterTab('time')}
-                  className={cn(
-                    'flex-1 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 select-none',
-                    activeFilterTab === 'time'
-                      ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-md'
-                      : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                  )}
-                >
-                  <Calendar className="w-3.5 h-3.5" />
-                  <span>📅 Period ({formatNumber(selectedYears.length + selectedMonths.length)})</span>
-                </button>
-              </div>
 
               {/* TAB 1: MULTI-PLAYER FILTER */}
               {activeFilterTab === 'players' && (
@@ -1043,6 +1004,7 @@ export const SessionsPage: React.FC = () => {
                               session={session}
                               playersById={playersById}
                               game={gamesById.get(session.gameId)}
+                              hideDate={showDigestButton}
                             />
                           ))}
                         </div>
@@ -1104,16 +1066,6 @@ export const SessionsPage: React.FC = () => {
             )}
           </div>
         )}
-
-        {/* Floating Action Button (FAB) */}
-        <Link
-          to="/sessions/new"
-          aria-label="New Session"
-          className="fixed right-5 bottom-20 lg:bottom-8 z-30 min-h-[52px] px-5 rounded-2xl bg-[var(--accent)] text-[var(--accent-ink)] font-display font-extrabold text-sm shadow-xl shadow-[var(--accent)]/20 inline-flex items-center gap-2 hover:scale-105 active:scale-95 transition-transform"
-        >
-          <Plus className="w-5 h-5" />
-          <span>New Session</span>
-        </Link>
 
         {digestDateKey && (
           <Suspense fallback={null}>

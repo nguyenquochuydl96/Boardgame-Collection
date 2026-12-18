@@ -14,7 +14,6 @@ import {
   Building2,
   Star,
   Dices,
-  RotateCcw,
 } from 'lucide-react';
 import { PageTransition } from '../components/layout/PageTransition';
 import { Card } from '../components/ui/Card';
@@ -296,7 +295,7 @@ export const PlayersPage: React.FC = () => {
     <PageTransition>
       <div className="space-y-6">
         {/* Page Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div>
             <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-[var(--text-primary)]">
               Players &amp; Venues
@@ -306,73 +305,63 @@ export const PlayersPage: React.FC = () => {
             </p>
           </div>
 
-          {/* Subtab Navigation Pills */}
-          <div className="flex items-center p-1 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-subtle)] shadow-sm">
-            <button
-              type="button"
-              onClick={() => handleTabChange('players')}
-              className={cn(
-                'flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer select-none active:scale-95',
-                activeTab === 'players'
-                  ? 'bg-[var(--accent)] text-[var(--accent-ink)] font-black shadow-md'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--card-2)]'
-              )}
-            >
-              <Users className="w-4 h-4" />
-              <span>Players</span>
-              <span
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Subtab Navigation Pills */}
+            <div className="flex items-center p-1 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-subtle)] shadow-sm">
+              <button
+                type="button"
+                onClick={() => handleTabChange('players')}
                 className={cn(
-                  'px-1.5 py-0.5 rounded-full text-[11px] font-extrabold',
+                  'flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer select-none active:scale-95',
                   activeTab === 'players'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-[var(--card-2)] text-[var(--muted)]'
+                    ? 'bg-[var(--accent)] text-[var(--accent-ink)] font-black shadow-md'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--card-2)]'
                 )}
               >
-                {formatNumber(players.length)}
-              </span>
-            </button>
+                <Users className="w-4 h-4" />
+                <span>Players</span>
+                <span
+                  className={cn(
+                    'px-1.5 py-0.5 rounded-full text-[11px] font-extrabold',
+                    activeTab === 'players'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-[var(--card-2)] text-[var(--muted)]'
+                  )}
+                >
+                  {formatNumber(players.length)}
+                </span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => handleTabChange('locations')}
-              className={cn(
-                'flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer select-none active:scale-95',
-                activeTab === 'locations'
-                  ? 'bg-[var(--accent)] text-[var(--accent-ink)] font-black shadow-md'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--card-2)]'
-              )}
-            >
-              <MapPin className="w-4 h-4" />
-              <span>Venues</span>
-              <span
+              <button
+                type="button"
+                onClick={() => handleTabChange('locations')}
                 className={cn(
-                  'px-1.5 py-0.5 rounded-full text-[11px] font-extrabold',
+                  'flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer select-none active:scale-95',
                   activeTab === 'locations'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-[var(--card-2)] text-[var(--muted)]'
+                    ? 'bg-[var(--accent)] text-[var(--accent-ink)] font-black shadow-md'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--card-2)]'
                 )}
               >
-                {formatNumber(combinedVenues.length)}
-              </span>
-            </button>
-          </div>
-        </div>
+                <MapPin className="w-4 h-4" />
+                <span>Venues</span>
+                <span
+                  className={cn(
+                    'px-1.5 py-0.5 rounded-full text-[11px] font-extrabold',
+                    activeTab === 'locations'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-[var(--card-2)] text-[var(--muted)]'
+                  )}
+                >
+                  {formatNumber(combinedVenues.length)}
+                </span>
+              </button>
+            </div>
 
-        {/* ======================================================== */}
-        {/* SUBTAB 1: PLAYERS TAB                                   */}
-        {/* ======================================================== */}
-        {activeTab === 'players' && (
-          <div className="space-y-6 animate-in fade-in duration-200">
-            {/* Top Action Bar for Players */}
-            <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl bg-[var(--bg-card)]/90 border border-[var(--border-subtle)]">
-              <div className="text-xs text-[var(--text-secondary)]">
-                Total of <strong className="text-[var(--text-primary)]">{formatNumber(players.length)}</strong> players in your tabletop crew.
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2.5">
+            {activeTab === 'players' && (
+              <>
                 <Link
                   to={buildStatsPlayersUrl()}
-                  className="inline-flex items-center justify-center gap-1.5 min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[var(--card-2)] hover:bg-[var(--card-3)] text-[var(--ink)] border border-[var(--line)] text-xs sm:text-sm font-bold transition-all active:scale-95 shadow-xs"
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[var(--card-2)] hover:bg-[var(--card-3)] text-[var(--ink)] border border-[var(--line)] text-xs sm:text-sm font-bold transition-all active:scale-95 shadow-xs"
                 >
                   <Swords className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400 shrink-0" />
                   <span>Compare in Stats</span>
@@ -382,13 +371,21 @@ export const PlayersPage: React.FC = () => {
                   variant="primary"
                   size="sm"
                   onClick={() => setIsAddPlayerModalOpen(true)}
+                  className="min-h-[38px]"
                 >
                   <UserPlus className="w-3.5 h-3.5 mr-1" />
                   Add Player
                 </Button>
-              </div>
-            </div>
+              </>
+            )}
+          </div>
+        </div>
 
+        {/* ======================================================== */}
+        {/* SUBTAB 1: PLAYERS TAB                                   */}
+        {/* ======================================================== */}
+        {activeTab === 'players' && (
+          <div className="space-y-6 animate-in fade-in duration-200">
             {/* Players Grid */}
             {sortedPlayers.length > 0 ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
@@ -442,7 +439,7 @@ export const PlayersPage: React.FC = () => {
                       key={player.id}
                       className="transition-transform duration-200 hover:-translate-y-1 active:scale-[0.99] h-full"
                     >
-                      <Card className="p-5 flex flex-col justify-between gap-4 relative h-full transition-all group border-2 hover:border-amber-400/40">
+                      <Card className="p-5 flex flex-col relative h-full transition-all group border-2 hover:border-amber-400/40">
                         {/* Top Right Actions */}
                         <div className="absolute top-3.5 right-3.5 flex items-center gap-1.5 z-10">
                           <button
@@ -460,126 +457,120 @@ export const PlayersPage: React.FC = () => {
                           </button>
                         </div>
 
-                        {/* Player Info Link */}
+                        {/* Single Unified Card Link */}
                         <Link
                           to={`/players/${player.id}`}
-                          className="flex items-start gap-3.5 pr-12"
+                          className="flex flex-col justify-between gap-4 flex-1 focus:outline-none"
                         >
-                          <div className="relative shrink-0">
-                            <PlayerAvatar player={player} size="lg" />
-                            <span
-                              style={{ backgroundColor: player.color }}
-                              className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-[var(--bg-card)]"
-                            />
-                          </div>
-
-                          <div className="min-w-0 flex-1">
-                            <h2 className="font-display font-bold text-base sm:text-lg text-[var(--text-primary)] truncate group-hover:text-[var(--accent)] transition-colors">
-                              {player.name}
-                            </h2>
-
-                            {player.nickname && (
-                              <p className="text-xs font-semibold text-amber-700 dark:text-amber-400 truncate">
-                                "{player.nickname}"
-                              </p>
-                            )}
-
-                            {playStyleInfo ? (
-                              <div className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-bold text-[var(--text-secondary)]">
-                                <span>{playStyleInfo.emoji}</span>
-                                <span className="truncate">{playStyleInfo.tagline}</span>
-                              </div>
-                            ) : (
+                          <div className="flex items-start gap-3.5 pr-12">
+                            <div className="relative shrink-0">
+                              <PlayerAvatar player={player} size="lg" />
                               <span
-                                style={{ color: player.color }}
-                                className="text-[11px] font-semibold mt-0.5 block"
-                              >
-                                Tabletop Player
-                              </span>
-                            )}
-                          </div>
-                        </Link>
+                                style={{ backgroundColor: player.color }}
+                                className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-[var(--bg-card)]"
+                              />
+                            </div>
 
-                        {/* Bio Snippet if exists */}
-                        {player.bio && (
-                          <p className="text-xs text-[var(--text-muted)] italic line-clamp-1 flex items-center gap-1">
-                            <Quote className="w-3 h-3 text-amber-400 shrink-0" />
-                            <span>"{player.bio}"</span>
-                          </p>
-                        )}
+                            <div className="min-w-0 flex-1">
+                              <h2 className="font-display font-bold text-base sm:text-lg text-[var(--text-primary)] truncate group-hover:text-[var(--accent)] transition-colors">
+                                {player.name}
+                              </h2>
 
-                        {/* Played & Win Rate Grid */}
-                        <div className="grid grid-cols-2 gap-2.5 pt-3 border-t border-[var(--border-subtle)] tabular-nums">
-                          <div className="p-2.5 rounded-xl bg-[var(--bg-surface)] text-center">
-                            <span className="text-[11px] text-[var(--text-secondary)] inline-flex items-center gap-1">
-                              <Gamepad2 className="w-3 h-3 text-[var(--accent-neon)]" />
-                              Comp. Plays
-                            </span>
-                            <p className="font-display font-extrabold text-lg text-[var(--text-primary)] mt-0.5">
-                              {formatNumber(totalGames)}
-                            </p>
-                          </div>
+                              {player.nickname && (
+                                <p className="text-xs font-semibold text-amber-700 dark:text-amber-400 truncate">
+                                  "{player.nickname}"
+                                </p>
+                              )}
 
-                          <div className="p-2.5 rounded-xl bg-[var(--bg-surface)] text-center">
-                            <span className="text-[11px] text-[var(--text-secondary)] inline-flex items-center gap-1">
-                              <Trophy className="w-3 h-3 text-amber-400" />
-                              Comp. Win Rate
-                            </span>
-                            <p className="font-display font-extrabold text-lg text-[var(--good)] mt-0.5">
-                              {winRate}%
-                            </p>
-                          </div>
-                        </div>
-
-                        {/* Compact Crown & Badge Summary Strip */}
-                        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] tabular-nums min-w-0">
-                          <div className="flex items-center gap-1.5 min-w-0 truncate">
-                            <span aria-hidden="true" className="shrink-0">🏅</span>
-                            {achSummary.unlocked > 0 ? (
-                              <>
-                                <span className="font-mono font-bold text-[var(--ink)] shrink-0">
-                                  {formatNumber(achSummary.unlocked)}/{formatNumber(achSummary.total)}
+                              {playStyleInfo ? (
+                                <div className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-bold text-[var(--text-secondary)]">
+                                  <span>{playStyleInfo.emoji}</span>
+                                  <span className="truncate">{playStyleInfo.tagline}</span>
+                                </div>
+                              ) : (
+                                <span
+                                  style={{ color: player.color }}
+                                  className="text-[11px] font-semibold mt-0.5 block"
+                                >
+                                  Tabletop Player
                                 </span>
-                                {tierParts.length > 0 && (
-                                  <span className="inline-flex items-center gap-1 font-mono font-semibold truncate">
-                                    {tierParts.map((part, idx) => (
-                                      <React.Fragment key={part.key}>
-                                        {idx > 0 && (
-                                          <span className="text-[var(--muted)] font-normal">·</span>
-                                        )}
-                                        <span className={part.className}>{part.label}</span>
-                                      </React.Fragment>
-                                    ))}
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Bio Snippet if exists */}
+                          {player.bio && (
+                            <p className="text-xs text-[var(--text-muted)] italic line-clamp-1 flex items-center gap-1">
+                              <Quote className="w-3 h-3 text-amber-400 shrink-0" />
+                              <span>"{player.bio}"</span>
+                            </p>
+                          )}
+
+                          {/* Played & Win Rate Grid */}
+                          <div className="grid grid-cols-2 gap-2.5 pt-3 border-t border-[var(--border-subtle)] tabular-nums">
+                            <div className="p-2.5 rounded-xl bg-[var(--bg-surface)] text-center">
+                              <span className="text-[11px] text-[var(--text-secondary)] inline-flex items-center gap-1">
+                                <Gamepad2 className="w-3 h-3 text-[var(--accent-neon)]" />
+                                Comp. Plays
+                              </span>
+                              <p className="font-display font-extrabold text-lg text-[var(--text-primary)] mt-0.5">
+                                {formatNumber(totalGames)}
+                              </p>
+                            </div>
+
+                            <div className="p-2.5 rounded-xl bg-[var(--bg-surface)] text-center">
+                              <span className="text-[11px] text-[var(--text-secondary)] inline-flex items-center gap-1">
+                                <Trophy className="w-3 h-3 text-amber-400" />
+                                Comp. Win Rate
+                              </span>
+                              <p className="font-display font-extrabold text-lg text-[var(--good)] mt-0.5">
+                                {winRate}%
+                              </p>
+                            </div>
+                          </div>
+
+                          {/* Compact Crown & Badge Summary Strip */}
+                          <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] tabular-nums min-w-0">
+                            <div className="flex items-center gap-1.5 min-w-0 truncate">
+                              <span aria-hidden="true" className="shrink-0">🏅</span>
+                              {achSummary.unlocked > 0 ? (
+                                <>
+                                  <span className="font-mono font-bold text-[var(--ink)] shrink-0">
+                                    {formatNumber(achSummary.unlocked)}/{formatNumber(achSummary.total)}
                                   </span>
-                                )}
-                              </>
-                            ) : (
-                              <span className="font-mono text-[var(--muted)] truncate">
-                                0/{formatNumber(achSummary.total)} badges
+                                  {tierParts.length > 0 && (
+                                    <span className="inline-flex items-center gap-1 font-mono font-semibold truncate">
+                                      {tierParts.map((part, idx) => (
+                                        <React.Fragment key={part.key}>
+                                          {idx > 0 && (
+                                            <span className="text-[var(--muted)] font-normal">·</span>
+                                          )}
+                                          <span className={part.className}>{part.label}</span>
+                                        </React.Fragment>
+                                      ))}
+                                    </span>
+                                  )}
+                                </>
+                              ) : (
+                                <span className="font-mono text-[var(--muted)] truncate">
+                                  0/{formatNumber(achSummary.total)} badges
+                                </span>
+                              )}
+                            </div>
+
+                            {achSummary.crowns.length > 0 && (
+                              <span
+                                title={achSummary.crowns.join(' · ')}
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-400/15 text-amber-800 dark:text-amber-300 border border-amber-400/35 font-mono font-bold text-[10px] whitespace-nowrap shrink-0"
+                              >
+                                <span aria-hidden="true">👑</span>
+                                <span>
+                                  {formatNumber(achSummary.crowns.length)}{' '}
+                                  {achSummary.crowns.length === 1 ? 'Crown' : 'Crowns'}
+                                </span>
                               </span>
                             )}
                           </div>
-
-                          {achSummary.crowns.length > 0 && (
-                            <span
-                              title={achSummary.crowns.join(' · ')}
-                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-400/15 text-amber-800 dark:text-amber-300 border border-amber-400/35 font-mono font-bold text-[10px] whitespace-nowrap shrink-0"
-                            >
-                              <span aria-hidden="true">👑</span>
-                              <span>
-                                {formatNumber(achSummary.crowns.length)}{' '}
-                                {achSummary.crowns.length === 1 ? 'Crown' : 'Crowns'}
-                              </span>
-                            </span>
-                          )}
-                        </div>
-
-                        <Link
-                          to={`/players/${player.id}`}
-                          className="text-xs font-semibold text-[var(--accent)] group-hover:underline transition-colors flex items-center justify-between"
-                        >
-                          <span>View Full Profile</span>
-                          <span>→</span>
                         </Link>
                       </Card>
                     </div>
@@ -681,18 +672,6 @@ export const PlayersPage: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-2 flex-wrap">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    syncHistoricalLocations(sessions, true);
-                  }}
-                  title="Sync all historical venues from play sessions"
-                  className="text-xs"
-                >
-                  <RotateCcw className="w-3.5 h-3.5 mr-1.5 text-[var(--accent-neon)]" />
-                  Sync History
-                </Button>
                 <Button
                   variant="primary"
                   onClick={() => {

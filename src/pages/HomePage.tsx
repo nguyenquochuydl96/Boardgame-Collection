@@ -4,7 +4,6 @@ import {
   Dices,
   Gamepad2,
   Clock,
-  Play,
   Crown,
   ArrowRight,
   Calendar,
@@ -249,7 +248,7 @@ export const HomePage: React.FC = () => {
     <PageTransition>
       <div className="space-y-8">
         {/* Editorial Greeting Header */}
-        <section className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b border-[var(--line)] pb-5">
+        <section className="border-b border-[var(--line)] pb-5">
           <div className="space-y-1">
             <p className="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">
               {todayFormatted}
@@ -257,12 +256,6 @@ export const HomePage: React.FC = () => {
             <h1 className="font-display font-extrabold text-3xl sm:text-4xl text-[var(--ink)] tracking-tight">
               {greeting}
             </h1>
-          </div>
-          <div className="text-xs sm:text-sm text-[var(--muted)] font-medium">
-            <span className="font-bold text-[var(--ink)]">{formatNumber(ownedGamesCount)}</span>{' '}
-            {ownedGamesCount === 1 ? 'game' : 'games'} in collection ·{' '}
-            <span className="font-bold text-[var(--ink)]">{formatNumber(totalSessionsCount)}</span>{' '}
-            {totalSessionsCount === 1 ? 'play' : 'plays'} logged
           </div>
         </section>
 
@@ -305,16 +298,6 @@ export const HomePage: React.FC = () => {
 
             {/* Pill Action Buttons */}
             <div className="relative z-10 mt-6 pt-4 flex items-center gap-3 flex-wrap">
-              <Link to="/sessions/new">
-                <button
-                  type="button"
-                  className="px-6 py-3 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-bold text-sm inline-flex items-center gap-2 shadow-md shadow-[var(--accent)]/25 active:scale-95 transition-all cursor-pointer"
-                >
-                  <Play className="w-4 h-4 fill-current" />
-                  <span>New Session</span>
-                </button>
-              </Link>
-
               <button
                 type="button"
                 onClick={() => setIsWhatToPlayOpen(true)}
@@ -513,7 +496,7 @@ export const HomePage: React.FC = () => {
                               state: { rematchSession: session },
                             })
                           }
-                          title={`Rematch ${displayGameName} directly at Step 5`}
+                          title={`Rematch ${displayGameName} at Step 4 (First Player)`}
                           aria-label={`Rematch ${displayGameName}`}
                           className="shrink-0 inline-flex items-center gap-1 min-h-[36px] px-2.5 py-1.5 rounded-xl bg-[var(--card)] border border-[var(--accent)]/35 hover:bg-[var(--accent)] hover:text-[var(--accent-ink)] text-[var(--accent)] text-xs font-bold transition-colors cursor-pointer active:scale-95"
                         >

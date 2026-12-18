@@ -1,6 +1,6 @@
 import React, { memo } from 'react';
 import { Link } from 'react-router-dom';
-import { Calendar, Clock, MapPin, Crown, ChevronRight, Check } from 'lucide-react';
+import { Calendar, Clock, MapPin, Crown, ChevronRight } from 'lucide-react';
 import { PlaySession, Player, BoardGame } from '../../types';
 import {
   formatDate,
@@ -21,12 +21,14 @@ export interface SessionCardProps {
   session: PlaySession;
   playersById?: Record<string, Player>;
   game?: BoardGame;
+  hideDate?: boolean;
 }
 
 export const SessionCard: React.FC<SessionCardProps> = memo(({
   session,
   playersById = {},
   game: propGame,
+  hideDate = false,
 }) => {
   const storeGame = useGameStore((s) =>
     session.gameId ? s.games.find((g) => g.id === session.gameId) : undefined
@@ -84,12 +86,7 @@ export const SessionCard: React.FC<SessionCardProps> = memo(({
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--warn-soft)] text-[var(--warn)] border border-[var(--warn)]/30 text-[10px] font-bold shrink-0">
                   Result Pending
                 </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--good-soft)] text-[var(--good)] text-[10px] font-bold shrink-0">
-                  <Check className="w-2.5 h-2.5 stroke-[3]" />
-                  Completed
-                </span>
-              )}
+              ) : null}
             </div>
             {isCoop && (session.coopOutcome === 'won' || winners.length > 0) ? (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--good-soft)] text-[var(--good)] border border-[var(--good)]/30 text-xs font-bold shrink-0">
@@ -119,30 +116,36 @@ export const SessionCard: React.FC<SessionCardProps> = memo(({
             ) : null}
           </div>
 
-          <div className="mt-1 flex items-center gap-3 text-xs text-[var(--muted)] flex-wrap tabular-nums font-medium">
-            <span className="inline-flex items-center gap-1">
-              <Calendar className="w-3.5 h-3.5 text-[var(--accent)]" />
-              {formatDate(session.datePlayed)}
-            </span>
-            {typeof session.durationMinutes === 'number' ? (
-              <>
-                <span aria-hidden="true" className="opacity-40">·</span>
+          {( !hideDate || typeof session.durationMinutes === 'number' || session.location ) && (
+            <div className="mt-1 flex items-center gap-3 text-xs text-[var(--muted)] flex-wrap tabular-nums font-medium">
+              {!hideDate && (
                 <span className="inline-flex items-center gap-1">
-                  <Clock className="w-3.5 h-3.5 text-amber-500" />
-                  {formatDuration(session.durationMinutes)}
+                  <Calendar className="w-3.5 h-3.5 text-[var(--accent)]" />
+                  {formatDate(session.datePlayed)}
                 </span>
-              </>
-            ) : null}
-            {session.location ? (
-              <>
-                <span aria-hidden="true" className="opacity-40">·</span>
-                <span className="inline-flex items-center gap-1 truncate max-w-[200px]">
-                  <MapPin className="w-3.5 h-3.5 text-rose-500 shrink-0" />
-                  <span className="truncate">{session.location}</span>
-                </span>
-              </>
-            ) : null}
-          </div>
+              )}
+              {typeof session.durationMinutes === 'number' ? (
+                <>
+                  {!hideDate && <span aria-hidden="true" className="opacity-40">·</span>}
+                  <span className="inline-flex items-center gap-1">
+                    <Clock className="w-3.5 h-3.5 text-amber-500" />
+                    {formatDuration(session.durationMinutes)}
+                  </span>
+                </>
+              ) : null}
+              {session.location ? (
+                <>
+                  {(!hideDate || typeof session.durationMinutes === 'number') && (
+                    <span aria-hidden="true" className="opacity-40">·</span>
+                  )}
+                  <span className="inline-flex items-center gap-1 truncate max-w-[200px]">
+                    <MapPin className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                    <span className="truncate">{session.location}</span>
+                  </span>
+                </>
+              ) : null}
+            </div>
+          )}
 
           {/* Players Facepile */}
           {players.length > 0 && (

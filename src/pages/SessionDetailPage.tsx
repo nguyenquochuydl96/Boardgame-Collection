@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
+import { useParams, useNavigate, Link } from 'react-router-dom';
 import {
   ArrowLeft,
   Calendar,
@@ -136,10 +136,6 @@ function toDatetimeLocal(isoString?: string): string {
 export const SessionDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const routerLocation = useLocation();
-  const justSavedFromNav = Boolean(
-    (routerLocation.state as { justSaved?: boolean } | null)?.justSaved
-  );
 
   const session = useSessionStore((s) => s.sessions.find((x) => x.id === id));
   const updateSession = useSessionStore((s) => s.updateSession);
@@ -153,18 +149,9 @@ export const SessionDetailPage: React.FC = () => {
   );
   const gameExists = Boolean(session?.gameId && games.some((g) => g.id === session.gameId));
 
-  const [showPostSaveBar, setShowPostSaveBar] = useState<boolean>(justSavedFromNav);
   const [fullscreenPhoto, setFullscreenPhoto] = useState<string | null>(null);
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
-
-  // Show Post-Save Action Bar once when arriving directly from a fresh session save
-  useEffect(() => {
-    if (justSavedFromNav) {
-      setShowPostSaveBar(true);
-      navigate(routerLocation.pathname, { replace: true, state: {} });
-    }
-  }, [justSavedFromNav, navigate, routerLocation.pathname]);
 
   // Edit Modal State
   const [isEditOpen, setIsEditOpen] = useState(false);
@@ -663,7 +650,7 @@ export const SessionDetailPage: React.FC = () => {
               onClick={handleRematch}
               disabled={!gameExists}
               className="bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] shadow-md shadow-[var(--accent-glow)] font-bold text-xs sm:text-sm min-h-[40px] px-3 disabled:opacity-50 disabled:cursor-not-allowed"
-              title={gameExists ? "Jump straight to scoring a rematch with same game, players, and venue" : "Game is no longer in your collection"}
+              title={gameExists ? "Start a rematch from First Player (Step 4) with the same game, players, and venue" : "Game is no longer in your collection"}
             >
               <RotateCcw className="w-3.5 h-3.5 sm:w-4 sm:h-4 mr-1 sm:mr-1.5" />
               Rematch
@@ -691,60 +678,6 @@ export const SessionDetailPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Post-Save Quick Action Bar (shown immediately after logging a fresh session) */}
-        {showPostSaveBar && (canShare || gameExists) && (
-          <div className="rounded-2xl p-4 sm:p-5 bg-[var(--card)] border-2 border-[var(--accent)]/40 shadow-lg space-y-3">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-8 h-8 rounded-xl bg-[var(--good-soft)] text-[var(--good)] flex items-center justify-center shrink-0">
-                  <Check className="w-4 h-4 stroke-[3]" />
-                </span>
-                <div className="min-w-0">
-                  <p className="font-display font-extrabold text-sm sm:text-base text-[var(--ink)]">
-                    Session Saved!
-                  </p>
-                  <p className="text-xs text-[var(--muted)] truncate">
-                    {displayGameName} logged — print the chronicle or jump straight into a rematch.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowPostSaveBar(false)}
-                aria-label="Dismiss saved session actions"
-                className="p-1.5 rounded-lg text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--card-2)] transition-colors cursor-pointer shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {canShare && (
-                <Button
-                  variant="primary"
-                  size="md"
-                  onClick={() => setIsShareModalOpen(true)}
-                  className="w-full min-h-[44px] font-bold text-xs sm:text-sm"
-                >
-                  <Share2 className="w-4 h-4 mr-1.5" />
-                  The Table Chronicle
-                </Button>
-              )}
-              {gameExists && (
-                <Button
-                  variant={canShare ? 'secondary' : 'primary'}
-                  size="md"
-                  onClick={handleRematch}
-                  className="w-full min-h-[44px] font-bold text-xs sm:text-sm"
-                >
-                  <RotateCcw className="w-4 h-4 mr-1.5 text-[var(--accent)]" />
-                  Rematch
-                </Button>
-              )}
-            </div>
-          </div>
-        )}
-
         {/* Hero Banner */}
         <div className="rounded-3xl overflow-hidden bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-6 sm:p-8 flex flex-col sm:flex-row items-start sm:items-center gap-6 shadow-2xl">
           <Link to={`/collection/${session.gameId}`} className="shrink-0">
@@ -763,15 +696,16 @@ export const SessionDetailPage: React.FC = () => {
               >
                 {displayGameName}
               </Link>
-              <span className={cn(
-                'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold',
-                isResultPending
-                  ? 'bg-[var(--warn-soft)] text-[var(--warn)] border border-[var(--warn)]/30'
-                  : 'bg-[var(--good-soft)] text-[var(--good)]'
-              )}>
-                <Check className="w-3.5 h-3.5 stroke-[3]" />
-                {isResultPending ? 'Result Pending' : 'Completed'}
-              </span>
+              {(session.status === 'draft' || session.status === 'in_progress') ? (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-700 dark:text-amber-400 text-xs font-bold">
+                  <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping" />
+                  In Progress
+                </span>
+              ) : isResultPending ? (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--warn-soft)] text-[var(--warn)] border border-[var(--warn)]/30 text-xs font-bold">
+                  Result Pending
+                </span>
+              ) : null}
             </div>
 
             <div className="flex flex-wrap items-center gap-4 text-xs sm:text-sm text-[var(--text-secondary)] tabular-nums">
@@ -822,10 +756,6 @@ export const SessionDetailPage: React.FC = () => {
                 </span>
               )}
             </div>
-            <Button variant="ghost" size="sm" onClick={handleOpenEdit}>
-              <Edit3 className="w-3.5 h-3.5 mr-1" />
-              Edit Scores &amp; Winner
-            </Button>
           </div>
 
           <div className="overflow-x-auto rounded-2xl border border-[var(--border-subtle)]">
@@ -1071,32 +1001,30 @@ export const SessionDetailPage: React.FC = () => {
         )}
 
         {/* Quick Rematch Callout */}
-        {!showPostSaveBar && (
-          <Card className="p-6 bg-gradient-to-r from-[var(--bg-surface)] via-[var(--bg-elevated)] to-[var(--bg-surface)] border-[var(--border-glow)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <span className="text-xl">🎲</span>
-                <h3 className="font-display font-bold text-base text-[var(--text-primary)]">
-                  Ready for another round with the crew?
-                </h3>
-              </div>
-              <p className="text-xs text-[var(--text-secondary)]">
-                Instantly launch a rematch with <strong>{displayGameName}</strong>, <strong>{formatCount(session.players.length, 'player')}</strong> at <strong>{session.location || 'current venue'}</strong>!
-              </p>
+        <Card className="p-6 bg-gradient-to-r from-[var(--bg-surface)] via-[var(--bg-elevated)] to-[var(--bg-surface)] border-[var(--border-glow)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <span className="text-xl">🎲</span>
+              <h3 className="font-display font-bold text-base text-[var(--text-primary)]">
+                Ready for another round with the crew?
+              </h3>
             </div>
-            <Button
-              variant="primary"
-              size="md"
-              onClick={handleRematch}
-              disabled={!gameExists}
-              className="shrink-0 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] shadow-lg shadow-[var(--accent-glow)] font-bold min-h-[40px] px-4 disabled:opacity-50 disabled:cursor-not-allowed"
-              title={gameExists ? "Launch rematch with same game, players, and location" : "Game is no longer in your collection"}
-            >
-              <RotateCcw className="w-4 h-4 mr-2" />
-              Rematch
-            </Button>
-          </Card>
-        )}
+            <p className="text-xs text-[var(--text-secondary)]">
+              Instantly launch a rematch with <strong>{displayGameName}</strong>, <strong>{formatCount(session.players.length, 'player')}</strong> at <strong>{session.location || 'current venue'}</strong>!
+            </p>
+          </div>
+          <Button
+            variant="primary"
+            size="md"
+            onClick={handleRematch}
+            disabled={!gameExists}
+            className="shrink-0 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] shadow-lg shadow-[var(--accent-glow)] font-bold min-h-[40px] px-4 disabled:opacity-50 disabled:cursor-not-allowed"
+            title={gameExists ? "Start a rematch from First Player (Step 4) with the same game, players, and venue" : "Game is no longer in your collection"}
+          >
+            <RotateCcw className="w-4 h-4 mr-2" />
+            Rematch
+          </Button>
+        </Card>
 
         {/* Fullscreen Photo Modal */}
         <Modal

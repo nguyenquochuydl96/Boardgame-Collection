@@ -1152,7 +1152,8 @@ export const NewSessionPage: React.FC = () => {
           </div>
         )}
 
-        {/* Persistent Session Companion Bar (Always Active, Compact on Mobile) */}
+        {/* Session Companion Bar (shown once game is selected or past Step 1) */}
+        {(currentStep > 1 || Boolean(selectedGame)) && (
         <div className="flex flex-wrap items-center justify-between gap-2.5 p-2.5 sm:p-3.5 rounded-2xl bg-[var(--card)] border border-[var(--line)] shadow-xs">
           <div className="flex items-center gap-2.5 min-w-0">
             {selectedGame ? (
@@ -1216,6 +1217,7 @@ export const NewSessionPage: React.FC = () => {
             </Button>
           </div>
         </div>
+        )}
 
         {/* Rematch Status Banner */}
         <AnimatePresence>
