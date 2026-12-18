@@ -1317,18 +1317,46 @@ export function partitionSharePlayers(d: SessionShareCardData, cameos: readonly 
     leadShort = 'TIED 1ST';
   }
 
-  const rows: BoardRowDisplay[] = nonWinners.map((p) => ({
-    playerId: p.playerId,
-    rankText: String(p.rank || 2).padStart(2, '0'),
-    playerName: p.playerName,
-    scoreFormatted: p.scoreFormatted,
-    deltaText: p.gapFromLeaderText,
-    scorePercentage: p.scorePercentage,
-    color: p.color,
-    monogram: p.monogram,
-    avatarEmoji: p.avatarEmoji,
-    avatarUrl: p.avatarUrl,
-  }));
+  const startRank = winners.length + 1;
+  const sortedRunners = [...nonWinners].sort((a, b) => {
+    const aValid = typeof a.score === 'number' && Number.isFinite(a.score);
+    const bValid = typeof b.score === 'number' && Number.isFinite(b.score);
+    if (!aValid && !bValid) return 0;
+    if (!aValid) return 1;
+    if (!bValid) return -1;
+    return d.lowestScoreWins ? a.score - b.score : b.score - a.score;
+  });
+
+  let prevRank = startRank;
+  const rows: BoardRowDisplay[] = sortedRunners.map((p, idx) => {
+    let rank = startRank + idx;
+    if (idx === 0) {
+      rank = startRank;
+    } else {
+      const prev = sortedRunners[idx - 1];
+      const bothFinite =
+        typeof p.score === 'number' &&
+        Number.isFinite(p.score) &&
+        typeof prev.score === 'number' &&
+        Number.isFinite(prev.score);
+      if (bothFinite && p.score === prev.score) {
+        rank = prevRank;
+      }
+    }
+    prevRank = rank;
+    return {
+      playerId: p.playerId,
+      rankText: String(rank).padStart(2, '0'),
+      playerName: p.playerName,
+      scoreFormatted: p.scoreFormatted,
+      deltaText: p.gapFromLeaderText,
+      scorePercentage: p.scorePercentage,
+      color: p.color,
+      monogram: p.monogram,
+      avatarEmoji: p.avatarEmoji,
+      avatarUrl: p.avatarUrl,
+    };
+  });
 
   return {
     heroKind: winners.length === 2 ? 'co_winners' : 'single_winner',

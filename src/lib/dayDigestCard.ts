@@ -665,9 +665,7 @@ export function buildDayDigestData(
           if (isCloseEnough && (!closestFinish || margin < closestFinish.margin)) {
             closestFinish = { gameName, margin, isTieBreak: margin === 0 };
           }
-          if (margin === 0) summaryLabel = `${formatNumber(topScore)} pts`;
-          else if (margin > 0 && margin <= 5) summaryLabel = `Won by ${formatNumber(margin)}`;
-          else summaryLabel = `${formatNumber(topScore)} pts`;
+          summaryLabel = `${formatNumber(topScore)} pts`;
         } else if (winners.length > 1) {
           summaryLabel = 'Shared Win';
         }

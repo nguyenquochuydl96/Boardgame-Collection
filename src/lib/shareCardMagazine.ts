@@ -26,6 +26,7 @@ import {
   edWidth,
   edWrap,
   fillRoundedRect,
+  measureScoreWithUnit,
   partitionSharePlayers,
   resolveMagazineFocalY,
   type AdaptiveLayoutMetrics,
@@ -83,25 +84,16 @@ function drawFloatingWinnerCard(
   // 1 Winner (single_winner or 1-winner win_only)
   if ((part.heroKind === 'single_winner' || part.heroKind === 'win_only') && part.heroWinners.length === 1) {
     const w = part.heroWinners[0];
+    const minPadX = 24;
     const avatarR = 54; // 108px diameter
-    const avatarCx = WINNER_CARD_X + 20 + avatarR;
-    const avatarCy = cardY + Math.round(WINNER_CARD_H / 2);
-
-    drawCircularAvatar(c, w.cameo, avatarCx, avatarCy, avatarR, {
-      ringColor: EMERALD,
-      ringWidth: 3,
-      bgColor: d.leaderboard?.[0]?.color || EMERALD,
-      textColor: WHITE,
-    });
-
-    const textX = avatarCx + avatarR + 16;
-    const textW = WINNER_CARD_X + WINNER_CARD_W - 18 - textX;
+    const gap = 16;
+    const maxTextW = WINNER_CARD_W - minPadX * 2 - avatarR * 2 - gap;
 
     const tagF = edFont(BODY_FONT, 13.5, 800, false, 0.1);
     const tagB = edMeasureBox(c, 'WINNER', tagF);
 
-    const nameF = edFit(c, w.playerName, textW, edFont(DISPLAY_FONT, 34, 800), 19);
-    const dispName = edTruncate(c, w.playerName, textW, nameF);
+    const nameF = edFit(c, w.playerName, maxTextW, edFont(DISPLAY_FONT, 34, 800), 19);
+    const dispName = edTruncate(c, w.playerName, maxTextW, nameF);
     const nameB = edMeasureBox(c, dispName, nameF);
 
     const hasScore = Boolean(w.scoreFormatted);
@@ -111,12 +103,29 @@ function drawFloatingWinnerCard(
     const unitF = edFont(DISPLAY_FONT, 22, 700);
     while (
       scoreF.size > 24 &&
-      edWidth(c, scoreStr, scoreF) + (unitStr ? 6 + edWidth(c, unitStr, unitF) : 0) > textW
+      edWidth(c, scoreStr, scoreF) + (unitStr ? 6 + edWidth(c, unitStr, unitF) : 0) > maxTextW
     ) {
       scoreF = { ...scoreF, size: scoreF.size - 2 };
     }
     const scoreH = hasScore ? scoreF.size : edMeasureBox(c, scoreStr, scoreF).height;
+    const scoreRowW = hasScore
+      ? measureScoreWithUnit(c, scoreStr, unitStr, scoreF, unitF, 6).width
+      : edMeasureBox(c, scoreStr, scoreF).width;
 
+    const actualTextW = Math.min(maxTextW, Math.max(tagB.width, nameB.width, scoreRowW));
+    const clusterW = avatarR * 2 + gap + actualTextW;
+    const clusterStartX = WINNER_CARD_X + Math.max(minPadX, Math.round((WINNER_CARD_W - clusterW) / 2));
+    const avatarCx = clusterStartX + avatarR;
+    const avatarCy = cardY + Math.round(WINNER_CARD_H / 2);
+
+    drawCircularAvatar(c, w.cameo, avatarCx, avatarCy, avatarR, {
+      ringColor: EMERALD,
+      ringWidth: 3,
+      bgColor: d.leaderboard?.[0]?.color || EMERALD,
+      textColor: WHITE,
+    });
+
+    const textX = clusterStartX + avatarR * 2 + gap;
     const blockH = tagB.height + 6 + nameB.height + 6 + scoreH;
     let ty = cardY + Math.max(14, Math.round((WINNER_CARD_H - blockH) / 2));
     edDrawLine(c, 'WINNER', textX, ty, tagF, 'left', CORAL);
@@ -131,12 +140,12 @@ function drawFloatingWinnerCard(
     }
 
     return {
-      winnerCenterX: avatarCx,
-      containerCenterX: avatarCx,
+      winnerCenterX: clusterStartX + clusterW / 2,
+      containerCenterX,
       winnerHero: {
         avatarDiameter: avatarR * 2,
         scoreFontSize: scoreF.size,
-        contentWidth: WINNER_CARD_W - 38,
+        contentWidth: clusterW,
         contentHeight: Math.max(avatarR * 2, blockH),
         boxWidth: WINNER_CARD_W,
         boxHeight: WINNER_CARD_H,
@@ -500,17 +509,9 @@ export function drawMagazine(
   const sidebarTop = spreadTop + WINNER_OVERHANG + rightL.overhangGap;
   const naturalSidebarBottom = sidebarTop + rightL.sidebarH;
   const naturalLeftBottom = ly + 24 + leftL.soundtrackH;
-
-  let soundtrackTop: number;
-  let sidebarH: number;
-  if (naturalLeftBottom >= naturalSidebarBottom) {
-    const stretch = Math.min(16, naturalLeftBottom - naturalSidebarBottom);
-    sidebarH = rightL.sidebarH + stretch;
-    soundtrackTop = Math.min(ED_H - botPad - leftL.soundtrackH, ly + 28);
-  } else {
-    soundtrackTop = Math.min(naturalSidebarBottom - leftL.soundtrackH, ly + 36);
-    sidebarH = rightL.sidebarH;
-  }
+  const commonBottom = Math.min(ED_H - botPad, Math.max(naturalLeftBottom, naturalSidebarBottom));
+  const soundtrackTop = commonBottom - leftL.soundtrackH;
+  const sidebarH = Math.max(rightL.sidebarH, commonBottom - sidebarTop);
 
   drawRule(c, LEFT_X, soundtrackTop, LEFT_X + LEFT_W, soundtrackTop, SAGE_RULE, 1.2);
   const stTextW = LEFT_W - 50;

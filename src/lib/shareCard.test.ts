@@ -8,7 +8,7 @@ import { useSessionStore } from '../store/useSessionStore';
 import { usePlayerStore } from '../store/usePlayerStore';
 import { correspondent, drawFolio, musicDesk } from './shareCardFolio';
 import { drawMagazine } from './shareCardMagazine';
-import { computeEditorialDensityTier, computeMatchVitals, fitCoverBox, resolveMagazineFocalY } from './shareCardEditorial';
+import { computeEditorialDensityTier, computeMatchVitals, fitCoverBox, partitionSharePlayers, resolveMagazineFocalY } from './shareCardEditorial';
 import { DOT_RADIUS, leaders } from './shareCardLedger';
 import { pressMasthead, TEXT, type, W, H } from './shareCardPrint';
 import { BoardGame, PlaySession, Player, GameLocation } from '../types';
@@ -3409,4 +3409,42 @@ test('Rebuilt Magazine layout passes full stress matrix (2p-9p, ties, win_only, 
     assert.ok((metrics.heroBottomY ?? 0) >= 710 && (metrics.heroBottomY ?? 0) <= 970, `Magazine [${item.label}] heroBottomY=${metrics.heroBottomY} out of 710..970`);
     assert.ok(metrics.winnerCenterDelta !== undefined && metrics.winnerCenterDelta <= 2, `Magazine [${item.label}] winnerCenterDelta=${metrics.winnerCenterDelta} > 2`);
   }
+});
+
+test('partitionSharePlayers assigns standard competition ranks starting at 02 across tie-breaker & tied runners-up', () => {
+  // Dune tie-breaker scenario: Winner 10pts (via tie-breaker), 2nd 10pts, 3rd 5pts, 4th 4pts
+  const duneCard = buildSessionShareCardData({
+    ...arkShortNames,
+    id: 'rank-dune-tiebreak',
+    winnerIds: ['p0'],
+    players: [
+      { playerId: 'p0', playerName: 'Heo', score: 10, isWinner: true, rank: 1 },
+      { playerId: 'p1', playerName: 'Hằng', score: 10, isWinner: false, rank: 1 },
+      { playerId: 'p2', playerName: 'Anh Huy', score: 5, isWinner: false, rank: 3 },
+      { playerId: 'p3', playerName: 'Lộc', score: 4, isWinner: false, rank: 4 },
+    ],
+  }, { format: 'cover_extra' });
+  const dunePart = partitionSharePlayers(duneCard, []);
+  assert.deepEqual(
+    dunePart.boardRows.map((r) => r.rankText),
+    ['02', '03', '04']
+  );
+
+  // Tied 2nd place scenario: Winner 212pts, tied 2nd 203/203pts, 4th 190pts
+  const forestCard = buildSessionShareCardData({
+    ...arkShortNames,
+    id: 'rank-tied-runners',
+    winnerIds: ['p0'],
+    players: [
+      { playerId: 'p0', playerName: 'Heo', score: 212, isWinner: true, rank: 1 },
+      { playerId: 'p1', playerName: 'Anh Huy', score: 203, isWinner: false, rank: 2 },
+      { playerId: 'p2', playerName: 'Hằng', score: 203, isWinner: false, rank: 2 },
+      { playerId: 'p3', playerName: 'Lộc', score: 190, isWinner: false, rank: 4 },
+    ],
+  }, { format: 'cover_extra' });
+  const forestPart = partitionSharePlayers(forestCard, []);
+  assert.deepEqual(
+    forestPart.boardRows.map((r) => r.rankText),
+    ['02', '02', '04']
+  );
 });

@@ -1020,9 +1020,36 @@ test('Day Digest Magazine displays up to 8 lineup rows (7 with note) while keepi
   const metrics8Note = drawDayDigestByStyle(mock8Note.ctx, data8WithNote, { tablePhoto: null, covers: [] });
   assert.ok(metrics8Note);
   assert.deepEqual(mock8Note.violations, []);
-  assert.equal(metrics8Note.displayedLineupCount, 7);
-  assert.equal(metrics8Note.displayedOverflowCount, 1);
+  // Anti-"+1 more" rule: baseLimit with note is 7, and 8 === 7 + 1 -> display all 8!
+  assert.equal(metrics8Note.displayedLineupCount, 8);
+  assert.equal(metrics8Note.displayedOverflowCount, 0);
   assert.ok(metrics8Note.bottomY <= 1340, `8-game+note bottomY=${metrics8Note.bottomY} > 1340`);
+
+  const day9 = mkDay(9);
+  const data9NoNote = buildDayDigestData('2026-12-15', day9, { players: PLAYERS, style: 'magazine' });
+  assert.ok(data9NoNote);
+  const mock9 = createInstrumentedCanvasContext();
+  const metrics9 = drawDayDigestByStyle(mock9.ctx, data9NoNote, { tablePhoto: null, covers: [] });
+  assert.ok(metrics9);
+  assert.deepEqual(mock9.violations, []);
+  // Anti-"+1 more" rule: baseLimit without note is 8, and 9 === 8 + 1 -> display all 9!
+  assert.equal(metrics9.displayedLineupCount, 9);
+  assert.equal(metrics9.displayedOverflowCount, 0);
+  assert.ok(metrics9.bottomY <= 1340, `9-game bottomY=${metrics9.bottomY} > 1340`);
+
+  const data9WithNote = buildDayDigestData('2026-12-15', day9, {
+    players: PLAYERS,
+    style: 'magazine',
+    customClosingNote: 'Nine plays, one epic table.',
+  });
+  assert.ok(data9WithNote);
+  const mock9Note = createInstrumentedCanvasContext();
+  const metrics9Note = drawDayDigestByStyle(mock9Note.ctx, data9WithNote, { tablePhoto: null, covers: [] });
+  assert.ok(metrics9Note);
+  assert.deepEqual(mock9Note.violations, []);
+  assert.equal(metrics9Note.displayedLineupCount, 7);
+  assert.equal(metrics9Note.displayedOverflowCount, 2);
+  assert.ok(metrics9Note.bottomY <= 1340, `9-game+note bottomY=${metrics9Note.bottomY} > 1340`);
 
   const day10 = mkDay(10);
   const data10 = buildDayDigestData('2026-12-15', day10, { players: PLAYERS, style: 'magazine' });
@@ -1038,4 +1065,31 @@ test('Day Digest Magazine displays up to 8 lineup rows (7 with note) while keepi
   assert.equal(metrics10.displayedLineupCount, 8);
   assert.equal(metrics10.displayedOverflowCount, 2);
   assert.ok(metrics10.bottomY <= 1340, `10-game bottomY=${metrics10.bottomY} > 1340`);
+});
+
+test('Day Digest lineup uniformly formats points as "<topScore> pts" even on 1-5pt narrow wins', () => {
+  const closeSessions = [
+    makeSession('c1', 'g1', 'Cascadia', '2026-12-16', [
+      { playerId: 'p1', playerName: 'Hằng', score: 92, isWinner: true },
+      { playerId: 'p2', playerName: 'Huy', score: 90, isWinner: false },
+    ]),
+    makeSession('c2', 'g2', 'Scout', '2026-12-16', [
+      { playerId: 'p2', playerName: 'Huy', score: 34, isWinner: true },
+      { playerId: 'p1', playerName: 'Hằng', score: 33, isWinner: false },
+    ]),
+    makeSession('c3', 'g3', 'Dune: Imperium', '2026-12-16', [
+      { playerId: 'p1', playerName: 'Hằng', score: 10, isWinner: true },
+      { playerId: 'p2', playerName: 'Huy', score: 10, isWinner: false },
+    ]),
+  ];
+  const data = buildDayDigestData('2026-12-16', closeSessions, { players: PLAYERS, style: 'magazine' });
+  assert.ok(data);
+  assert.deepEqual(
+    data.lineup.map((item) => item.summaryLabel),
+    ['92 pts', '34 pts', '10 pts']
+  );
+  assert.deepEqual(
+    data.fullLineup?.map((item) => item.summaryLabel),
+    ['92 pts', '34 pts', '10 pts']
+  );
 });

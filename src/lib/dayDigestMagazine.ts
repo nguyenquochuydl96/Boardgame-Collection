@@ -144,11 +144,12 @@ export function drawDayDigestMagazine(
       snapGridH +
       botPad;
 
-    // 2. Right Column (w = 616) — show up to 8 plays (7 with closing note)
+    // 2. Right Column (w = 616) — Anti-"+1 More": never show "+1 more game logged"
     const sourceLineup = d.fullLineup ?? d.lineup;
     const hasClosingNote = Boolean(d.customClosingNote && d.customClosingNote.trim().length > 0);
-    const maxVisibleRows = hasClosingNote ? 7 : 8;
-    const visibleLineup = sourceLineup.slice(0, maxVisibleRows);
+    const baseLimit = hasClosingNote ? 7 : 8;
+    const displayCount = sourceLineup.length <= baseLimit + 1 ? sourceLineup.length : baseLimit;
+    const visibleLineup = sourceLineup.slice(0, displayCount);
     const displayedOverflow = Math.max(0, sourceLineup.length - visibleLineup.length);
 
     const commSize = compact ? 23 : d.commentary.length > 105 ? 26 : 28;
@@ -160,8 +161,8 @@ export function drawDayDigestMagazine(
     const lineupHeadB = edMeasureBox(c, 'TABLE LINEUP', lineupHeadF);
     const count = visibleLineup.length;
     const rowStep = compact
-      ? count >= 8 ? 37 : count >= 6 ? 40 : count === 5 ? 44 : 46
-      : count >= 8 ? 41 : count >= 6 ? 45 : count === 5 ? 50 : 52;
+      ? count >= 9 ? 35 : count === 8 ? 37 : count >= 6 ? 40 : count === 5 ? 44 : 46
+      : count >= 9 ? 37 : count === 8 ? 41 : count >= 6 ? 45 : count === 5 ? 50 : 52;
     const overflowH = displayedOverflow > 0 ? 26 : 0;
 
     const noteF = edFont(BODY_FONT, compact ? 15.5 : 17, 500, true);
@@ -278,12 +279,18 @@ export function drawDayDigestMagazine(
     textShadow: false,
   });
 
-  // B. Panoramic Visual Strip Receiving All Remaining Top Space (~340..405px), 120px Bottom Fade
+  // B. Panoramic Visual Strip Receiving All Remaining Top Space (~340..405px), 64px Top Blend & 120px Bottom Fade
   let coverAudit: DayDigestLayoutMetrics['coverAudit'];
 
-  const applyBottomFadeOnly = () => {
+  const applyBannerEdgeFades = () => {
     c.fillStyle = 'rgba(19, 60, 50, 0.10)';
     c.fillRect(0, stripTop, ED_W, stripH);
+    const topFadeH = Math.min(64, stripH);
+    drawLinearFill(c, 0, stripTop, ED_W, topFadeH, [
+      [0, 'rgba(19, 60, 50, 0.96)'],
+      [0.42, 'rgba(19, 60, 50, 0.42)'],
+      [1, 'rgba(19, 60, 50, 0)'],
+    ]);
     const fadeH = Math.min(120, stripH);
     drawLinearFill(c, 0, stripBottom - fadeH, ED_W, fadeH, [
       [0, 'rgba(19, 60, 50, 0)'],
@@ -295,7 +302,7 @@ export function drawDayDigestMagazine(
   if (visual.kind === 'photo' && visual.tablePhoto) {
     const rect: BoxRect = { x: 0, y: stripTop, w: ED_W, h: stripH };
     drawFullBleedCover(c, visual.tablePhoto, rect, 0.5);
-    applyBottomFadeOnly();
+    applyBannerEdgeFades();
     coverAudit = { imageRect: rect, frameRect: rect };
   } else if (visual.kind === 'gallery') {
     const tiles = visual.loadedCovers.slice(0, 4);
@@ -310,7 +317,7 @@ export function drawDayDigestMagazine(
       if (idx === 0) coverAudit = { imageRect: tRect, frameRect: tRect };
       if (idx > 0) dividers.push(tx - gapTile);
     });
-    applyBottomFadeOnly();
+    applyBannerEdgeFades();
     c.fillStyle = EMERALD;
     for (const dx of dividers) {
       c.fillRect(dx, stripTop, gapTile, stripH);
@@ -319,7 +326,7 @@ export function drawDayDigestMagazine(
     const singleImg = visual.loadedCovers[0].image;
     const rect: BoxRect = { x: 0, y: stripTop, w: ED_W, h: stripH };
     drawFullBleedCover(c, singleImg, rect, resolveMagazineFocalY(singleImg, 'digest', false));
-    applyBottomFadeOnly();
+    applyBannerEdgeFades();
     coverAudit = { imageRect: rect, frameRect: rect };
   } else {
     c.fillStyle = EMERALD_DARK;
@@ -431,7 +438,7 @@ export function drawDayDigestMagazine(
 
   const rowCount = m.visibleLineup.length;
   const slackAfterComm = Math.max(0, extraRight - (commBottomGap - m.baseCommGap));
-  const maxStep = rowCount >= 8 ? 46 : rowCount >= 6 ? 52 : 66;
+  const maxStep = rowCount >= 9 ? 40 : rowCount === 8 ? 46 : rowCount >= 6 ? 52 : 66;
   const extraPerRow = rowCount > 0
     ? Math.min(Math.max(0, maxStep - m.rowStep), Math.floor(slackAfterComm / (rowCount + 1)))
     : 0;
