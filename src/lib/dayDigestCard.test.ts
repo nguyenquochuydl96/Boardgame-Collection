@@ -957,8 +957,8 @@ test('Editorial Day Digest styles (Magazine, Poster, Blueprint) satisfy strict g
         assert.ok((metrics.mastheadTrackingRatio ?? 1) <= 0.05, `${style}/${sc.name}: mastheadTrackingRatio=${metrics.mastheadTrackingRatio} > 0.05`);
         assert.equal(mock.usedFonts.some((f) => /JetBrains Mono|monospace/i.test(f)), false, `${style}/${sc.name}: Magazine must not use monospace fonts`);
         if (metrics.coverAudit) {
-          assert.equal(metrics.coverAudit.imageRect.y, 206, `${style}/${sc.name}: cover strip must start at y=206`);
-          assert.ok(metrics.coverAudit.imageRect.h >= 260 && metrics.coverAudit.imageRect.h <= 300, `${style}/${sc.name}: panoramic strip h=${metrics.coverAudit.imageRect.h} out of 260..300`);
+          assert.equal(metrics.coverAudit.imageRect.y, 208, `${style}/${sc.name}: cover strip must start at y=208`);
+          assert.ok(metrics.coverAudit.imageRect.h >= 255 && metrics.coverAudit.imageRect.h <= 290, `${style}/${sc.name}: panoramic strip h=${metrics.coverAudit.imageRect.h} out of 255..290`);
         }
       } else {
         assert.ok((metrics.mastheadWidth ?? 0) >= 880, `${style}/${sc.name}: mastheadWidth=${metrics.mastheadWidth} < 880`);
@@ -980,4 +980,58 @@ test('Editorial Day Digest styles (Magazine, Poster, Blueprint) satisfy strict g
       }
     }
   }
+});
+
+test('Day Digest Magazine displays up to 8 lineup rows (7 with note) while keeping Newspaper capped at 5', () => {
+  const mkDay = (count: number) =>
+    Array.from({ length: count }, (_, i) =>
+      makeSession(`dl-${count}-${i}`, `gm-${i % 4}`, `Game Number ${i + 1}`, '2026-12-15', [
+        { playerId: 'p1', playerName: 'Hằng', score: 100 + i, isWinner: true },
+        { playerId: 'p2', playerName: 'Huy', score: 92 + i, isWinner: false },
+      ], { durationMinutes: 45, location: 'Heo House', createdAt: `2026-12-15T0${Math.min(9, i + 1)}:00:00Z` })
+    );
+
+  const day8 = mkDay(8);
+  const data8NoNote = buildDayDigestData('2026-12-15', day8, { players: PLAYERS, style: 'magazine' });
+  assert.ok(data8NoNote);
+  assert.equal(data8NoNote.lineup.length, 5);
+  assert.equal(data8NoNote.overflowCount, 3);
+  assert.equal(data8NoNote.fullLineup?.length, 8);
+
+  const mock8 = createInstrumentedCanvasContext();
+  const metrics8 = drawDayDigestByStyle(mock8.ctx, data8NoNote, { tablePhoto: null, covers: [] });
+  assert.ok(metrics8);
+  assert.deepEqual(mock8.violations, []);
+  assert.equal(metrics8.displayedLineupCount, 8);
+  assert.equal(metrics8.displayedOverflowCount, 0);
+  assert.ok(metrics8.bottomY <= 1340, `8-game bottomY=${metrics8.bottomY} > 1340`);
+
+  const data8WithNote = buildDayDigestData('2026-12-15', day8, {
+    players: PLAYERS,
+    style: 'magazine',
+    customClosingNote: 'Packed 8-session Saturday marathon!',
+  });
+  assert.ok(data8WithNote);
+  const mock8Note = createInstrumentedCanvasContext();
+  const metrics8Note = drawDayDigestByStyle(mock8Note.ctx, data8WithNote, { tablePhoto: null, covers: [] });
+  assert.ok(metrics8Note);
+  assert.deepEqual(mock8Note.violations, []);
+  assert.equal(metrics8Note.displayedLineupCount, 7);
+  assert.equal(metrics8Note.displayedOverflowCount, 1);
+  assert.ok(metrics8Note.bottomY <= 1340, `8-game+note bottomY=${metrics8Note.bottomY} > 1340`);
+
+  const day10 = mkDay(10);
+  const data10 = buildDayDigestData('2026-12-15', day10, { players: PLAYERS, style: 'magazine' });
+  assert.ok(data10);
+  assert.equal(data10.lineup.length, 5);
+  assert.equal(data10.overflowCount, 5);
+  assert.equal(data10.fullLineup?.length, 10);
+
+  const mock10 = createInstrumentedCanvasContext();
+  const metrics10 = drawDayDigestByStyle(mock10.ctx, data10, { tablePhoto: null, covers: [] });
+  assert.ok(metrics10);
+  assert.deepEqual(mock10.violations, []);
+  assert.equal(metrics10.displayedLineupCount, 8);
+  assert.equal(metrics10.displayedOverflowCount, 2);
+  assert.ok(metrics10.bottomY <= 1340, `10-game bottomY=${metrics10.bottomY} > 1340`);
 });

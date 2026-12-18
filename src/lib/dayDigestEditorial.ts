@@ -7,6 +7,7 @@ import {
   ED_H,
   ED_W,
   MAGAZINE_DIGEST_HEADER_H,
+  MAGAZINE_SESSION_HEADER_H,
   MASTHEAD_FONT,
   MONO_FONT,
   buildLayoutMetrics,
@@ -20,6 +21,7 @@ import {
   drawRule,
   drawTrackedText,
   drawVinylAndEqualizer,
+  drawVinylDisc,
   edDrawLine,
   edDrawLines,
   edFit,
@@ -47,6 +49,7 @@ export {
   ED_H,
   ED_W,
   MAGAZINE_DIGEST_HEADER_H,
+  MAGAZINE_SESSION_HEADER_H,
   MASTHEAD_FONT,
   MONO_FONT,
   drawBlurredBackdrop,
@@ -59,6 +62,7 @@ export {
   drawRule,
   drawTrackedText,
   drawVinylAndEqualizer,
+  drawVinylDisc,
   edDrawLine,
   edDrawLines,
   edFit,
@@ -90,6 +94,8 @@ export interface DayDigestLayoutMetrics extends AdaptiveLayoutMetrics {
   style: DayDigestStyle;
   visualLayout: DayDigestVisualKind;
   maxSectionGap: number;
+  displayedLineupCount?: number;
+  displayedOverflowCount?: number;
 }
 
 export interface ResolvedDayVisual {
@@ -154,7 +160,8 @@ export function buildDayDigestMetrics(
   sections: LayoutSectionBox[],
   boxPaddings: Record<string, { padTop: number; padBottom: number }>,
   coverAudit?: AdaptiveLayoutMetrics['coverAudit'],
-  audit?: EditorialGeometricAudit
+  audit?: EditorialGeometricAudit,
+  extra?: { displayedLineupCount?: number; displayedOverflowCount?: number }
 ): DayDigestLayoutMetrics {
   const base = buildLayoutMetrics(sections, boxPaddings, coverAudit, audit);
   return {
@@ -162,6 +169,7 @@ export function buildDayDigestMetrics(
     style,
     visualLayout,
     maxSectionGap: base.maxGap,
+    ...(extra ?? {}),
   };
 }
 

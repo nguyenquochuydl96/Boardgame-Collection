@@ -111,6 +111,7 @@ export interface DayDigestData {
   highlightText: string;
   lineup: DayDigestLineupItem[];
   overflowCount: number;
+  fullLineup?: DayDigestLineupItem[];
   dayPhotos: string[];
   selectedPhotoIndex: number;
   gameCovers: DayDigestCoverItem[];
@@ -900,6 +901,7 @@ export function buildDayDigestData(
     highlightText,
     lineup: visibleLineup,
     overflowCount,
+    fullLineup: allLineup,
     dayPhotos,
     selectedPhotoIndex,
     gameCovers,

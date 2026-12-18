@@ -4,7 +4,8 @@ import type { Cameo } from './shareCardOrnaments';
 
 export const ED_W = W;
 export const ED_H = H;
-export const MAGAZINE_DIGEST_HEADER_H = 206;
+export const MAGAZINE_SESSION_HEADER_H = 198;
+export const MAGAZINE_DIGEST_HEADER_H = 208;
 
 export const DISPLAY_FONT = '"Be Vietnam Pro", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
 export const MASTHEAD_FONT = '"Montserrat", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
@@ -1092,6 +1093,39 @@ function seedHash(text: string): number {
   return h >>> 0;
 }
 
+export function drawVinylDisc(
+  c: Ink,
+  cx: number,
+  cy: number,
+  radius: number,
+  primaryColor: string,
+  accentColor: string
+): void {
+  const r = Math.max(8, radius);
+  c.save();
+  c.beginPath();
+  c.ellipse(cx, cy, r, r, 0, 0, Math.PI * 2);
+  c.fillStyle = primaryColor;
+  c.fill();
+
+  c.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+  c.lineWidth = 1;
+  c.beginPath();
+  c.ellipse(cx, cy, Math.max(4, r * 0.66), Math.max(4, r * 0.66), 0, 0, Math.PI * 2);
+  c.stroke();
+
+  c.beginPath();
+  c.ellipse(cx, cy, Math.max(4, r * 0.36), Math.max(4, r * 0.36), 0, 0, Math.PI * 2);
+  c.fillStyle = accentColor;
+  c.fill();
+
+  c.beginPath();
+  c.ellipse(cx, cy, 2, 2, 0, 0, Math.PI * 2);
+  c.fillStyle = '#FFFFFF';
+  c.fill();
+  c.restore();
+}
+
 export function drawVinylAndEqualizer(
   c: Ink,
   x: number,
@@ -1311,9 +1345,9 @@ export function resolveMagazineFocalY(
   if (isPhoto) return 0.5;
   const aspect = img.naturalHeight > 0 ? img.naturalWidth / img.naturalHeight : 1;
   if (mode === 'session') {
-    return aspect < 0.85 ? 0.78 : aspect <= 1.15 ? 0.68 : 0.5;
+    return aspect < 0.85 ? 0.9 : aspect <= 1.15 ? 0.6 : 0.5;
   }
-  return aspect < 0.85 ? 0.74 : aspect <= 1.15 ? 0.6 : 0.5;
+  return aspect < 0.85 ? 0.9 : aspect <= 1.15 ? 0.58 : 0.5;
 }
 
 export function drawMagazineMasthead(
@@ -1351,7 +1385,7 @@ export function drawMagazineMasthead(
 
   const glyphs = Array.from(wordmark);
   const trackingPx = size * trackingRatio;
-  const baselineY = 34 + Math.round(size * 0.7);
+  const baselineY = 36 + Math.round(size * 0.68);
   c.save();
   edSet(c, edFont(MASTHEAD_FONT, size, 800, false, 0));
   c.fillStyle = ivory;
@@ -1368,20 +1402,20 @@ export function drawMagazineMasthead(
   }
   c.restore();
 
-  const yCenter = 174;
-  const pillH = 38;
-  const pillPadX = 22;
+  const yCenter = 168;
+  const pillH = 36;
+  const pillPadX = 20;
   const pillY = yCenter - Math.round(pillH / 2);
-  const pillF = edFont(BODY_FONT, 16.5, 700, false, 0.04);
+  const pillF = edFont(BODY_FONT, 16, 700, false, 0.04);
   const pillM = edMeasureBox(c, options.pillText, pillF);
   const pillW = Math.min(480, Math.ceil(pillM.width) + pillPadX * 2);
-  fillRoundedRect(c, padX, pillY, pillW, pillH, 19, options.pillBg);
+  fillRoundedRect(c, padX, pillY, pillW, pillH, 18, options.pillBg);
   const dispPill = edTruncate(c, options.pillText, pillW - pillPadX, pillF);
   const dispPillB = edMeasureBox(c, dispPill, pillF);
   edDrawLine(c, dispPill, padX + Math.round(pillW / 2), yCenter - Math.round(dispPillB.height / 2), pillF, 'center', '#FFFFFF');
 
   const metaMaxW = Math.max(180, ED_W - padX * 2 - pillW - 60);
-  const metaF = edFit(c, options.metaText, metaMaxW, edFont(BODY_FONT, 16.5, 700, false, 0.04), 11.5);
+  const metaF = edFit(c, options.metaText, metaMaxW, edFont(BODY_FONT, 16, 700, false, 0.04), 11.5);
   const dispMeta = edTruncate(c, options.metaText, metaMaxW, metaF);
   const metaB = edMeasureBox(c, dispMeta, metaF);
   c.save();

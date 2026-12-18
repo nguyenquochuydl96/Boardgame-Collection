@@ -3096,11 +3096,11 @@ test('Magazine rebuilt 55/45 layout locks wide TABLETOP masthead, floating winne
   assert.ok((metrics.mastheadTrackingRatio ?? 1) <= 0.05, `Magazine mastheadTrackingRatio=${metrics.mastheadTrackingRatio} > 0.05`);
   assert.ok((metrics.mastheadWidth ?? 0) >= 900 && (metrics.mastheadWidth ?? 0) <= 990, `Magazine mastheadWidth=${metrics.mastheadWidth} out of 900..990`);
   assert.equal(usedFonts.some((f) => /JetBrains Mono|monospace/i.test(f)), false, 'Magazine must not use monospace fonts');
-  assert.equal(metrics.coverAudit?.imageRect.y, 0, 'Magazine cover must start full-bleed from y=0');
-  assert.equal(resolveMagazineFocalY({ naturalWidth: 900, naturalHeight: 1200 } as HTMLImageElement, 'session', false), 0.78);
-  assert.equal(resolveMagazineFocalY({ naturalWidth: 900, naturalHeight: 1200 } as HTMLImageElement, 'digest', false), 0.74);
-  assert.equal(resolveMagazineFocalY({ naturalWidth: 1000, naturalHeight: 1000 } as HTMLImageElement, 'session', false), 0.68);
-  assert.equal(resolveMagazineFocalY({ naturalWidth: 1000, naturalHeight: 1000 } as HTMLImageElement, 'digest', false), 0.6);
+  assert.equal(metrics.coverAudit?.imageRect.y, 198, 'Magazine cover must start below 198px emerald masthead');
+  assert.equal(resolveMagazineFocalY({ naturalWidth: 900, naturalHeight: 1200 } as HTMLImageElement, 'session', false), 0.9);
+  assert.equal(resolveMagazineFocalY({ naturalWidth: 900, naturalHeight: 1200 } as HTMLImageElement, 'digest', false), 0.9);
+  assert.equal(resolveMagazineFocalY({ naturalWidth: 1000, naturalHeight: 1000 } as HTMLImageElement, 'session', false), 0.6);
+  assert.equal(resolveMagazineFocalY({ naturalWidth: 1000, naturalHeight: 1000 } as HTMLImageElement, 'digest', false), 0.58);
   assert.equal(resolveMagazineFocalY({ naturalWidth: 1600, naturalHeight: 900 } as HTMLImageElement, 'session', false), 0.5);
   assert.equal(resolveMagazineFocalY({ naturalWidth: 900, naturalHeight: 1200 } as HTMLImageElement, 'session', true), 0.5);
   assert.ok(texts.some((t) => t.includes('AVG') && t.includes('SPREAD')), 'Magazine sidebar must render PLAY # · AVG · SPREAD');
