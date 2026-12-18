@@ -6,6 +6,7 @@ import {
   DISPLAY_FONT,
   ED_H,
   ED_W,
+  MAGAZINE_HEADER_H,
   MASTHEAD_FONT,
   MONO_FONT,
   buildLayoutMetrics,
@@ -14,6 +15,7 @@ import {
   drawCoverInRect,
   drawFullBleedCover,
   drawLinearFill,
+  drawMagazineMastheadHeader,
   drawRoundedRectPath,
   drawRule,
   drawTrackedText,
@@ -43,6 +45,7 @@ export {
   DISPLAY_FONT,
   ED_H,
   ED_W,
+  MAGAZINE_HEADER_H,
   MASTHEAD_FONT,
   MONO_FONT,
   drawBlurredBackdrop,
@@ -50,6 +53,7 @@ export {
   drawCoverInRect,
   drawFullBleedCover,
   drawLinearFill,
+  drawMagazineMastheadHeader,
   drawRoundedRectPath,
   drawRule,
   drawTrackedText,
@@ -223,7 +227,7 @@ export function drawDayMvpAvatarGroup(
   c.lineWidth = theme.ringWidth ?? 2.5;
   c.stroke();
 
-  const font = edFit(c, label, radius * 1.45, edFont(MONO_FONT, Math.round(radius * 0.48), 700), 10);
+  const font = edFit(c, label, radius * 1.45, edFont(BODY_FONT, Math.round(radius * 0.48), 800), 10);
   const box = edMeasureBox(c, label, font);
   edDrawLine(c, label, cx, cy - box.height / 2, font, 'center', theme.badgeText);
   c.restore();

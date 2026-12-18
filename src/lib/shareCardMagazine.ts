@@ -6,17 +6,16 @@ import {
   DISPLAY_FONT,
   ED_H,
   ED_W,
-  MASTHEAD_FONT,
-  MONO_FONT,
+  MAGAZINE_HEADER_H,
   buildLayoutMetrics,
   computeMatchVitals,
   drawCircularAvatar,
   drawFullBleedCover,
   drawLinearFill,
+  drawMagazineMastheadHeader,
   drawRule,
   drawRunnerAvatar,
   drawScoreWithUnit,
-  drawTrackedText,
   drawVinylAndEqualizer,
   edDrawLine,
   edDrawLines,
@@ -28,7 +27,6 @@ import {
   edWidth,
   edWrap,
   fillRoundedRect,
-  measureTrackedText,
   partitionSharePlayers,
   type AdaptiveLayoutMetrics,
   type BoxRect,
@@ -99,7 +97,7 @@ function drawFloatingWinnerCard(
     const textX = avatarCx + avatarR + 18;
     const textW = WINNER_CARD_X + WINNER_CARD_W - 20 - textX;
 
-    const tagF = edFont(MONO_FONT, 13, 800, false, 0.1);
+    const tagF = edFont(BODY_FONT, 13.5, 800, false, 0.1);
     const tagB = edMeasureBox(c, 'WINNER', tagF);
 
     const nameF = edFit(c, w.playerName, textW, edFont(DISPLAY_FONT, 34, 800), 19);
@@ -148,7 +146,7 @@ function drawFloatingWinnerCard(
 
   // 2 Co-Winners
   if ((part.heroKind === 'co_winners' || part.heroKind === 'win_only') && part.heroWinners.length === 2) {
-    const tagF = edFont(MONO_FONT, 12, 800, false, 0.1);
+    const tagF = edFont(BODY_FONT, 12.5, 800, false, 0.1);
     const tagB = edMeasureBox(c, part.heroBadge, tagF);
     edDrawLine(c, part.heroBadge, containerCenterX, cardY + 14, tagF, 'center', CORAL);
 
@@ -198,7 +196,7 @@ function drawFloatingWinnerCard(
   }
 
   // Co-op or 3+ Way Tie
-  const badgeF = edFont(MONO_FONT, 12, 800, false, 0.1);
+  const badgeF = edFont(BODY_FONT, 12.5, 800, false, 0.1);
   const badgeText = edTruncate(c, part.heroBadge, WINNER_CARD_W - 44, badgeF);
   const badgeB = edMeasureBox(c, badgeText, badgeF);
 
@@ -265,7 +263,7 @@ export function drawMagazine(
   const footerRaw = d.footer?.trim() ?? '';
 
   const buildLeftLayout = (compact: boolean) => {
-    const dramaF = edFont(MONO_FONT, 13, 800, false, 0.08);
+    const dramaF = edFont(BODY_FONT, 13.5, 800, false, 0.08);
     const dramaLines = dramaRaw ? edWrap(c, `★ ${dramaRaw.toUpperCase()}`, LEFT_W - 24, dramaF, { maxLines: 2 }) : [];
     const dramaM = edMeasureLines(c, dramaLines, dramaF, 1.25);
 
@@ -365,33 +363,52 @@ export function drawMagazine(
   c.fillStyle = EMERALD_DEEP;
   c.fillRect(0, 0, ED_W, heroBottomY);
 
+  // A. Dedicated Flush Emerald Masthead Bar (y = 0 .. 166)
+  const issueLabel = `ISSUE ${d.playNumber} · ${d.dateFormatted.toUpperCase()}`;
+  const metaParts = [
+    d.gameTitle.toUpperCase(),
+    d.locationName ? d.locationName.toUpperCase() : undefined,
+    d.durationFormatted ? d.durationFormatted.toUpperCase() : undefined,
+    d.playerCountFormatted.toUpperCase(),
+  ].filter(Boolean);
+  const metaText = metaParts.join(' · ');
+  const { mastheadWidth, headerBottomY: artTopY } = drawMagazineMastheadHeader(c, {
+    bgColor: EMERALD_DEEP,
+    pillText: issueLabel,
+    pillBg: CORAL,
+    metaText,
+    padX: PAD_X,
+    headerH: MAGAZINE_HEADER_H,
+  });
+
+  // B. Full-Bleed Artwork Strictly Below Header (y = 166 .. heroBottomY)
+  const artH = Math.max(180, heroBottomY - artTopY);
   let coverAudit: AdaptiveLayoutMetrics['coverAudit'];
   if (hasImage && img) {
-    const heroRect: BoxRect = { x: 0, y: 0, w: ED_W, h: heroBottomY };
-    drawFullBleedCover(c, img, heroRect, photo ? 0.5 : 0.6);
-    c.fillStyle = 'rgba(15, 51, 42, 0.14)';
-    c.fillRect(0, 0, ED_W, heroBottomY);
-    drawLinearFill(c, 0, 0, ED_W, 230, [
-      [0, 'rgba(10, 36, 30, 0.90)'],
-      [0.58, 'rgba(15, 51, 42, 0.50)'],
+    const artRect: BoxRect = { x: 0, y: artTopY, w: ED_W, h: artH };
+    drawFullBleedCover(c, img, artRect, photo ? 0.5 : 0.28);
+    c.fillStyle = 'rgba(15, 51, 42, 0.10)';
+    c.fillRect(0, artTopY, ED_W, artH);
+    drawLinearFill(c, 0, artTopY, ED_W, 52, [
+      [0, 'rgba(15, 51, 42, 0.85)'],
       [1, 'rgba(15, 51, 42, 0)'],
     ]);
-    const gradBotTop = Math.max(0, heroBottomY - 290);
-    drawLinearFill(c, 0, gradBotTop, ED_W, heroBottomY - gradBotTop, [
+    const scrimTop = Math.max(artTopY, heroBottomY - 270);
+    drawLinearFill(c, 0, scrimTop, ED_W, heroBottomY - scrimTop, [
       [0, 'rgba(15, 51, 42, 0)'],
-      [0.52, 'rgba(15, 51, 42, 0.72)'],
-      [1, EMERALD_DEEP],
+      [0.55, 'rgba(15, 51, 42, 0.78)'],
+      [1, 'rgba(15, 51, 42, 0.99)'],
     ]);
-    coverAudit = { imageRect: heroRect, frameRect: heroRect };
+    coverAudit = { imageRect: artRect, frameRect: artRect };
   } else {
-    drawLinearFill(c, 0, 0, ED_W, heroBottomY, [
+    drawLinearFill(c, 0, artTopY, ED_W, artH, [
       [0, '#133C32'],
       [1, '#0B251E'],
     ]);
     c.save();
     c.beginPath();
-    c.moveTo(0, 0);
-    c.lineTo(ED_W, 0);
+    c.moveTo(0, artTopY);
+    c.lineTo(ED_W, artTopY);
     c.lineTo(ED_W, heroBottomY);
     c.lineTo(0, heroBottomY);
     c.closePath();
@@ -400,55 +417,21 @@ export function drawMagazine(
     c.lineWidth = 1;
     for (let gx = -240; gx < ED_W + 240; gx += 120) {
       c.beginPath();
-      c.moveTo(gx, 0);
-      c.lineTo(gx + heroBottomY * 0.55, heroBottomY);
+      c.moveTo(gx, artTopY);
+      c.lineTo(gx + artH * 0.55, heroBottomY);
       c.stroke();
     }
     c.restore();
   }
 
-  // A. Masthead ("TABLETOP")
-  const mastTop = 26;
-  const mastF = edFont(MASTHEAD_FONT, 88, 800, false, 0.1);
-  const mastBox = measureTrackedText(c, 'TABLETOP', mastF);
-  const mastheadWidth = Math.round(mastBox.width);
-  drawTrackedText(c, 'TABLETOP', ED_W / 2, mastTop, mastF, 'center', WHITE);
-
-  const metaY = mastTop + mastBox.height + 16;
-  const issueLabel = `ISSUE ${d.playNumber} · ${d.dateFormatted.toUpperCase()}`;
-  const pillF = edFont(MONO_FONT, 12, 800, false, 0.08);
-  const pillM = edMeasureBox(c, issueLabel, pillF);
-  const pillW = Math.min(380, pillM.width + 24);
-  const pillH = pillM.height + 12;
-  fillRoundedRect(c, PAD_X, metaY, pillW, pillH, 6, CORAL);
-  edDrawLine(c, edTruncate(c, issueLabel, pillW - 16, pillF), PAD_X + 12, metaY + 6, pillF, 'left', WHITE);
-
-  const metaParts = [
-    d.gameTitle.toUpperCase(),
-    d.locationName ? d.locationName.toUpperCase() : undefined,
-    d.durationFormatted ? d.durationFormatted.toUpperCase() : undefined,
-    d.playerCountFormatted.toUpperCase(),
-  ].filter(Boolean);
-  const metaText = metaParts.join(' · ');
-  const metaMaxW = Math.max(200, CW - pillW - 36);
-  const metaF = edFit(c, metaText, metaMaxW, edFont(MONO_FONT, 13, 700, false, 0.06), 10);
-  const dispMeta = edTruncate(c, metaText, metaMaxW, metaF);
-  const metaB = edMeasureBox(c, dispMeta, metaF);
-  edDrawLine(c, dispMeta, ED_W - PAD_X, metaY + Math.round((pillH - metaB.height) / 2), metaF, 'right', WHITE);
-
-  const lineStart = PAD_X + pillW + 14;
-  const lineEnd = ED_W - PAD_X - metaB.width - 14;
-  if (lineEnd - lineStart > 20) {
-    drawRule(c, lineStart, metaY + Math.round(pillH / 2), lineEnd, metaY + Math.round(pillH / 2), 'rgba(255, 255, 255, 0.28)', 1);
-  }
-
-  // B. Bottom-Left Hero Headline Lockup (x = 52, w = 536, anchored 28px above heroBottomY)
+  // C. Bottom-Left Hero Headline Lockup (x = 52, w = 536, anchored 28px above heroBottomY)
   const heroTextW = 536;
   const badgeText = d.calloutBadge || 'SESSION';
-  const badgeF = edFont(MONO_FONT, 12, 800, false, 0.1);
+  const badgeF = edFont(BODY_FONT, 15, 700, false, 0.06);
   const badgeM = edMeasureBox(c, badgeText, badgeF);
-  const badgeW = Math.min(heroTextW, badgeM.width + 24);
-  const badgeH = badgeM.height + 10;
+  const badgePadX = 18;
+  const badgeW = Math.min(heroTextW, Math.ceil(badgeM.width) + badgePadX * 2);
+  const badgeH = 34;
 
   const hlRaw = (d.customHeadline || d.headline).trim();
   let hlSize = 48;
@@ -473,8 +456,10 @@ export function drawMagazine(
   const hlBlockH = badgeH + 12 + hlM.height + (subLines.length > 0 ? 10 + subM.height : 0);
   const hlBlockTop = heroBottomY - 28 - hlBlockH;
 
-  fillRoundedRect(c, PAD_X, hlBlockTop, badgeW, badgeH, 6, CORAL);
-  edDrawLine(c, edTruncate(c, badgeText, badgeW - 16, badgeF), PAD_X + 12, hlBlockTop + 5, badgeF, 'left', WHITE);
+  fillRoundedRect(c, PAD_X, hlBlockTop, badgeW, badgeH, 17, CORAL);
+  const dispBadge = edTruncate(c, badgeText, badgeW - badgePadX, badgeF);
+  const dispBadgeB = edMeasureBox(c, dispBadge, badgeF);
+  edDrawLine(c, dispBadge, PAD_X + Math.round(badgeW / 2), hlBlockTop + Math.round((badgeH - dispBadgeB.height) / 2), badgeF, 'center', WHITE);
   let hy = hlBlockTop + badgeH + 12;
   hy += edDrawLines(c, hlLines, PAD_X, hy, hlF, 'left', WHITE, 1.14);
   if (subLines.length > 0) {
@@ -511,7 +496,7 @@ export function drawMagazine(
   const soundtrackTop = Math.min(maxSoundtrackTop, ly + 28);
   drawRule(c, LEFT_X, soundtrackTop, LEFT_X + LEFT_W, soundtrackTop, SAGE_RULE, 1.2);
   const stTextW = LEFT_W - 128;
-  const stTagF = edFont(MONO_FONT, 11, 800, false, 0.1);
+  const stTagF = edFont(BODY_FONT, 12, 800, false, 0.1);
   const stTagB = edMeasureBox(c, 'SOUNDTRACK', stTagF);
   const trackLabel = d.musicTitle
     ? `“${d.musicTitle}”${d.musicArtist ? ` — ${d.musicArtist}` : ''}`
@@ -539,21 +524,21 @@ export function drawMagazine(
     d.mode === 'points' && vitals.tableAvg !== undefined && vitals.spread !== undefined
       ? `PLAY #${d.playNumber} · AVG ${vitals.tableAvg} · SPREAD ${vitals.spread}`
       : `PLAY #${d.playNumber} · ${vitals.winModeLabel} · ${d.playerCountFormatted.toUpperCase()}`;
-  const vitF = edFit(c, vitalsSummary, sInnerW, edFont(MONO_FONT, 13, 700, false, 0.05), 10);
+  const vitF = edFit(c, vitalsSummary, sInnerW, edFont(BODY_FONT, 13.5, 700, false, 0.05), 10.5);
   edDrawLine(c, edTruncate(c, vitalsSummary, sInnerW, vitF), sInnerX, sy, vitF, 'left', MUTED);
   sy += rightL.vitalsH + rightL.ruleGap;
   drawRule(c, sInnerX, sy - Math.round(rightL.ruleGap / 2), sInnerX + sInnerW, sy - Math.round(rightL.ruleGap / 2), SAGE_RULE, 1);
 
-  const boardHeadF = edFont(MONO_FONT, 13, 800, false, 0.09);
+  const boardHeadF = edFont(BODY_FONT, 13.5, 800, false, 0.09);
   edDrawLine(c, part.boardTitle, sInnerX, sy, boardHeadF, 'left', INK);
   sy += rightL.headingH + rightL.headGap;
 
   if (rightL.rows.length > 0) {
     const avatarR = rightL.rowH >= 46 ? 17 : rightL.rowH >= 38 ? 15 : 13;
     const nameF = edFont(BODY_FONT, rightL.rowH >= 44 ? 16 : 15, 700);
-    const rankF = edFont(MONO_FONT, 11, 700);
+    const rankF = edFont(BODY_FONT, 12, 700);
     const scoreF = edFont(DISPLAY_FONT, rightL.rowH >= 44 ? 17 : 15, 800);
-    const deltaF = edFont(MONO_FONT, 12, 600);
+    const deltaF = edFont(BODY_FONT, 13, 600);
 
     rightL.rows.forEach((row, idx) => {
       const ry = sy + idx * (rightL.rowH + rightL.rowGap);
@@ -570,9 +555,9 @@ export function drawMagazine(
       });
 
       const badgeX = avCx + avatarR + 8;
-      const badgeW = 24;
-      const badgeBoxH = Math.min(20, rightL.rowH - 10);
-      fillRoundedRect(c, badgeX, ry + Math.round((rightL.rowH - badgeBoxH) / 2), badgeW, badgeBoxH, 5, SAGE_BG);
+      const badgeW = 26;
+      const badgeBoxH = Math.min(22, rightL.rowH - 10);
+      fillRoundedRect(c, badgeX, ry + Math.round((rightL.rowH - badgeBoxH) / 2), badgeW, badgeBoxH, 11, SAGE_BG);
       const rkB = edMeasureBox(c, row.rankText, rankF);
       edDrawLine(c, row.rankText, badgeX + badgeW / 2, ry + Math.round((rightL.rowH - rkB.height) / 2), rankF, 'center', MUTED);
 

@@ -2989,7 +2989,7 @@ test('2-pass adaptive layout eliminates dead gaps (<= 52px) across 2p-8p and sca
         const metrics = draw(ctx, card, plateImg, false, cameos);
         assert.deepEqual(violations, [], `${name} ${playerCount}p img=${Boolean(plateImg)} overflowed canvas bounds`);
         assert.ok(metrics.bottomY <= 1340, `${name} ${playerCount}p bottomY ${metrics.bottomY} exceeds 1340`);
-        assert.ok((metrics.mastheadWidth ?? 0) >= 560 && (metrics.mastheadWidth ?? 0) <= 800, `${name} ${playerCount}p mastheadWidth=${metrics.mastheadWidth} out of 560..800`);
+        assert.ok((metrics.mastheadWidth ?? 0) >= 880 && (metrics.mastheadWidth ?? 0) <= 990, `${name} ${playerCount}p mastheadWidth=${metrics.mastheadWidth} out of 880..990`);
 
         const hero = metrics.sections.find((s) => s.name === 'emeraldHero');
         assert.ok(hero && hero.height >= 680 && hero.height <= 970, `Magazine ${playerCount}p emeraldHero=${hero?.height} out of 680..970`);
@@ -3026,6 +3026,7 @@ test('Magazine rebuilt 55/45 layout locks wide TABLETOP masthead, floating winne
   const cover = { naturalWidth: 900, naturalHeight: 1200 } as HTMLImageElement;
   const avatar = { naturalWidth: 400, naturalHeight: 400 } as HTMLImageElement;
   const texts: string[] = [];
+  const usedFonts: string[] = [];
   const mastChars: Array<{ ch: string; font: string }> = [];
 
   const ctx = {
@@ -3063,6 +3064,7 @@ test('Magazine rebuilt 55/45 layout locks wide TABLETOP masthead, floating winne
     },
     fillText(text: string) {
       texts.push(text);
+      usedFonts.push(ctx.font);
       if (ctx.font.includes('Montserrat')) mastChars.push({ ch: text, font: ctx.font });
     },
   };
@@ -3088,7 +3090,9 @@ test('Magazine rebuilt 55/45 layout locks wide TABLETOP masthead, floating winne
 
   assert.equal(mastChars.map((m) => m.ch).join(''), 'TABLETOP', 'Magazine must render TABLETOP masthead with Montserrat');
   assert.match(mastChars[0].font, /\b800\b/, 'TABLETOP must use weight 800');
-  assert.ok((metrics.mastheadWidth ?? 0) >= 560 && (metrics.mastheadWidth ?? 0) <= 800, `Magazine mastheadWidth=${metrics.mastheadWidth} out of 560..800`);
+  assert.ok((metrics.mastheadWidth ?? 0) >= 880 && (metrics.mastheadWidth ?? 0) <= 990, `Magazine mastheadWidth=${metrics.mastheadWidth} out of 880..990`);
+  assert.equal(usedFonts.some((f) => /JetBrains Mono|monospace/i.test(f)), false, 'Magazine must not use monospace fonts');
+  assert.equal(metrics.coverAudit?.imageRect.y, 166, 'Magazine cover must start below 166px emerald masthead');
   assert.ok(texts.some((t) => t.includes('AVG') && t.includes('SPREAD')), 'Magazine sidebar must render PLAY # · AVG · SPREAD');
   assert.ok(metrics.winnerCenterDelta !== undefined && metrics.winnerCenterDelta <= 2);
   assert.ok(metrics.bottomY <= 1340, `Magazine 3p bottomY=${metrics.bottomY} > 1340`);
@@ -3268,7 +3272,7 @@ test('3-tier adaptive density handles 2p/3p/5p/8p/9p/ties/win_only/coop/260-char
 
       assert.deepEqual(violations, [], `${name} [${item.label}] overflowed bounds: ${violations.join(', ')}`);
       assert.ok(metrics.bottomY <= 1340, `${name} [${item.label}] bottomY=${metrics.bottomY} > 1340`);
-      assert.ok((metrics.mastheadWidth ?? 0) >= 560 && (metrics.mastheadWidth ?? 0) <= 800, `${name} [${item.label}] mastheadWidth=${metrics.mastheadWidth} out of 560..800`);
+      assert.ok((metrics.mastheadWidth ?? 0) >= 880 && (metrics.mastheadWidth ?? 0) <= 990, `${name} [${item.label}] mastheadWidth=${metrics.mastheadWidth} out of 880..990`);
       assert.ok(texts.join('').includes('TABLETOP'), `${name} [${item.label}] must draw TABLETOP`);
     }
   }
@@ -3374,7 +3378,7 @@ test('Rebuilt Magazine layout passes full stress matrix (2p-9p, ties, win_only, 
 
     assert.deepEqual(violations, [], `Magazine [${item.label}] out of bounds: ${violations.join(', ')}`);
     assert.ok(metrics.bottomY <= 1340, `Magazine [${item.label}] bottomY=${metrics.bottomY} > 1340`);
-    assert.ok((metrics.mastheadWidth ?? 0) >= 560 && (metrics.mastheadWidth ?? 0) <= 800, `Magazine [${item.label}] mastheadWidth=${metrics.mastheadWidth} out of 560..800`);
+    assert.ok((metrics.mastheadWidth ?? 0) >= 880 && (metrics.mastheadWidth ?? 0) <= 990, `Magazine [${item.label}] mastheadWidth=${metrics.mastheadWidth} out of 880..990`);
     assert.ok((metrics.heroBottomY ?? 0) >= 710 && (metrics.heroBottomY ?? 0) <= 970, `Magazine [${item.label}] heroBottomY=${metrics.heroBottomY} out of 710..970`);
     assert.ok(metrics.winnerCenterDelta !== undefined && metrics.winnerCenterDelta <= 2, `Magazine [${item.label}] winnerCenterDelta=${metrics.winnerCenterDelta} > 2`);
   }

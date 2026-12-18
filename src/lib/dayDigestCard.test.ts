@@ -449,6 +449,7 @@ test('dayDigest ending soundtrack ONLY selects verified tracks from shareCardMus
 
 function createInstrumentedCanvasContext() {
   const violations: string[] = [];
+  const usedFonts: string[] = [];
   const drawImageCalls: Array<{ sx: number; sy: number; sw: number; sh: number; dx: number; dy: number; dw: number; dh: number }> = [];
   let currentFont = '400 24px Georgia';
 
@@ -477,6 +478,7 @@ function createInstrumentedCanvasContext() {
     },
     set font(v: string) {
       currentFont = v;
+      usedFonts.push(v);
     },
     save() {},
     restore() {},
@@ -562,7 +564,7 @@ function createInstrumentedCanvasContext() {
     },
   };
 
-  return { ctx: ctx as unknown as Ink, violations, drawImageCalls };
+  return { ctx: ctx as unknown as Ink, violations, usedFonts, drawImageCalls };
 }
 
 test('drawDayDigest keeps all text and shapes within 1080x1350 bounds on 2-game, 6-game marathon, and photo-crop days', () => {
@@ -950,7 +952,12 @@ test('Editorial Day Digest styles (Magazine, Poster, Blueprint) satisfy strict g
       assert.deepEqual(mock.violations, [], `${style}/${sc.name} violations`);
       assert.ok(metrics.bottomY <= 1340, `${style}/${sc.name}: bottomY=${metrics.bottomY} > 1340`);
       if (style === 'magazine') {
-        assert.ok((metrics.mastheadWidth ?? 0) >= 560 && (metrics.mastheadWidth ?? 0) <= 800, `${style}/${sc.name}: mastheadWidth=${metrics.mastheadWidth} out of 560..800`);
+        assert.ok((metrics.mastheadWidth ?? 0) >= 880 && (metrics.mastheadWidth ?? 0) <= 990, `${style}/${sc.name}: mastheadWidth=${metrics.mastheadWidth} out of 880..990`);
+        assert.equal(mock.usedFonts.some((f) => /JetBrains Mono|monospace/i.test(f)), false, `${style}/${sc.name}: Magazine must not use monospace fonts`);
+        if (metrics.coverAudit) {
+          assert.equal(metrics.coverAudit.imageRect.y, 166, `${style}/${sc.name}: cover strip must start at y=166`);
+          assert.ok(metrics.coverAudit.imageRect.h >= 285 && metrics.coverAudit.imageRect.h <= 335, `${style}/${sc.name}: panoramic strip h=${metrics.coverAudit.imageRect.h} out of 285..335`);
+        }
       } else {
         assert.ok((metrics.mastheadWidth ?? 0) >= 880, `${style}/${sc.name}: mastheadWidth=${metrics.mastheadWidth} < 880`);
       }

@@ -4,6 +4,7 @@ import type { Cameo } from './shareCardOrnaments';
 
 export const ED_W = W;
 export const ED_H = H;
+export const MAGAZINE_HEADER_H = 166;
 
 export const DISPLAY_FONT = '"Be Vietnam Pro", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
 export const MASTHEAD_FONT = '"Montserrat", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
@@ -1296,6 +1297,67 @@ export function partitionSharePlayers(d: SessionShareCardData, cameos: readonly 
   };
 }
 
+export function drawMagazineMastheadHeader(
+  c: Ink,
+  options: {
+    bgColor: string;
+    pillText: string;
+    pillBg: string;
+    metaText: string;
+    padX?: number;
+    headerH?: number;
+    wordmark?: string;
+    fontSize?: number;
+    targetWidth?: number;
+  }
+): { mastheadWidth: number; headerBottomY: number } {
+  const padX = options.padX ?? 52;
+  const headerH = options.headerH ?? MAGAZINE_HEADER_H;
+  const wordmark = options.wordmark ?? 'TABLETOP';
+  const targetWidth = options.targetWidth ?? 964;
+
+  c.fillStyle = options.bgColor;
+  c.fillRect(0, 0, ED_W, headerH);
+
+  let size = options.fontSize ?? 90;
+  let baseWidth = measureTrackedText(c, wordmark, edFont(MASTHEAD_FONT, size, 800, false, 0)).width;
+  while (baseWidth > 976 && size > 64) {
+    size -= 2;
+    baseWidth = measureTrackedText(c, wordmark, edFont(MASTHEAD_FONT, size, 800, false, 0)).width;
+  }
+  const gapCount = Math.max(1, Array.from(wordmark).length - 1);
+  const trackingEm = Math.max(0, (targetWidth - baseWidth) / (gapCount * size));
+  const mastF = edFont(MASTHEAD_FONT, size, 800, false, trackingEm);
+  const drawn = drawTrackedText(c, wordmark, ED_W / 2, 20, mastF, 'center', '#FFFFFF');
+  const mastheadWidth = Math.round(drawn.width);
+
+  const yCenter = 132;
+  const pillH = 36;
+  const pillPadX = 20;
+  const pillY = yCenter - Math.round(pillH / 2);
+  const pillF = edFont(BODY_FONT, 15.5, 700, false, 0.06);
+  const pillM = edMeasureBox(c, options.pillText, pillF);
+  const pillW = Math.min(470, Math.ceil(pillM.width) + pillPadX * 2);
+  fillRoundedRect(c, padX, pillY, pillW, pillH, 18, options.pillBg);
+  const dispPill = edTruncate(c, options.pillText, pillW - pillPadX, pillF);
+  const dispPillB = edMeasureBox(c, dispPill, pillF);
+  edDrawLine(c, dispPill, padX + Math.round(pillW / 2), yCenter - Math.round(dispPillB.height / 2), pillF, 'center', '#FFFFFF');
+
+  const metaMaxW = Math.max(180, ED_W - padX * 2 - pillW - 56);
+  const metaF = edFit(c, options.metaText, metaMaxW, edFont(BODY_FONT, 16, 600, false, 0.05), 11.5);
+  const dispMeta = edTruncate(c, options.metaText, metaMaxW, metaF);
+  const metaB = edMeasureBox(c, dispMeta, metaF);
+  edDrawLine(c, dispMeta, ED_W - padX, yCenter - Math.round(metaB.height / 2), metaF, 'right', 'rgba(255, 255, 255, 0.92)');
+
+  const lineStart = padX + pillW + 20;
+  const lineEnd = ED_W - padX - metaB.width - 20;
+  if (lineEnd - lineStart >= 36) {
+    drawRule(c, lineStart, yCenter, lineEnd, yCenter, 'rgba(255, 255, 255, 0.34)', 1.5);
+  }
+
+  return { mastheadWidth, headerBottomY: headerH };
+}
+
 let editorialFontsPromise: Promise<void> | null = null;
 
 /** Preload sans-serif & monospace fonts with full Vietnamese stacked diacritics without touching readyFonts(). */
@@ -1321,6 +1383,7 @@ export async function readyEditorialFonts(): Promise<void> {
       '400 26px "Plus Jakarta Sans"',
       '600 28px "Plus Jakarta Sans"',
       '700 30px "Plus Jakarta Sans"',
+      '800 30px "Plus Jakarta Sans"',
       '400 22px "JetBrains Mono"',
       '600 24px "JetBrains Mono"',
       '700 30px "JetBrains Mono"',
