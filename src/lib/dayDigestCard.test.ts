@@ -14,7 +14,14 @@ import {
   type DayDigestStyle,
 } from './dayDigestCard';
 import { drawDayDigest, drawDayDigestByStyle } from './dayDigestRenderer';
-import { getAllCuratedMusic, musicTrackKey } from './shareCardMusic';
+import {
+  GAME_MUSIC_OVERRIDES,
+  GAME_THEME_MAP,
+  THEME_MUSIC_POOLS,
+  getAllCuratedMusic,
+  musicTrackKey,
+  type MusicEntry,
+} from './shareCardMusic';
 import { H, W, type Ink } from './shareCardPrint';
 import { toLocalCalendarDate } from './utils';
 
@@ -1092,4 +1099,63 @@ test('Day Digest lineup uniformly formats points as "<topScore> pts" even on 1-5
     data.fullLineup?.map((item) => item.summaryLabel),
     ['92 pts', '34 pts', '10 pts']
   );
+});
+
+test('dayDigest Euro/Nature day prioritizes override/theme tracks at trackSeed=0 and never plays Poker Face', (t) => {
+  const games: BoardGame[] = [
+    makeGame('g-ark', 'Ark Nova', { bggId: '342942' }),
+    makeGame('g-far', 'Faraway', { bggId: '385761' }),
+    makeGame('g-brass', 'Brass: Birmingham', { bggId: '224517' }),
+    makeGame('g-ever', 'Everdell', { bggId: '199792' }),
+  ];
+  const daySessions: PlaySession[] = [
+    makeSession('e1', 'g-ark', 'Ark Nova', '2026-12-18', [
+      { playerId: 'p1', playerName: 'Hằng', score: 104, isWinner: true },
+      { playerId: 'p2', playerName: 'Huy', score: 91, isWinner: false },
+      { playerId: 'p3', playerName: 'Minh Khôi', score: 80, isWinner: false },
+    ], { durationMinutes: 120, createdAt: '2026-12-18T02:00:00Z' }),
+    makeSession('e2', 'g-far', 'Faraway', '2026-12-18', [
+      { playerId: 'p2', playerName: 'Huy', score: 66, isWinner: true },
+      { playerId: 'p1', playerName: 'Hằng', score: 60, isWinner: false },
+      { playerId: 'p3', playerName: 'Minh Khôi', score: 54, isWinner: false },
+    ], { durationMinutes: 30, createdAt: '2026-12-18T04:00:00Z' }),
+    makeSession('e3', 'g-brass', 'Brass: Birmingham', '2026-12-18', [
+      { playerId: 'p1', playerName: 'Hằng', score: 148, isWinner: true },
+      { playerId: 'p2', playerName: 'Huy', score: 140, isWinner: false },
+      { playerId: 'p3', playerName: 'Minh Khôi', score: 128, isWinner: false },
+    ], { durationMinutes: 110, createdAt: '2026-12-18T06:00:00Z' }),
+    makeSession('e4', 'g-ever', 'Everdell', '2026-12-18', [
+      { playerId: 'p3', playerName: 'Minh Khôi', score: 78, isWinner: true },
+      { playerId: 'p1', playerName: 'Hằng', score: 74, isWinner: false },
+      { playerId: 'p2', playerName: 'Huy', score: 70, isWinner: false },
+    ], { durationMinutes: 80, createdAt: '2026-12-18T08:00:00Z' }),
+  ];
+
+  const expectedThemeKeys = new Set<string>();
+  const collectTheme = (entry: MusicEntry) => {
+    if (entry.mood !== 'loss') expectedThemeKeys.add(musicTrackKey(entry));
+  };
+  for (const slug of ['ark-nova', 'faraway', 'brass-birmingham', 'everdell']) {
+    (GAME_MUSIC_OVERRIDES[slug] ?? []).forEach(collectTheme);
+    for (const tag of GAME_THEME_MAP[slug] ?? []) {
+      THEME_MUSIC_POOLS[tag].forEach(collectTheme);
+    }
+  }
+
+  const opening = buildDayDigestData('2026-12-18', daySessions, { games, players: PLAYERS, trackSeed: 0 });
+  assert.ok(opening);
+  t.diagnostic(`Euro/Nature Day trackSeed=0 => ${opening.musicTitle} — ${opening.musicArtist}`);
+  assert.ok(
+    expectedThemeKeys.has(opening.musicKey),
+    `Expected trackSeed=0 to pick override/theme track, got ${opening.musicTitle} (${opening.musicKey})`
+  );
+
+  const seen12 = new Set<string>();
+  for (let trackSeed = 0; trackSeed < 12; trackSeed += 1) {
+    const d = buildDayDigestData('2026-12-18', daySessions, { games, players: PLAYERS, trackSeed });
+    assert.ok(d);
+    assert.notEqual(d.musicTitle, 'Poker Face');
+    seen12.add(d.musicKey);
+  }
+  assert.equal(seen12.size, 12);
 });

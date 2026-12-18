@@ -172,7 +172,7 @@ export const THEME_MUSIC_POOLS: Record<MusicThemeTag, readonly MusicEntry[]> = {
   spy_chase: [
     vn('Chạy Ngay Đi', 'Sơn Tùng M-TP', 'chaos'),
     intl('Enemy', 'Imagine Dragons', 'chaos', 'Everybody wants to be my enemy'),
-    intl('Poker Face', 'Lady Gaga', 'win'),
+    intl('Believer', 'Imagine Dragons', 'win', 'You made me a, you made me a believer, believer'),
   ],
   money_tycoon: [
     vn('Mang Tiền Về Cho Mẹ', 'Đen', 'win', 'Mang tiền về cho mẹ'),
@@ -192,6 +192,9 @@ export const THEME_MUSIC_POOLS: Record<MusicThemeTag, readonly MusicEntry[]> = {
     intl('What a Wonderful World', 'Louis Armstrong', 'neutral', 'I see trees of green, red roses too'),
     intl('On Top of the World', 'Imagine Dragons', 'win', "I'm on top of the world"),
     intl('Counting Stars', 'OneRepublic', 'neutral', "Said no more counting dollars, we'll be counting stars"),
+    intl('Here Comes the Sun', 'The Beatles', 'win', "Here comes the sun, and I say it's all right"),
+    intl('Walking on Sunshine', 'Katrina and the Waves', 'win', "I'm walking on sunshine, and don't it feel good"),
+    vn('Trời Hôm Nay Nhiều Mây Cực', 'Đen', 'neutral'),
   ],
   battle_survival: [
     intl('Warriors', 'Imagine Dragons', 'win', 'We are the warriors that built this town'),
@@ -293,13 +296,13 @@ export const musicBank: Record<Desk, MusicEntry[]> = {
   ],
   standard: [
     intl('The Winner Takes It All', 'ABBA', 'win', 'So the winner takes it all'),
-    vn('Mang Tiền Về Cho Mẹ', 'Đen', 'win', 'Mang tiền về cho mẹ'),
     intl('Shake It Off', 'Taylor Swift', 'neutral', "'Cause the players gonna play, play, play, play, play"),
-    vn('Chạy Ngay Đi', 'Sơn Tùng M-TP', 'win'),
-    intl('Poker Face', 'Lady Gaga', 'win'),
     intl('One More Time', 'Daft Punk', 'neutral'),
-    vn('Kẻ Cắp Gặp Bà Già', 'Hoàng Thùy Linh', 'win'),
-    intl('Get Lucky', 'Daft Punk', 'win', "I'm up all night to get lucky"),
+    intl('Best Day of My Life', 'American Authors', 'win', 'This is gonna be the best day of my life'),
+    intl('On Top of the World', 'Imagine Dragons', 'win', "I'm on top of the world"),
+    vn('Không Phải Dạng Vừa Đâu', 'Sơn Tùng M-TP', 'win', 'Tôi không phải dạng vừa đâu'),
+    vn('Đường Đến Ngày Vinh Quang', 'Bức Tường', 'win', 'Đường đến những ngày vinh quang'),
+    vn('Tình Bạn Diệu Kỳ', 'Ricky Star', 'neutral'),
   ],
   lowest: [
     intl('Price Tag', 'Jessie J', 'win', "It's not about the money, money, money"),
@@ -424,7 +427,7 @@ export const contextMusic: Record<ContextPool, MusicEntry[]> = {
     intl('Enemy', 'Imagine Dragons', 'chaos', 'Everybody wants to be my enemy'),
     vn('Kẻ Cắp Gặp Bà Già', 'Hoàng Thùy Linh', 'win'),
     intl('The Winner Takes It All', 'ABBA', 'win', 'So the winner takes it all'),
-    intl('Poker Face', 'Lady Gaga', 'win'),
+    intl('Believer', 'Imagine Dragons', 'win', 'You made me a, you made me a believer, believer'),
   ],
 };
 

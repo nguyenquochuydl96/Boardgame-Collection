@@ -12,6 +12,8 @@ import { resolveShareResult } from './sessionShareEligibility';
 import { formatDuration } from './shareCard';
 import {
   GAME_MUSIC_OVERRIDES,
+  GAME_THEME_MAP,
+  THEME_MUSIC_POOLS,
   bottomTableMusic,
   contextMusic,
   musicBank,
@@ -412,10 +414,17 @@ function resolveDayHonouree(
   };
 }
 
+function rotateList<T>(items: readonly T[], offset: number): T[] {
+  if (items.length <= 1) return [...items];
+  const shift = modulo(offset, items.length);
+  return [...items.slice(shift), ...items.slice(0, shift)];
+}
+
 function buildDayMusicPool(
   archetype: DayArchetype,
   coopAllLost: boolean,
-  dayGameSlugs: ReadonlySet<string>
+  dayGameSlugs: readonly string[],
+  dayKeyHash: number
 ): MusicEntry[] {
   const allowedMoods: readonly MusicMood[] =
     archetype === 'coop'
@@ -423,7 +432,7 @@ function buildDayMusicPool(
         ? ['loss']
         : ['win', 'neutral']
       : archetype === 'sweep'
-      ? ['win']
+      ? ['win', 'neutral']
       : archetype === 'marathon'
       ? ['neutral', 'chaos', 'win']
       : archetype === 'split'
@@ -433,45 +442,63 @@ function buildDayMusicPool(
   const filterMood = (list: readonly MusicEntry[]) =>
     list.filter((entry) => allowedMoods.includes(entry.mood));
 
-  const overrideMatches: MusicEntry[] = [];
-  for (const slug of dayGameSlugs) {
-    const entries = GAME_MUSIC_OVERRIDES[slug];
-    if (entries) overrideMatches.push(...filterMood(entries));
+  const seen = new Set<string>();
+  const collectUnique = (list: readonly MusicEntry[]): MusicEntry[] => {
+    const out: MusicEntry[] = [];
+    for (const entry of list) {
+      const key = musicTrackKey(entry);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(entry);
+    }
+    return out;
+  };
+
+  let themeTier: MusicEntry[] = [];
+  if (!(archetype === 'coop' && coopAllLost)) {
+    const overrideMatches: MusicEntry[] = [];
+    const themeMatches: MusicEntry[] = [];
+    for (const slug of dayGameSlugs) {
+      const overrides = GAME_MUSIC_OVERRIDES[slug];
+      if (overrides) overrideMatches.push(...filterMood(overrides));
+      const tags = GAME_THEME_MAP[slug] ?? [];
+      for (const tag of tags) {
+        themeMatches.push(...filterMood(THEME_MUSIC_POOLS[tag]));
+      }
+    }
+    themeTier = collectUnique([...overrideMatches, ...themeMatches]);
   }
 
-  let primary: MusicEntry[] = [];
-  let secondary: MusicEntry[] = [];
+  let archetypeTier: MusicEntry[] = [];
+  let secondaryTier: MusicEntry[] = [];
 
   if (archetype === 'coop') {
     if (coopAllLost) {
-      primary = [...filterMood(musicBank.coopLost), ...filterMood(bottomTableMusic)];
+      archetypeTier = collectUnique([...filterMood(musicBank.coopLost), ...filterMood(bottomTableMusic)]);
     } else {
-      primary = [...filterMood(musicBank.coopWon), ...overrideMatches];
-      secondary = filterMood(musicBank.standard);
+      archetypeTier = collectUnique(filterMood(musicBank.coopWon));
+      secondaryTier = collectUnique(filterMood(musicBank.standard));
     }
   } else if (archetype === 'sweep') {
-    primary = [...filterMood(musicBank.blowout), ...filterMood(contextMusic.streak)];
-    secondary = [...overrideMatches, ...filterMood(musicBank.standard)];
+    archetypeTier = collectUnique([...filterMood(musicBank.blowout), ...filterMood(contextMusic.streak)]);
+    secondaryTier = collectUnique(filterMood(musicBank.standard));
   } else if (archetype === 'marathon') {
-    primary = [...filterMood(contextMusic.marathon), ...filterMood(musicBank.crowded)];
-    secondary = [...overrideMatches, ...filterMood(musicBank.standard)];
+    archetypeTier = collectUnique([...filterMood(contextMusic.marathon), ...filterMood(musicBank.crowded)]);
+    secondaryTier = collectUnique(filterMood(musicBank.standard));
   } else if (archetype === 'split') {
-    primary = [...filterMood(musicBank.close), ...filterMood(musicBank.tie)];
-    secondary = [...filterMood(musicBank.crowded), ...overrideMatches, ...filterMood(musicBank.standard)];
+    archetypeTier = collectUnique([...filterMood(musicBank.close), ...filterMood(musicBank.tie)]);
+    secondaryTier = collectUnique([...filterMood(musicBank.crowded), ...filterMood(musicBank.standard)]);
   } else {
-    primary = [...filterMood(musicBank.standard), ...overrideMatches];
-    secondary = [...filterMood(musicBank.crowded), ...filterMood(musicBank.close)];
+    archetypeTier = collectUnique(filterMood(musicBank.standard));
+    secondaryTier = collectUnique([...filterMood(musicBank.crowded), ...filterMood(musicBank.close)]);
   }
 
-  const out: MusicEntry[] = [];
-  const seen = new Set<string>();
-  for (const entry of [...primary, ...secondary]) {
-    const key = musicTrackKey(entry);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(entry);
-  }
-  return out.length > 0 ? out : [...musicBank.standard];
+  const ordered = [
+    ...rotateList(themeTier, dayKeyHash),
+    ...rotateList(archetypeTier, dayKeyHash),
+    ...rotateList(secondaryTier, dayKeyHash),
+  ];
+  return ordered.length > 0 ? ordered : rotateList(musicBank.standard, dayKeyHash);
 }
 
 function interpolateTemplate(text: string, words: Record<string, string>): string {
@@ -539,7 +566,7 @@ export function buildDayDigestData(
   const seenPhotos = new Set<string>();
   const gameCovers: DayDigestCoverItem[] = [];
   const seenCoverGames = new Set<string>();
-  const dayGameSlugs = new Set<string>();
+  const dayGameSlugCounts = new Map<string, number>();
 
   // Competitive & Co-op tracking
   let coopCount = 0;
@@ -560,7 +587,9 @@ export function buildDayDigestData(
     uniqueGameKeys.add(gameKey);
 
     const loreProfile = resolveGameLoreProfile(game?.bggId, gameName);
-    if (loreProfile?.slug) dayGameSlugs.add(loreProfile.slug);
+    if (loreProfile?.slug) {
+      dayGameSlugCounts.set(loreProfile.slug, (dayGameSlugCounts.get(loreProfile.slug) ?? 0) + 1);
+    }
 
     if (typeof session.durationMinutes === 'number' && Number.isFinite(session.durationMinutes) && session.durationMinutes > 0) {
       totalDurationMinutes += Math.round(session.durationMinutes);
@@ -838,9 +867,12 @@ export function buildDayDigestData(
   const commentary = interpolateTemplate(chosenTemplate.commentary, words);
 
   // Verified track selection from shareCardMusic.ts
+  const orderedDayGameSlugs = [...dayGameSlugCounts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([slug]) => slug);
   const trackSeed = Number.isFinite(options.trackSeed) ? Math.max(0, Math.trunc(options.trackSeed!)) : 0;
-  const musicPool = buildDayMusicPool(archetype, allCoop && coopWins === 0, dayGameSlugs);
-  const chosenTrack = musicPool[modulo((dayKeyHash % musicPool.length) + trackSeed, musicPool.length)];
+  const musicPool = buildDayMusicPool(archetype, allCoop && coopWins === 0, orderedDayGameSlugs, dayKeyHash);
+  const chosenTrack = musicPool[modulo(trackSeed, musicPool.length)];
 
   const durationFormatted = totalDurationMinutes > 0 ? formatDuration(totalDurationMinutes) : undefined;
   const dateFormatted = formatCalendarDateLabel(normalizedDateKey);

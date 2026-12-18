@@ -3448,3 +3448,56 @@ test('partitionSharePlayers assigns standard competition ranks starting at 02 ac
     ['02', '02', '04']
   );
 });
+
+test('standard & duel pools stay free of off-theme bluff/chase tracks and Forest Shuffle prioritizes nature_build', (t) => {
+  const stdTitles = musicBank.standard.map((m) => m.musicTitle);
+  assert.equal(new Set(stdTitles).size, 8);
+  for (const bannedStd of ['Poker Face', 'Chạy Ngay Đi', 'Kẻ Cắp Gặp Bà Già', 'Mang Tiền Về Cho Mẹ', 'Get Lucky']) {
+    assert.ok(!stdTitles.includes(bannedStd), `standard desk must not contain ${bannedStd}`);
+  }
+
+  const duelTitles = contextMusic.duel.map((m) => m.musicTitle);
+  assert.ok(!duelTitles.includes('Poker Face'), 'contextMusic.duel must not contain Poker Face');
+  assert.ok(duelTitles.includes('Believer'), 'contextMusic.duel must include Believer');
+
+  assert.equal(THEME_MUSIC_POOLS.nature_build.length, 6);
+  for (const expectedNature of ['Here Comes the Sun', 'Walking on Sunshine', 'Trời Hôm Nay Nhiều Mây Cực']) {
+    assert.ok(
+      THEME_MUSIC_POOLS.nature_build.some((m) => m.musicTitle === expectedNature),
+      `nature_build missing ${expectedNature}`
+    );
+  }
+
+  const forestGame = { id: '391163', bggId: '391163', name: 'Forest Shuffle', status: 'own' } as BoardGame;
+  const forestSession: PlaySession = {
+    id: 'forest-std-9pt',
+    gameId: '391163',
+    gameName: 'Forest Shuffle',
+    gameThumbnail: '',
+    status: 'completed',
+    datePlayed: '2026-12-18',
+    createdAt: '2026-12-18T14:00:00Z',
+    firstPlayerMethod: 'manual',
+    winnerIds: ['heo'],
+    players: [
+      { playerId: 'heo', playerName: 'Heo', score: 212, isWinner: true },
+      { playerId: 'hang', playerName: 'Hằng', score: 203, isWinner: false },
+      { playerId: 'huy', playerName: 'Anh Huy', score: 194, isWinner: false },
+    ],
+  };
+
+  const natureKeys = new Set(THEME_MUSIC_POOLS.nature_build.map(musicTrackKey));
+  for (let shuffleSeed = 0; shuffleSeed < 5; shuffleSeed++) {
+    const card = buildSessionShareCardData(forestSession, { game: forestGame, shuffleSeed });
+    if (shuffleSeed === 0) t.diagnostic(`Forest Shuffle shuffleSeed=0 => ${card.musicTitle} — ${card.musicArtist}`);
+    assert.ok(
+      card.musicKey && natureKeys.has(card.musicKey),
+      `Forest Shuffle shuffleSeed=${shuffleSeed} must pick nature_build track, got ${card.musicTitle}`
+    );
+    assert.notEqual(card.musicTitle, 'Poker Face');
+  }
+  for (let shuffleSeed = 0; shuffleSeed < 24; shuffleSeed++) {
+    const card = buildSessionShareCardData(forestSession, { game: forestGame, shuffleSeed });
+    assert.notEqual(card.musicTitle, 'Poker Face');
+  }
+});

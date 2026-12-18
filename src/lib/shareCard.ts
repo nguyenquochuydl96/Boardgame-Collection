@@ -903,18 +903,30 @@ function selectEdition(facts: Newsroom, sessionKey: number, shuffle: number, cho
         .filter(item => item.mood !== 'loss' && item.musicTitle !== 'The Winner Takes It All');
     } else if (lore) {
       const moods: readonly MusicMood[] = ['win', 'neutral', 'chaos'];
-      const deskSit = filterMood(musicBank[facts.desk], moods);
+      const themeTracks = filterMood(gameThemes, moods);
       tier1 = filterMood(gameOverrides, moods);
-      tier2 = interleaveUniqueMusic(filterMood(gameThemes, moods), deskSit);
+      if (facts.desk === 'standard' && themeTracks.length > 0) {
+        tier2 = themeTracks;
+      } else {
+        const deskSit = filterMood(musicBank[facts.desk], moods);
+        tier2 = interleaveUniqueMusic(themeTracks, deskSit);
+      }
       tier3 = filterMood(musicBank.standard, moods);
     } else {
       const moods: readonly MusicMood[] = facts.desk === 'lowest'
         ? ['neutral', 'win']
         : facts.desk === 'crowded' ? ['chaos', 'win'] : ['win', 'neutral', 'chaos'];
-      const deskSit = filterMood(musicBank[facts.desk], moods);
-      tier1 = interleaveUniqueMusic(filterMood(gameOverrides, moods), deskSit);
-      tier2 = filterMood(gameThemes, moods);
-      tier3 = filterMood(musicBank.standard, ['win', 'neutral']);
+      const themeTracks = filterMood(gameThemes, moods);
+      if (facts.desk === 'standard' && themeTracks.length > 0) {
+        tier1 = filterMood(gameOverrides, moods);
+        tier2 = themeTracks;
+        tier3 = filterMood(musicBank.standard, moods);
+      } else {
+        const deskSit = filterMood(musicBank[facts.desk], moods);
+        tier1 = interleaveUniqueMusic(filterMood(gameOverrides, moods), deskSit);
+        tier2 = themeTracks;
+        tier3 = filterMood(musicBank.standard, ['win', 'neutral']);
+      }
     }
 
     const rotated = [...tier1, ...rotateList(tier2, sessionKey), ...rotateList(tier3, sessionKey)];
