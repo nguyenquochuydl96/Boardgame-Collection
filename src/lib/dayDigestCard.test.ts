@@ -952,11 +952,13 @@ test('Editorial Day Digest styles (Magazine, Poster, Blueprint) satisfy strict g
       assert.deepEqual(mock.violations, [], `${style}/${sc.name} violations`);
       assert.ok(metrics.bottomY <= 1340, `${style}/${sc.name}: bottomY=${metrics.bottomY} > 1340`);
       if (style === 'magazine') {
-        assert.ok((metrics.mastheadWidth ?? 0) >= 880 && (metrics.mastheadWidth ?? 0) <= 990, `${style}/${sc.name}: mastheadWidth=${metrics.mastheadWidth} out of 880..990`);
+        assert.ok((metrics.mastheadWidth ?? 0) >= 900 && (metrics.mastheadWidth ?? 0) <= 990, `${style}/${sc.name}: mastheadWidth=${metrics.mastheadWidth} out of 900..990`);
+        assert.ok((metrics.mastheadFontSize ?? 0) >= 120, `${style}/${sc.name}: mastheadFontSize=${metrics.mastheadFontSize} < 120`);
+        assert.ok((metrics.mastheadTrackingRatio ?? 1) <= 0.05, `${style}/${sc.name}: mastheadTrackingRatio=${metrics.mastheadTrackingRatio} > 0.05`);
         assert.equal(mock.usedFonts.some((f) => /JetBrains Mono|monospace/i.test(f)), false, `${style}/${sc.name}: Magazine must not use monospace fonts`);
         if (metrics.coverAudit) {
-          assert.equal(metrics.coverAudit.imageRect.y, 166, `${style}/${sc.name}: cover strip must start at y=166`);
-          assert.ok(metrics.coverAudit.imageRect.h >= 285 && metrics.coverAudit.imageRect.h <= 335, `${style}/${sc.name}: panoramic strip h=${metrics.coverAudit.imageRect.h} out of 285..335`);
+          assert.equal(metrics.coverAudit.imageRect.y, 206, `${style}/${sc.name}: cover strip must start at y=206`);
+          assert.ok(metrics.coverAudit.imageRect.h >= 260 && metrics.coverAudit.imageRect.h <= 300, `${style}/${sc.name}: panoramic strip h=${metrics.coverAudit.imageRect.h} out of 260..300`);
         }
       } else {
         assert.ok((metrics.mastheadWidth ?? 0) >= 880, `${style}/${sc.name}: mastheadWidth=${metrics.mastheadWidth} < 880`);

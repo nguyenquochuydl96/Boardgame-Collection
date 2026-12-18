@@ -5,13 +5,13 @@ import {
   DISPLAY_FONT,
   ED_H,
   ED_W,
-  MAGAZINE_HEADER_H,
+  MAGAZINE_DIGEST_HEADER_H,
   buildDayDigestMetrics,
   buildMvpCameos,
   drawDayMvpAvatarGroup,
   drawFullBleedCover,
   drawLinearFill,
-  drawMagazineMastheadHeader,
+  drawMagazineMasthead,
   drawRule,
   edDrawLine,
   edDrawLines,
@@ -23,6 +23,7 @@ import {
   edWrap,
   fillRoundedRect,
   resolveDayVisualKind,
+  resolveMagazineFocalY,
   type BoxRect,
   type DayDigestLayoutMetrics,
   type DayDigestRenderAssets,
@@ -224,10 +225,10 @@ export function drawDayDigestMagazine(
 
   let m = buildSpreadMeasures(false);
   const rawSpreadH = Math.max(m.leftSidebarH, m.rightMinH) + spreadTopPad + spreadBotPad;
-  const idealStripH = ED_H - rawSpreadH - (MAGAZINE_HEADER_H + hlGapTop + hlM.height + hlPadBot);
-  const stripH = Math.max(285, Math.min(335, Math.round(idealStripH)));
+  const idealStripH = ED_H - rawSpreadH - (MAGAZINE_DIGEST_HEADER_H + hlGapTop + hlM.height + hlPadBot);
+  const stripH = Math.max(260, Math.min(300, Math.round(idealStripH)));
 
-  const artTopY = MAGAZINE_HEADER_H;
+  const artTopY = MAGAZINE_DIGEST_HEADER_H;
   const stripBottom = artTopY + stripH;
   const hlTop = stripBottom + hlGapTop;
   const heroBottomY = hlTop + hlM.height + hlPadBot;
@@ -243,7 +244,7 @@ export function drawDayDigestMagazine(
   c.fillStyle = EMERALD;
   c.fillRect(0, 0, ED_W, heroBottomY);
 
-  // A. Dedicated Flush Emerald Masthead Bar (y = 0 .. 166)
+  // A. Dedicated Flush Emerald Masthead Bar (y = 0 .. 206)
   const pillLabel = `PLAY-DAY DIGEST · ${d.dateFormatted.toUpperCase()}`;
   const metaParts = [
     `${d.totalGames} PLAYS`,
@@ -251,25 +252,24 @@ export function drawDayDigestMagazine(
     d.primaryLocation ? d.primaryLocation.toUpperCase() : undefined,
   ].filter(Boolean);
   const metaText = metaParts.join(' · ');
-  const { mastheadWidth } = drawMagazineMastheadHeader(c, {
+  const mast = drawMagazineMasthead(c, {
     bgColor: EMERALD,
+    headerH: MAGAZINE_DIGEST_HEADER_H,
     pillText: pillLabel,
     pillBg: CORAL,
     metaText,
     padX: PAD_X,
-    headerH: MAGAZINE_HEADER_H,
+    textShadow: false,
   });
 
-  // B. Panoramic Visual Strip Strictly Below Header (y = 166 .. stripBottom, 285..335px)
+  // B. Sharp-Top Panoramic Visual Strip (y = 206 .. stripBottom, 260..300px), Bottom Fade Only
   const stripTop = artTopY;
   let coverAudit: DayDigestLayoutMetrics['coverAudit'];
 
-  const applyBannerEdgeFeathers = () => {
-    drawLinearFill(c, 0, stripTop, ED_W, 56, [
-      [0, 'rgba(19, 60, 50, 0.90)'],
-      [1, 'rgba(19, 60, 50, 0)'],
-    ]);
-    const fadeH = Math.min(135, stripH);
+  const applyBottomFadeOnly = () => {
+    c.fillStyle = 'rgba(19, 60, 50, 0.10)';
+    c.fillRect(0, stripTop, ED_W, stripH);
+    const fadeH = Math.min(115, stripH);
     drawLinearFill(c, 0, stripBottom - fadeH, ED_W, fadeH, [
       [0, 'rgba(19, 60, 50, 0)'],
       [0.55, 'rgba(19, 60, 50, 0.72)'],
@@ -280,41 +280,31 @@ export function drawDayDigestMagazine(
   if (visual.kind === 'photo' && visual.tablePhoto) {
     const rect: BoxRect = { x: 0, y: stripTop, w: ED_W, h: stripH };
     drawFullBleedCover(c, visual.tablePhoto, rect, 0.5);
-    c.fillStyle = 'rgba(19, 60, 50, 0.10)';
-    c.fillRect(0, stripTop, ED_W, stripH);
-    applyBannerEdgeFeathers();
+    applyBottomFadeOnly();
     coverAudit = { imageRect: rect, frameRect: rect };
   } else if (visual.kind === 'gallery') {
     const tiles = visual.loadedCovers.slice(0, 4);
-    const tileW = Math.floor(ED_W / tiles.length);
-    const seamPositions: number[] = [];
+    const gapTile = 6;
+    const tileW = Math.floor((ED_W - gapTile * (tiles.length - 1)) / tiles.length);
+    const dividers: number[] = [];
     tiles.forEach((tile, idx) => {
-      const tx = idx * tileW;
+      const tx = idx * (tileW + gapTile);
       const tw = idx === tiles.length - 1 ? ED_W - tx : tileW;
       const tRect: BoxRect = { x: tx, y: stripTop, w: tw, h: stripH };
-      drawFullBleedCover(c, tile.image, tRect, 0.34);
+      drawFullBleedCover(c, tile.image, tRect, resolveMagazineFocalY(tile.image, 'digest', false));
       if (idx === 0) coverAudit = { imageRect: tRect, frameRect: tRect };
-      if (idx > 0) seamPositions.push(tx);
+      if (idx > 0) dividers.push(tx - gapTile);
     });
-    c.fillStyle = 'rgba(19, 60, 50, 0.16)';
-    c.fillRect(0, stripTop, ED_W, stripH);
-    for (const seamX of seamPositions) {
-      drawLinearFill(c, seamX - 22, stripTop, 44, stripH, [
-        [0, 'rgba(19, 60, 50, 0)'],
-        [0.5, 'rgba(19, 60, 50, 0.75)'],
-        [1, 'rgba(19, 60, 50, 0)'],
-      ], true);
-      c.fillStyle = EMERALD;
-      c.fillRect(seamX - 2, stripTop, 4, stripH);
+    applyBottomFadeOnly();
+    c.fillStyle = EMERALD;
+    for (const dx of dividers) {
+      c.fillRect(dx, stripTop, gapTile, stripH);
     }
-    applyBannerEdgeFeathers();
   } else if (visual.kind === 'interlocking' && visual.loadedCovers[0]) {
     const singleImg = visual.loadedCovers[0].image;
     const rect: BoxRect = { x: 0, y: stripTop, w: ED_W, h: stripH };
-    drawFullBleedCover(c, singleImg, rect, 0.34);
-    c.fillStyle = 'rgba(19, 60, 50, 0.12)';
-    c.fillRect(0, stripTop, ED_W, stripH);
-    applyBannerEdgeFeathers();
+    drawFullBleedCover(c, singleImg, rect, resolveMagazineFocalY(singleImg, 'digest', false));
+    applyBottomFadeOnly();
     coverAudit = { imageRect: rect, frameRect: rect };
   } else {
     c.fillStyle = EMERALD_DARK;
@@ -476,7 +466,9 @@ export function drawDayDigestMagazine(
     },
     coverAudit,
     {
-      mastheadWidth,
+      mastheadWidth: mast.mastheadWidth,
+      mastheadFontSize: mast.mastheadFontSize,
+      mastheadTrackingRatio: mast.mastheadTrackingRatio,
       heroBottomY,
       interlocking: { leftTop: colTop, leftBottom: colBottom, rightTop: colTop, rightBottom: colBottom },
     }

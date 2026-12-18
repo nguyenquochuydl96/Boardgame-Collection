@@ -4,7 +4,7 @@ import type { Cameo } from './shareCardOrnaments';
 
 export const ED_W = W;
 export const ED_H = H;
-export const MAGAZINE_HEADER_H = 166;
+export const MAGAZINE_DIGEST_HEADER_H = 206;
 
 export const DISPLAY_FONT = '"Be Vietnam Pro", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
 export const MASTHEAD_FONT = '"Montserrat", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
@@ -990,6 +990,8 @@ export interface EditorialGeometricAudit {
   winnerCenterX?: number;
   winnerContainerCenterX?: number;
   mastheadWidth?: number;
+  mastheadFontSize?: number;
+  mastheadTrackingRatio?: number;
   heroBottomY?: number;
   interlocking?: {
     leftTop: number;
@@ -1020,6 +1022,8 @@ export interface AdaptiveLayoutMetrics {
   winnerContainerCenterX?: number;
   winnerCenterDelta?: number;
   mastheadWidth?: number;
+  mastheadFontSize?: number;
+  mastheadTrackingRatio?: number;
   heroBottomY?: number;
   interlocking?: {
     leftTop: number;
@@ -1070,6 +1074,8 @@ export function buildLayoutMetrics(
     winnerContainerCenterX: audit?.winnerContainerCenterX,
     winnerCenterDelta,
     mastheadWidth: audit?.mastheadWidth,
+    mastheadFontSize: audit?.mastheadFontSize,
+    mastheadTrackingRatio: audit?.mastheadTrackingRatio,
     heroBottomY: audit?.heroBottomY,
     interlocking: audit?.interlocking,
     runnersBoxWidth: audit?.runnersBoxWidth,
@@ -1297,65 +1303,107 @@ export function partitionSharePlayers(d: SessionShareCardData, cameos: readonly 
   };
 }
 
-export function drawMagazineMastheadHeader(
+export function resolveMagazineFocalY(
+  img: HTMLImageElement,
+  mode: 'session' | 'digest',
+  isPhoto: boolean
+): number {
+  if (isPhoto) return 0.5;
+  const aspect = img.naturalHeight > 0 ? img.naturalWidth / img.naturalHeight : 1;
+  if (mode === 'session') {
+    return aspect < 0.85 ? 0.78 : aspect <= 1.15 ? 0.68 : 0.5;
+  }
+  return aspect < 0.85 ? 0.74 : aspect <= 1.15 ? 0.6 : 0.5;
+}
+
+export function drawMagazineMasthead(
   c: Ink,
   options: {
-    bgColor: string;
+    bgColor: string | null;
     pillText: string;
     pillBg: string;
     metaText: string;
     padX?: number;
     headerH?: number;
     wordmark?: string;
-    fontSize?: number;
-    targetWidth?: number;
+    textShadow?: boolean;
   }
-): { mastheadWidth: number; headerBottomY: number } {
+): { mastheadWidth: number; mastheadFontSize: number; mastheadTrackingRatio: number; headerBottomY: number } {
   const padX = options.padX ?? 52;
-  const headerH = options.headerH ?? MAGAZINE_HEADER_H;
+  const headerH = options.headerH ?? MAGAZINE_DIGEST_HEADER_H;
   const wordmark = options.wordmark ?? 'TABLETOP';
-  const targetWidth = options.targetWidth ?? 964;
+  const trackingRatio = 0.03;
+  const ivory = '#FAF9F6';
 
-  c.fillStyle = options.bgColor;
-  c.fillRect(0, 0, ED_W, headerH);
-
-  let size = options.fontSize ?? 90;
-  let baseWidth = measureTrackedText(c, wordmark, edFont(MASTHEAD_FONT, size, 800, false, 0)).width;
-  while (baseWidth > 976 && size > 64) {
-    size -= 2;
-    baseWidth = measureTrackedText(c, wordmark, edFont(MASTHEAD_FONT, size, 800, false, 0)).width;
+  if (options.bgColor) {
+    c.fillStyle = options.bgColor;
+    c.fillRect(0, 0, ED_W, headerH);
   }
-  const gapCount = Math.max(1, Array.from(wordmark).length - 1);
-  const trackingEm = Math.max(0, (targetWidth - baseWidth) / (gapCount * size));
-  const mastF = edFont(MASTHEAD_FONT, size, 800, false, trackingEm);
-  const drawn = drawTrackedText(c, wordmark, ED_W / 2, 20, mastF, 'center', '#FFFFFF');
-  const mastheadWidth = Math.round(drawn.width);
 
-  const yCenter = 132;
-  const pillH = 36;
-  const pillPadX = 20;
+  let size = 156;
+  let mastF = edFont(MASTHEAD_FONT, size, 800, false, trackingRatio);
+  let mastM = measureTrackedText(c, wordmark, mastF);
+  while (mastM.width > 976 && size > 120) {
+    size -= 1;
+    mastF = edFont(MASTHEAD_FONT, size, 800, false, trackingRatio);
+    mastM = measureTrackedText(c, wordmark, mastF);
+  }
+
+  const glyphs = Array.from(wordmark);
+  const trackingPx = size * trackingRatio;
+  const baselineY = 34 + Math.round(size * 0.7);
+  c.save();
+  edSet(c, edFont(MASTHEAD_FONT, size, 800, false, 0));
+  c.fillStyle = ivory;
+  c.textAlign = 'left';
+  c.textBaseline = 'alphabetic';
+  if (options.textShadow) {
+    c.shadowColor = 'rgba(0, 0, 0, 0.22)';
+    c.shadowBlur = 6;
+  }
+  let cursorX = ED_W / 2 - mastM.width / 2;
+  for (const ch of glyphs) {
+    c.fillText(ch, cursorX, baselineY);
+    cursorX += c.measureText(ch).width + trackingPx;
+  }
+  c.restore();
+
+  const yCenter = 174;
+  const pillH = 38;
+  const pillPadX = 22;
   const pillY = yCenter - Math.round(pillH / 2);
-  const pillF = edFont(BODY_FONT, 15.5, 700, false, 0.06);
+  const pillF = edFont(BODY_FONT, 16.5, 700, false, 0.04);
   const pillM = edMeasureBox(c, options.pillText, pillF);
-  const pillW = Math.min(470, Math.ceil(pillM.width) + pillPadX * 2);
-  fillRoundedRect(c, padX, pillY, pillW, pillH, 18, options.pillBg);
+  const pillW = Math.min(480, Math.ceil(pillM.width) + pillPadX * 2);
+  fillRoundedRect(c, padX, pillY, pillW, pillH, 19, options.pillBg);
   const dispPill = edTruncate(c, options.pillText, pillW - pillPadX, pillF);
   const dispPillB = edMeasureBox(c, dispPill, pillF);
   edDrawLine(c, dispPill, padX + Math.round(pillW / 2), yCenter - Math.round(dispPillB.height / 2), pillF, 'center', '#FFFFFF');
 
-  const metaMaxW = Math.max(180, ED_W - padX * 2 - pillW - 56);
-  const metaF = edFit(c, options.metaText, metaMaxW, edFont(BODY_FONT, 16, 600, false, 0.05), 11.5);
+  const metaMaxW = Math.max(180, ED_W - padX * 2 - pillW - 60);
+  const metaF = edFit(c, options.metaText, metaMaxW, edFont(BODY_FONT, 16.5, 700, false, 0.04), 11.5);
   const dispMeta = edTruncate(c, options.metaText, metaMaxW, metaF);
   const metaB = edMeasureBox(c, dispMeta, metaF);
-  edDrawLine(c, dispMeta, ED_W - padX, yCenter - Math.round(metaB.height / 2), metaF, 'right', 'rgba(255, 255, 255, 0.92)');
+  c.save();
+  if (options.textShadow) {
+    c.shadowColor = 'rgba(0, 0, 0, 0.28)';
+    c.shadowBlur = 4;
+  }
+  edDrawLine(c, dispMeta, ED_W - padX, yCenter - Math.round(metaB.height / 2), metaF, 'right', ivory);
+  c.restore();
 
-  const lineStart = padX + pillW + 20;
-  const lineEnd = ED_W - padX - metaB.width - 20;
-  if (lineEnd - lineStart >= 36) {
-    drawRule(c, lineStart, yCenter, lineEnd, yCenter, 'rgba(255, 255, 255, 0.34)', 1.5);
+  const lineStart = padX + pillW + 22;
+  const lineEnd = ED_W - padX - metaB.width - 22;
+  if (lineEnd - lineStart >= 40) {
+    drawRule(c, lineStart, yCenter, lineEnd, yCenter, 'rgba(255, 255, 255, 0.42)', 1.5);
   }
 
-  return { mastheadWidth, headerBottomY: headerH };
+  return {
+    mastheadWidth: Math.round(mastM.width),
+    mastheadFontSize: size,
+    mastheadTrackingRatio: trackingRatio,
+    headerBottomY: headerH,
+  };
 }
 
 let editorialFontsPromise: Promise<void> | null = null;
@@ -1377,6 +1425,7 @@ export async function readyEditorialFonts(): Promise<void> {
     const specs = [
       '700 84px "Montserrat"',
       '800 84px "Montserrat"',
+      '800 144px "Montserrat"',
       '600 32px "Be Vietnam Pro"',
       '700 44px "Be Vietnam Pro"',
       '800 64px "Be Vietnam Pro"',

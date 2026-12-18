@@ -6,13 +6,12 @@ import {
   DISPLAY_FONT,
   ED_H,
   ED_W,
-  MAGAZINE_HEADER_H,
   buildLayoutMetrics,
   computeMatchVitals,
   drawCircularAvatar,
   drawFullBleedCover,
   drawLinearFill,
-  drawMagazineMastheadHeader,
+  drawMagazineMasthead,
   drawRule,
   drawRunnerAvatar,
   drawScoreWithUnit,
@@ -28,6 +27,7 @@ import {
   edWrap,
   fillRoundedRect,
   partitionSharePlayers,
+  resolveMagazineFocalY,
   type AdaptiveLayoutMetrics,
   type BoxRect,
   type LayoutSectionBox,
@@ -363,52 +363,36 @@ export function drawMagazine(
   c.fillStyle = EMERALD_DEEP;
   c.fillRect(0, 0, ED_W, heroBottomY);
 
-  // A. Dedicated Flush Emerald Masthead Bar (y = 0 .. 166)
-  const issueLabel = `ISSUE ${d.playNumber} · ${d.dateFormatted.toUpperCase()}`;
-  const metaParts = [
-    d.gameTitle.toUpperCase(),
-    d.locationName ? d.locationName.toUpperCase() : undefined,
-    d.durationFormatted ? d.durationFormatted.toUpperCase() : undefined,
-    d.playerCountFormatted.toUpperCase(),
-  ].filter(Boolean);
-  const metaText = metaParts.join(' · ');
-  const { mastheadWidth, headerBottomY: artTopY } = drawMagazineMastheadHeader(c, {
-    bgColor: EMERALD_DEEP,
-    pillText: issueLabel,
-    pillBg: CORAL,
-    metaText,
-    padX: PAD_X,
-    headerH: MAGAZINE_HEADER_H,
-  });
-
-  // B. Full-Bleed Artwork Strictly Below Header (y = 166 .. heroBottomY)
-  const artH = Math.max(180, heroBottomY - artTopY);
+  // A. Full-Bleed Cover from y = 0 with Smart Focal Crop + 3 Emerald Scrims
   let coverAudit: AdaptiveLayoutMetrics['coverAudit'];
   if (hasImage && img) {
-    const artRect: BoxRect = { x: 0, y: artTopY, w: ED_W, h: artH };
-    drawFullBleedCover(c, img, artRect, photo ? 0.5 : 0.28);
-    c.fillStyle = 'rgba(15, 51, 42, 0.10)';
-    c.fillRect(0, artTopY, ED_W, artH);
-    drawLinearFill(c, 0, artTopY, ED_W, 52, [
-      [0, 'rgba(15, 51, 42, 0.85)'],
+    const heroRect: BoxRect = { x: 0, y: 0, w: ED_W, h: heroBottomY };
+    drawFullBleedCover(c, img, heroRect, resolveMagazineFocalY(img, 'session', photo));
+    c.fillStyle = 'rgba(15, 51, 42, 0.08)';
+    c.fillRect(0, 0, ED_W, heroBottomY);
+    drawLinearFill(c, 0, 0, ED_W, 285, [
+      [0, 'rgba(15, 51, 42, 0.96)'],
+      [0.52, 'rgba(15, 51, 42, 0.84)'],
+      [0.76, 'rgba(15, 51, 42, 0.42)'],
       [1, 'rgba(15, 51, 42, 0)'],
     ]);
-    const scrimTop = Math.max(artTopY, heroBottomY - 270);
+    const scrimTop = Math.max(0, heroBottomY - 270);
     drawLinearFill(c, 0, scrimTop, ED_W, heroBottomY - scrimTop, [
       [0, 'rgba(15, 51, 42, 0)'],
-      [0.55, 'rgba(15, 51, 42, 0.78)'],
-      [1, 'rgba(15, 51, 42, 0.99)'],
+      [0.48, 'rgba(15, 51, 42, 0.76)'],
+      [0.85, 'rgba(15, 51, 42, 0.96)'],
+      [1, EMERALD_DEEP],
     ]);
-    coverAudit = { imageRect: artRect, frameRect: artRect };
+    coverAudit = { imageRect: heroRect, frameRect: heroRect };
   } else {
-    drawLinearFill(c, 0, artTopY, ED_W, artH, [
+    drawLinearFill(c, 0, 0, ED_W, heroBottomY, [
       [0, '#133C32'],
       [1, '#0B251E'],
     ]);
     c.save();
     c.beginPath();
-    c.moveTo(0, artTopY);
-    c.lineTo(ED_W, artTopY);
+    c.moveTo(0, 0);
+    c.lineTo(ED_W, 0);
     c.lineTo(ED_W, heroBottomY);
     c.lineTo(0, heroBottomY);
     c.closePath();
@@ -417,12 +401,30 @@ export function drawMagazine(
     c.lineWidth = 1;
     for (let gx = -240; gx < ED_W + 240; gx += 120) {
       c.beginPath();
-      c.moveTo(gx, artTopY);
-      c.lineTo(gx + artH * 0.55, heroBottomY);
+      c.moveTo(gx, 0);
+      c.lineTo(gx + heroBottomY * 0.55, heroBottomY);
       c.stroke();
     }
     c.restore();
   }
+
+  // B. Natural Tight Montserrat Masthead & Sub-bar Over Top Scrim
+  const issueLabel = `ISSUE ${d.playNumber} · ${d.dateFormatted.toUpperCase()}`;
+  const metaParts = [
+    d.gameTitle.toUpperCase(),
+    d.locationName ? d.locationName.toUpperCase() : undefined,
+    d.durationFormatted ? d.durationFormatted.toUpperCase() : undefined,
+    d.playerCountFormatted.toUpperCase(),
+  ].filter(Boolean);
+  const metaText = metaParts.join(' · ');
+  const mast = drawMagazineMasthead(c, {
+    bgColor: null,
+    pillText: issueLabel,
+    pillBg: CORAL,
+    metaText,
+    padX: PAD_X,
+    textShadow: true,
+  });
 
   // C. Bottom-Left Hero Headline Lockup (x = 52, w = 536, anchored 28px above heroBottomY)
   const heroTextW = 536;
@@ -492,8 +494,13 @@ export function drawMagazine(
     ly += edDrawLines(c, leftL.loreLines, LEFT_X, ly, leftL.loreF, 'left', MUTED, 1.3);
   }
 
-  const maxSoundtrackTop = ED_H - botPad - leftL.soundtrackH;
-  const soundtrackTop = Math.min(maxSoundtrackTop, ly + 28);
+  const sidebarTop = spreadTop + WINNER_OVERHANG + rightL.overhangGap;
+  const minLeftBottom = ly + 24 + leftL.soundtrackH;
+  const minRightBottom = sidebarTop + rightL.sidebarH;
+  const targetBottom = Math.min(ED_H - botPad, Math.max(minLeftBottom, minRightBottom));
+  const soundtrackTop = targetBottom - leftL.soundtrackH;
+  const sidebarH = Math.max(rightL.sidebarH, targetBottom - sidebarTop);
+
   drawRule(c, LEFT_X, soundtrackTop, LEFT_X + LEFT_W, soundtrackTop, SAGE_RULE, 1.2);
   const stTextW = LEFT_W - 128;
   const stTagF = edFont(BODY_FONT, 12, 800, false, 0.1);
@@ -511,9 +518,7 @@ export function drawMagazine(
   edDrawLine(c, dispTr, LEFT_X, stTextTop + stTagB.height + 5, trF, 'left', INK);
   drawVinylAndEqualizer(c, LEFT_X + LEFT_W - 112, soundtrackTop + 14, 112, 38, EMERALD, CORAL, d.musicKey || d.gameTitle);
 
-  // Right Column: SAGE SIDEBAR (#EDF2F0)
-  const sidebarTop = spreadTop + WINNER_OVERHANG + rightL.overhangGap;
-  const sidebarH = rightL.sidebarH;
+  // Right Column: SAGE SIDEBAR (#EDF2F0) — aligned flush with bottom of SOUNDTRACK
   fillRoundedRect(c, RIGHT_X, sidebarTop, RIGHT_W, sidebarH, 18, SAGE_BG, SAGE_BORDER, 1.5);
 
   const sInnerX = RIGHT_X + rightL.padX;
@@ -612,7 +617,9 @@ export function drawMagazine(
     {
       winnerCenterX: winnerAudit.winnerCenterX,
       winnerContainerCenterX: winnerAudit.containerCenterX,
-      mastheadWidth,
+      mastheadWidth: mast.mastheadWidth,
+      mastheadFontSize: mast.mastheadFontSize,
+      mastheadTrackingRatio: mast.mastheadTrackingRatio,
       heroBottomY,
       runnersBoxWidth: RIGHT_W,
       winnerHero: winnerAudit.winnerHero,
