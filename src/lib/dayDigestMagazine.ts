@@ -5,14 +5,15 @@ import {
   DISPLAY_FONT,
   ED_H,
   ED_W,
+  MASTHEAD_FONT,
   MONO_FONT,
   buildDayDigestMetrics,
   buildMvpCameos,
-  drawBlurredBackdrop,
-  drawCoverInRect,
   drawDayMvpAvatarGroup,
+  drawFullBleedCover,
   drawLinearFill,
   drawRule,
+  drawTrackedText,
   edDrawLine,
   edDrawLines,
   edFit,
@@ -20,10 +21,9 @@ import {
   edMeasureBox,
   edMeasureLines,
   edTruncate,
-  edWidth,
   edWrap,
   fillRoundedRect,
-  fitCoverBox,
+  measureTrackedText,
   resolveDayVisualKind,
   type BoxRect,
   type DayDigestLayoutMetrics,
@@ -207,22 +207,13 @@ export function drawDayDigestMagazine(
   c.fillRect(0, 0, ED_W, heroBottomY);
 
   // A. Masthead ("TABLETOP")
-  const mastTop = 24;
-  let mastSize = 180;
-  let mastF = edFont(DISPLAY_FONT, mastSize, 900, false, 0.02);
-  while (mastSize < 248 && edWidth(c, 'TABLETOP', mastF) < 920) {
-    mastSize += 2;
-    mastF = edFont(DISPLAY_FONT, mastSize, 900, false, 0.02);
-  }
-  while (mastSize > 118 && edWidth(c, 'TABLETOP', mastF) > 965) {
-    mastSize -= 2;
-    mastF = edFont(DISPLAY_FONT, mastSize, 900, false, 0.02);
-  }
-  const mastheadWidth = Math.round(edWidth(c, 'TABLETOP', mastF));
-  const mastBox = edMeasureBox(c, 'TABLETOP', mastF);
-  edDrawLine(c, 'TABLETOP', ED_W / 2, mastTop, mastF, 'center', WHITE);
+  const mastTop = 26;
+  const mastF = edFont(MASTHEAD_FONT, 86, 800, false, 0.1);
+  const mastBox = measureTrackedText(c, 'TABLETOP', mastF);
+  const mastheadWidth = Math.round(mastBox.width);
+  drawTrackedText(c, 'TABLETOP', ED_W / 2, mastTop, mastF, 'center', WHITE);
 
-  const metaY = mastTop + mastBox.height + 10;
+  const metaY = mastTop + mastBox.height + 16;
   const pillLabel = `PLAY-DAY DIGEST · ${d.dateFormatted.toUpperCase()}`;
   const pillF = edFont(MONO_FONT, 12, 800, false, 0.08);
   const pillM = edMeasureBox(c, pillLabel, pillF);
@@ -271,10 +262,11 @@ export function drawDayDigestMagazine(
 
   if (visual.kind === 'photo' && visual.tablePhoto) {
     const rect: BoxRect = { x: 0, y: stripTop, w: ED_W, h: stripH };
-    drawCoverInRect(c, visual.tablePhoto, rect, true);
-    drawLinearFill(c, 0, stripTop + Math.round(stripH * 0.45), ED_W, stripH - Math.round(stripH * 0.45), [
+    drawFullBleedCover(c, visual.tablePhoto, rect, 0.5);
+    const fadeH = Math.round(stripH * 0.32);
+    drawLinearFill(c, 0, stripBottom - fadeH, ED_W, fadeH, [
       [0, 'rgba(19, 60, 50, 0)'],
-      [1, 'rgba(19, 60, 50, 0.88)'],
+      [1, EMERALD],
     ]);
     coverAudit = { imageRect: rect, frameRect: rect };
   } else if (visual.kind === 'gallery') {
@@ -285,37 +277,24 @@ export function drawDayDigestMagazine(
       const tx = idx * (tileW + gapTile);
       const tw = idx === tiles.length - 1 ? ED_W - tx : tileW;
       const tRect: BoxRect = { x: tx, y: stripTop, w: tw, h: stripH };
-      drawCoverInRect(c, tile.image, tRect, true);
+      drawFullBleedCover(c, tile.image, tRect, 0.56);
       if (idx === 0) coverAudit = { imageRect: tRect, frameRect: tRect };
     });
-    drawLinearFill(c, 0, stripTop + Math.round(stripH * 0.52), ED_W, stripH - Math.round(stripH * 0.52), [
+    const fadeH = Math.round(stripH * 0.32);
+    drawLinearFill(c, 0, stripBottom - fadeH, ED_W, fadeH, [
       [0, 'rgba(19, 60, 50, 0)'],
-      [1, 'rgba(19, 60, 50, 0.88)'],
+      [1, EMERALD],
     ]);
   } else if (visual.kind === 'interlocking' && visual.loadedCovers[0]) {
     const singleImg = visual.loadedCovers[0].image;
-    c.fillStyle = EMERALD_DARK;
-    c.fillRect(0, stripTop, ED_W, stripH);
-    drawBlurredBackdrop(c, singleImg, 0, stripTop, ED_W, stripH, 0.36);
-    drawLinearFill(c, 0, stripTop, ED_W, stripH, [
-      [0, 'rgba(19, 60, 50, 0.42)'],
-      [0.5, 'rgba(19, 60, 50, 0.25)'],
-      [1, 'rgba(19, 60, 50, 0.82)'],
+    const rect: BoxRect = { x: 0, y: stripTop, w: ED_W, h: stripH };
+    drawFullBleedCover(c, singleImg, rect, 0.6);
+    const fadeH = Math.round(stripH * 0.32);
+    drawLinearFill(c, 0, stripBottom - fadeH, ED_W, fadeH, [
+      [0, 'rgba(19, 60, 50, 0)'],
+      [1, EMERALD],
     ]);
-    const boxRect = fitCoverBox(singleImg, PAD_X, stripTop + 10, CW, Math.max(80, stripH - 20), {
-      x: 'center',
-      y: 'center',
-    });
-    const frameRect = drawCoverInRect(c, singleImg, boxRect, false, {
-      borderRadius: 12,
-      borderColor: WHITE,
-      borderWidth: 3,
-      padding: 3,
-      bgColor: WHITE,
-      shadowColor: 'rgba(0,0,0,0.34)',
-      shadowBlur: 18,
-    });
-    coverAudit = { imageRect: boxRect, frameRect };
+    coverAudit = { imageRect: rect, frameRect: rect };
   } else {
     c.fillStyle = EMERALD_DARK;
     c.fillRect(0, stripTop, ED_W, stripH);

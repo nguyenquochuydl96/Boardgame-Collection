@@ -507,7 +507,8 @@ function createInstrumentedCanvasContext() {
     },
     measureText(text: string) {
       const size = parseFontSize(currentFont);
-      const w = text.length * size * 0.56;
+      const factor = currentFont.includes('Montserrat') ? 0.78 : 0.56;
+      const w = Array.from(text).length * size * factor;
       return {
         width: w,
         actualBoundingBoxAscent: size * 0.78,
@@ -948,7 +949,11 @@ test('Editorial Day Digest styles (Magazine, Poster, Blueprint) satisfy strict g
       assert.ok(metrics, `${style}/${sc.name}: expected metrics`);
       assert.deepEqual(mock.violations, [], `${style}/${sc.name} violations`);
       assert.ok(metrics.bottomY <= 1340, `${style}/${sc.name}: bottomY=${metrics.bottomY} > 1340`);
-      assert.ok((metrics.mastheadWidth ?? 0) >= 880, `${style}/${sc.name}: mastheadWidth=${metrics.mastheadWidth} < 880`);
+      if (style === 'magazine') {
+        assert.ok((metrics.mastheadWidth ?? 0) >= 560 && (metrics.mastheadWidth ?? 0) <= 800, `${style}/${sc.name}: mastheadWidth=${metrics.mastheadWidth} out of 560..800`);
+      } else {
+        assert.ok((metrics.mastheadWidth ?? 0) >= 880, `${style}/${sc.name}: mastheadWidth=${metrics.mastheadWidth} < 880`);
+      }
 
       if (sc.expectInterlocking) {
         assert.ok(metrics.interlocking, `${style}/${sc.name}: expected interlocking coords`);

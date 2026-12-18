@@ -6,16 +6,17 @@ import {
   DISPLAY_FONT,
   ED_H,
   ED_W,
+  MASTHEAD_FONT,
   MONO_FONT,
   buildLayoutMetrics,
   computeMatchVitals,
-  drawBlurredBackdrop,
   drawCircularAvatar,
-  drawCoverInRect,
+  drawFullBleedCover,
   drawLinearFill,
   drawRule,
   drawRunnerAvatar,
   drawScoreWithUnit,
+  drawTrackedText,
   drawVinylAndEqualizer,
   edDrawLine,
   edDrawLines,
@@ -27,7 +28,7 @@ import {
   edWidth,
   edWrap,
   fillRoundedRect,
-  fitCoverBox,
+  measureTrackedText,
   partitionSharePlayers,
   type AdaptiveLayoutMetrics,
   type BoxRect,
@@ -364,38 +365,56 @@ export function drawMagazine(
   c.fillStyle = EMERALD_DEEP;
   c.fillRect(0, 0, ED_W, heroBottomY);
 
+  let coverAudit: AdaptiveLayoutMetrics['coverAudit'];
   if (hasImage && img) {
-    drawBlurredBackdrop(c, img, 0, 0, ED_W, heroBottomY, 0.48);
-    drawLinearFill(c, 0, 0, ED_W, 220, [
-      [0, 'rgba(15, 51, 42, 0.92)'],
-      [0.65, 'rgba(15, 51, 42, 0.52)'],
+    const heroRect: BoxRect = { x: 0, y: 0, w: ED_W, h: heroBottomY };
+    drawFullBleedCover(c, img, heroRect, photo ? 0.5 : 0.6);
+    c.fillStyle = 'rgba(15, 51, 42, 0.14)';
+    c.fillRect(0, 0, ED_W, heroBottomY);
+    drawLinearFill(c, 0, 0, ED_W, 230, [
+      [0, 'rgba(10, 36, 30, 0.90)'],
+      [0.58, 'rgba(15, 51, 42, 0.50)'],
       [1, 'rgba(15, 51, 42, 0)'],
     ]);
-    const gradBotTop = Math.max(0, heroBottomY - 260);
+    const gradBotTop = Math.max(0, heroBottomY - 290);
     drawLinearFill(c, 0, gradBotTop, ED_W, heroBottomY - gradBotTop, [
       [0, 'rgba(15, 51, 42, 0)'],
-      [0.52, 'rgba(15, 51, 42, 0.78)'],
+      [0.52, 'rgba(15, 51, 42, 0.72)'],
       [1, EMERALD_DEEP],
     ]);
+    coverAudit = { imageRect: heroRect, frameRect: heroRect };
+  } else {
+    drawLinearFill(c, 0, 0, ED_W, heroBottomY, [
+      [0, '#133C32'],
+      [1, '#0B251E'],
+    ]);
+    c.save();
+    c.beginPath();
+    c.moveTo(0, 0);
+    c.lineTo(ED_W, 0);
+    c.lineTo(ED_W, heroBottomY);
+    c.lineTo(0, heroBottomY);
+    c.closePath();
+    c.clip();
+    c.strokeStyle = 'rgba(169, 204, 194, 0.12)';
+    c.lineWidth = 1;
+    for (let gx = -240; gx < ED_W + 240; gx += 120) {
+      c.beginPath();
+      c.moveTo(gx, 0);
+      c.lineTo(gx + heroBottomY * 0.55, heroBottomY);
+      c.stroke();
+    }
+    c.restore();
   }
 
   // A. Masthead ("TABLETOP")
-  const mastTop = 24;
-  let mastSize = 180;
-  let mastF = edFont(DISPLAY_FONT, mastSize, 900, false, 0.02);
-  while (mastSize < 248 && edWidth(c, 'TABLETOP', mastF) < 920) {
-    mastSize += 2;
-    mastF = edFont(DISPLAY_FONT, mastSize, 900, false, 0.02);
-  }
-  while (mastSize > 118 && edWidth(c, 'TABLETOP', mastF) > 965) {
-    mastSize -= 2;
-    mastF = edFont(DISPLAY_FONT, mastSize, 900, false, 0.02);
-  }
-  const mastheadWidth = Math.round(edWidth(c, 'TABLETOP', mastF));
-  const mastBox = edMeasureBox(c, 'TABLETOP', mastF);
-  edDrawLine(c, 'TABLETOP', ED_W / 2, mastTop, mastF, 'center', WHITE);
+  const mastTop = 26;
+  const mastF = edFont(MASTHEAD_FONT, 88, 800, false, 0.1);
+  const mastBox = measureTrackedText(c, 'TABLETOP', mastF);
+  const mastheadWidth = Math.round(mastBox.width);
+  drawTrackedText(c, 'TABLETOP', ED_W / 2, mastTop, mastF, 'center', WHITE);
 
-  const metaY = mastTop + mastBox.height + 12;
+  const metaY = mastTop + mastBox.height + 16;
   const issueLabel = `ISSUE ${d.playNumber} · ${d.dateFormatted.toUpperCase()}`;
   const pillF = edFont(MONO_FONT, 12, 800, false, 0.08);
   const pillM = edMeasureBox(c, issueLabel, pillF);
@@ -422,9 +441,8 @@ export function drawMagazine(
   if (lineEnd - lineStart > 20) {
     drawRule(c, lineStart, metaY + Math.round(pillH / 2), lineEnd, metaY + Math.round(pillH / 2), 'rgba(255, 255, 255, 0.28)', 1);
   }
-  const mastBottom = metaY + pillH;
 
-  // B. Bottom-Left Hero Headline Lockup (x = 52, w = 536, anchored 30px above heroBottomY)
+  // B. Bottom-Left Hero Headline Lockup (x = 52, w = 536, anchored 28px above heroBottomY)
   const heroTextW = 536;
   const badgeText = d.calloutBadge || 'SESSION';
   const badgeF = edFont(MONO_FONT, 12, 800, false, 0.1);
@@ -466,48 +484,6 @@ export function drawMagazine(
   // C. Floating White Winner Card position (straddling heroBottomY)
   const winnerCardY = heroBottomY - 110;
 
-  // D. Crisp Uncropped Box Cover centered above headline & winner card
-  const coverZoneTop = mastBottom + 16;
-  const coverZoneBottom = Math.min(hlBlockTop - 22, winnerCardY - 18);
-  const coverZoneH = Math.max(120, coverZoneBottom - coverZoneTop);
-  const coverPad = 5;
-
-  let coverAudit: AdaptiveLayoutMetrics['coverAudit'];
-  if (hasImage && img) {
-    const imgRect = fitCoverBox(
-      img,
-      PAD_X + coverPad,
-      coverZoneTop + coverPad,
-      CW - coverPad * 2,
-      coverZoneH - coverPad * 2,
-      { x: 'center', y: 'center' }
-    );
-    const frameRect = drawCoverInRect(c, img, imgRect, photo, {
-      borderRadius: 16,
-      borderColor: WHITE,
-      borderWidth: 5,
-      padding: coverPad,
-      bgColor: WHITE,
-      shadowColor: 'rgba(0, 0, 0, 0.34)',
-      shadowBlur: 24,
-    });
-    coverAudit = { imageRect: imgRect, frameRect };
-  } else {
-    const plateW = Math.min(540, CW);
-    const plateH = Math.min(180, coverZoneH);
-    const plateRect: BoxRect = {
-      x: Math.round((ED_W - plateW) / 2),
-      y: coverZoneTop + Math.round((coverZoneH - plateH) / 2),
-      w: plateW,
-      h: plateH,
-    };
-    fillRoundedRect(c, plateRect.x, plateRect.y, plateRect.w, plateRect.h, 16, '#0B261F', 'rgba(169, 204, 194, 0.38)', 2);
-    const gf = edFit(c, d.gameTitle.toUpperCase(), plateW - 48, edFont(DISPLAY_FONT, 36, 900, false, 0.02), 18);
-    const gLines = edWrap(c, d.gameTitle.toUpperCase(), plateW - 48, gf, { maxLines: 2 });
-    const gM = edMeasureLines(c, gLines, gf, 1.15);
-    edDrawLines(c, gLines, ED_W / 2, plateRect.y + Math.round((plateH - gM.height) / 2), gf, 'center', WHITE, 1.15);
-  }
-
   // Paint Floating Winner Card OVER the emerald/paper seam
   const winnerAudit = drawFloatingWinnerCard(c, d, part, winnerCardY);
 
@@ -531,7 +507,8 @@ export function drawMagazine(
     ly += edDrawLines(c, leftL.loreLines, LEFT_X, ly, leftL.loreF, 'left', MUTED, 1.3);
   }
 
-  const soundtrackTop = ED_H - botPad - leftL.soundtrackH;
+  const maxSoundtrackTop = ED_H - botPad - leftL.soundtrackH;
+  const soundtrackTop = Math.min(maxSoundtrackTop, ly + 28);
   drawRule(c, LEFT_X, soundtrackTop, LEFT_X + LEFT_W, soundtrackTop, SAGE_RULE, 1.2);
   const stTextW = LEFT_W - 128;
   const stTagF = edFont(MONO_FONT, 11, 800, false, 0.1);

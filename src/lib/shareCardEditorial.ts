@@ -6,6 +6,7 @@ export const ED_W = W;
 export const ED_H = H;
 
 export const DISPLAY_FONT = '"Be Vietnam Pro", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
+export const MASTHEAD_FONT = '"Montserrat", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
 export const BODY_FONT = '"Plus Jakarta Sans", "Be Vietnam Pro", system-ui, -apple-system, sans-serif';
 export const MONO_FONT = '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
 
@@ -206,6 +207,65 @@ export function edMeasureBox(c: Ink, text: string, t: EdFont): { width: number; 
   const ascent = Math.max(m.actualBoundingBoxAscent, t.size * 0.78);
   const descent = Math.max(m.actualBoundingBoxDescent, t.size * 0.22);
   return { width: m.width, ascent, descent, height: Math.ceil(ascent + descent) };
+}
+
+export function measureTrackedText(
+  c: Ink,
+  text: string,
+  t: EdFont
+): { width: number; ascent: number; descent: number; height: number } {
+  const glyphs = Array.from(text);
+  const noTrack: EdFont = { ...t, trackingEm: 0 };
+  edSet(c, noTrack);
+  const full = c.measureText(text);
+  const ascent = Math.max(full.actualBoundingBoxAscent, t.size * 0.78);
+  const descent = Math.max(full.actualBoundingBoxDescent, t.size * 0.22);
+  if (!glyphs.length) {
+    return { width: 0, ascent, descent, height: Math.ceil(ascent + descent) };
+  }
+  const trackingPx = (t.trackingEm ?? 0) * t.size;
+  let glyphSum = 0;
+  for (const ch of glyphs) {
+    glyphSum += c.measureText(ch).width;
+  }
+  return {
+    width: glyphSum + trackingPx * Math.max(0, glyphs.length - 1),
+    ascent,
+    descent,
+    height: Math.ceil(ascent + descent),
+  };
+}
+
+export function drawTrackedText(
+  c: Ink,
+  text: string,
+  x: number,
+  topY: number,
+  t: EdFont,
+  align: CanvasTextAlign = 'left',
+  color = '#111111'
+): { width: number; height: number } {
+  const glyphs = Array.from(text);
+  const metrics = measureTrackedText(c, text, t);
+  if (!glyphs.length) return { width: 0, height: metrics.height };
+  const trackingPx = (t.trackingEm ?? 0) * t.size;
+  const noTrack: EdFont = { ...t, trackingEm: 0 };
+  c.save();
+  edSet(c, noTrack);
+  c.fillStyle = color;
+  c.textAlign = 'left';
+  c.textBaseline = 'alphabetic';
+  let cursorX = x;
+  if (align === 'center') cursorX = x - metrics.width / 2;
+  else if (align === 'right' || align === 'end') cursorX = x - metrics.width;
+  const baselineY = topY + metrics.ascent;
+  for (let i = 0; i < glyphs.length; i++) {
+    const ch = glyphs[i];
+    c.fillText(ch, cursorX, baselineY);
+    cursorX += c.measureText(ch).width + trackingPx;
+  }
+  c.restore();
+  return { width: metrics.width, height: metrics.height };
 }
 
 /** Draw a rounded rectangle path using moveTo/lineTo/bezierCurveTo only (mock-canvas compatible). */
@@ -531,6 +591,39 @@ export function drawCoverInRect(
   }
   c.restore();
   return outer;
+}
+
+/**
+ * Draw an image edge-to-edge covering `rect` without distortion, shifting the crop
+ * window vertically according to `focalY` (`0` = top, `0.5` = center, `1` = bottom).
+ */
+export function drawFullBleedCover(
+  c: Ink,
+  img: HTMLImageElement,
+  rect: BoxRect,
+  focalY = 0.5
+): BoxRect {
+  c.save();
+  c.beginPath();
+  c.moveTo(rect.x, rect.y);
+  c.lineTo(rect.x + rect.w, rect.y);
+  c.lineTo(rect.x + rect.w, rect.y + rect.h);
+  c.lineTo(rect.x, rect.y + rect.h);
+  c.closePath();
+  c.clip();
+  if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+    const scale = Math.max(rect.w / img.naturalWidth, rect.h / img.naturalHeight);
+    const sw = rect.w / scale;
+    const sh = rect.h / scale;
+    const sx = (img.naturalWidth - sw) / 2;
+    const clampedFocal = Math.max(0, Math.min(1, focalY));
+    const sy = Math.max(0, Math.min(img.naturalHeight - sh, (img.naturalHeight - sh) * clampedFocal));
+    c.drawImage(img, sx, sy, sw, sh, rect.x, rect.y, rect.w, rect.h);
+  } else {
+    c.drawImage(img, rect.x, rect.y, rect.w, rect.h);
+  }
+  c.restore();
+  return rect;
 }
 
 export function measureScoreWithUnit(
@@ -1220,6 +1313,8 @@ export async function readyEditorialFonts(): Promise<void> {
       });
     }
     const specs = [
+      '700 84px "Montserrat"',
+      '800 84px "Montserrat"',
       '600 32px "Be Vietnam Pro"',
       '700 44px "Be Vietnam Pro"',
       '800 64px "Be Vietnam Pro"',
