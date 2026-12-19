@@ -3755,9 +3755,105 @@ test('Modern Broadsheet Session Newspaper satisfies strict geometry, zero-monosp
     assert.ok(masthead, `${sc.name}: must render single-line THE TABLE CHRONICLE masthead`);
     assert.ok(masthead.x >= 246 && masthead.x + masthead.w <= 834, `${sc.name}: masthead overlaps ear boxes (${Math.round(masthead.x)}..${Math.round(masthead.x + masthead.w)})`);
     if (sc.expectRanks) {
-      const boardRanks = drawnTexts.filter((t) => t.x >= 664 && /^\d{2}$/.test(t.text)).map((t) => t.text);
+      const boardRanks = drawnTexts.filter((t) => t.x >= 456 && t.y >= 950 && /^\d{2}$/.test(t.text)).map((t) => t.text);
       assert.deepEqual(boardRanks, sc.expectRanks, `${sc.name}: unexpected RUNNERS-UP ranks`);
       assert.equal(boardRanks.includes('01'), false, `${sc.name}: RUNNERS-UP must never print rank 01`);
+    }
+  }
+});
+
+test('Modern Broadsheet Session Newspaper Safe-Fit preserves cover text across portrait/square/landscape and uses 2-col box-score for 5+ runners', () => {
+  const mkSurface = () => {
+    const boundsViolations: string[] = [];
+    const drawImageCalls: unknown[][] = [];
+    const drawnTexts: Array<{ text: string; x: number; y: number; w: number }> = [];
+    const checkRect = (kind: string, x: number, y: number, w: number, h: number) => {
+      if (x < -1 || y < -1 || x + w > W + 1 || y + h > H + 1) {
+        boundsViolations.push(`${kind}(${Math.round(x)},${Math.round(y)},${Math.round(w)}x${Math.round(h)})`);
+      }
+    };
+    let tx = 0, ty = 0, sx = 1, sy = 1;
+    const stack: Array<[number, number, number, number]> = [];
+    const surface = {
+      font: '', letterSpacing: '', fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1,
+      textAlign: 'left' as CanvasTextAlign, textBaseline: 'alphabetic' as CanvasTextBaseline,
+      save() { stack.push([tx, ty, sx, sy]); },
+      restore() { [tx, ty, sx, sy] = stack.pop() ?? [0, 0, 1, 1]; },
+      translate(dx: number, dy: number) { tx += dx * sx; ty += dy * sy; },
+      scale(fx: number, fy: number) { sx *= fx; sy *= fy; },
+      beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, bezierCurveTo() {}, arc() {}, fill() {}, stroke() {}, clip() {},
+      strokeRect(x: number, y: number, w: number, h: number) { checkRect('strokeRect', tx + x * sx, ty + y * sy, w * sx, h * sy); },
+      fillRect(x: number, y: number, w: number, h: number) { checkRect('fillRect', tx + x * sx, ty + y * sy, w * sx, h * sy); },
+      measureText(text: string) {
+        const size = Number(this.font.match(/([\d.]+)px/)?.[1] ?? 20);
+        return { width: Array.from(text).length * size * 0.48, actualBoundingBoxAscent: size * 0.72, actualBoundingBoxDescent: size * 0.20 };
+      },
+      ellipse(cx: number, cy: number, rx: number, ry: number) {
+        checkRect('ellipse', tx + (cx - rx) * sx, ty + (cy - ry) * sy, rx * 2 * sx, ry * 2 * sy);
+      },
+      drawImage(...args: unknown[]) {
+        drawImageCalls.push(args);
+        const [x, y, w, h] = args.length === 9 ? (args.slice(5, 9) as number[]) : (args.slice(1, 5) as number[]);
+        checkRect('drawImage', tx + x * sx, ty + y * sy, w * sx, h * sy);
+      },
+      fillText(text: string, x: number, baseline: number) {
+        const m = this.measureText(text);
+        const w = m.width * sx;
+        const left = tx + x * sx - (this.textAlign === 'center' ? w / 2 : this.textAlign === 'right' ? w : 0);
+        const top = ty + (baseline - m.actualBoundingBoxAscent) * sy;
+        drawnTexts.push({ text, x: left, y: top, w });
+        checkRect(`text(${text.slice(0, 16)})`, left, top, w, (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) * sy);
+      },
+    };
+    return { ctx: surface as unknown as CanvasRenderingContext2D, boundsViolations, drawImageCalls, drawnTexts };
+  };
+
+  const covers = [
+    { label: 'portrait 700x1000', img: { naturalWidth: 700, naturalHeight: 1000 } as HTMLImageElement },
+    { label: 'square 1000x1000', img: { naturalWidth: 1000, naturalHeight: 1000 } as HTMLImageElement },
+    { label: 'landscape 1200x800', img: { naturalWidth: 1200, naturalHeight: 800 } as HTMLImageElement },
+  ];
+  const playerCounts = [2, 5, 8];
+
+  for (const cover of covers) {
+    for (const count of playerCounts) {
+      const { ctx, boundsViolations, drawImageCalls, drawnTexts } = mkSurface();
+      const card = buildSessionShareCardData({
+        ...arkShortNames,
+        id: `sf-${cover.label}-${count}`,
+        winnerIds: ['p0'],
+        players: Array.from({ length: count }, (_, i) => ({
+          playerId: `p${i}`,
+          playerName: `Player ${i + 1}`,
+          score: 150 - i * 7,
+          isWinner: i === 0,
+        })),
+      }, { format: 'broadsheet' });
+      const metrics = drawBroadsheet(ctx, card, cover.img, false, H - 82, []);
+      assert.deepEqual(boundsViolations, [], `${cover.label}/${count}p: bounds violations`);
+      assert.ok(metrics.bottomY <= 1340, `${cover.label}/${count}p: bottomY=${metrics.bottomY} > 1340`);
+      assert.ok(drawnTexts.some((t) => t.text === 'MATCH BRIEF'), `${cover.label}/${count}p: must render MATCH BRIEF`);
+
+      // First drawImage call is always the game cover plate
+      const call = drawImageCalls[0];
+      assert.ok(call, `${cover.label}/${count}p: expected cover drawImage call`);
+      if (call.length === 9) {
+        const [, , , sw, sh, , , dw, dh] = call as [unknown, number, number, number, number, number, number, number, number];
+        const cropRatio = Math.max(cover.img.naturalWidth / sw, cover.img.naturalHeight / sh);
+        assert.ok(cropRatio <= 1.20, `${cover.label}/${count}p: cover cropRatio=${cropRatio.toFixed(3)} exceeds safe threshold`);
+        assert.ok(Math.abs(sw / sh - dw / dh) < 0.02, `${cover.label}/${count}p: cover distorted`);
+      } else {
+        const [, , , dw, dh] = call as [unknown, number, number, number, number];
+        const imgAspect = cover.img.naturalWidth / cover.img.naturalHeight;
+        assert.ok(Math.abs(dw / dh - imgAspect) < 0.02, `${cover.label}/${count}p: contain cover distorted`);
+      }
+
+      if (count >= 6) {
+        // 5+ runners must split across 2 columns inside x=456..1028
+        const rankNodes = drawnTexts.filter((t) => t.x >= 456 && t.y >= 950 && /^\d{2}$/.test(t.text));
+        assert.ok(rankNodes.some((n) => n.x < 700), `${cover.label}/${count}p: expected left runner column`);
+        assert.ok(rankNodes.some((n) => n.x >= 750), `${cover.label}/${count}p: expected right runner column`);
+      }
     }
   }
 });

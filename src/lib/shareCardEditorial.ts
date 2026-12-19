@@ -1718,6 +1718,63 @@ export function drawBroadsheetSoundtrackFooter(
   };
 }
 
+/**
+ * Draw an image into a sharp-bordered Broadsheet frame without distorting or over-cropping box titles.
+ * Uses full-bleed cover when aspect mismatch <= maxCoverMismatch (or forceCover is true);
+ * otherwise fills with warm matte paper (#EAE3D5) and draws the full uncut cover (contain).
+ */
+export function drawBroadsheetSafeImage(
+  c: Ink,
+  img: HTMLImageElement,
+  rect: BoxRect,
+  options: {
+    maxCoverMismatch: number;
+    focalY?: number;
+    borderWidth?: number;
+    containPad?: number;
+    forceCover?: boolean;
+  }
+): { mode: 'cover' | 'contain'; mismatch: number } {
+  const iw = Math.max(1, img.naturalWidth);
+  const ih = Math.max(1, img.naturalHeight);
+  const imgAspect = iw / ih;
+  const boxAspect = rect.w / Math.max(1, rect.h);
+  const mismatch = Math.max(imgAspect / boxAspect, boxAspect / imgAspect);
+  const borderWidth = options.borderWidth ?? 2;
+
+  if (options.forceCover || mismatch <= options.maxCoverMismatch) {
+    drawFullBleedCover(c, img, rect, options.focalY ?? 0.5);
+    c.save();
+    c.strokeStyle = BROADSHEET_COLORS.ruleDark;
+    c.lineWidth = borderWidth;
+    c.strokeRect(rect.x, rect.y, rect.w, rect.h);
+    c.restore();
+    return { mode: 'cover', mismatch };
+  }
+
+  const pad = options.containPad ?? 12;
+  const availW = Math.max(10, rect.w - pad * 2);
+  const availH = Math.max(10, rect.h - pad * 2);
+  const scale = Math.min(availW / iw, availH / ih);
+  const dw = iw * scale;
+  const dh = ih * scale;
+  const dx = rect.x + (rect.w - dw) / 2;
+  const dy = rect.y + (rect.h - dh) / 2;
+
+  c.save();
+  c.fillStyle = '#EAE3D5';
+  c.fillRect(rect.x, rect.y, rect.w, rect.h);
+  c.drawImage(img, dx, dy, dw, dh);
+  c.strokeStyle = BROADSHEET_COLORS.ruleLight;
+  c.lineWidth = 1;
+  c.strokeRect(dx, dy, dw, dh);
+  c.strokeStyle = BROADSHEET_COLORS.ruleDark;
+  c.lineWidth = borderWidth;
+  c.strokeRect(rect.x, rect.y, rect.w, rect.h);
+  c.restore();
+  return { mode: 'contain', mismatch };
+}
+
 let editorialFontsPromise: Promise<void> | null = null;
 
 /** Preload sans-serif, serif & monospace fonts with full Vietnamese stacked diacritics without touching readyFonts(). */
