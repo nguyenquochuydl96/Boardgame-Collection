@@ -92,8 +92,8 @@ export const Step3Players: React.FC<Step3PlayersProps> = React.memo(
               : `${activeSessionPlayers.length} ${activeSessionPlayers.length === 1 ? 'player' : 'players'} selected`}
           </span>
 
-          <div className="flex items-center gap-3">
-            <div className="relative min-w-[200px] sm:min-w-[240px]">
+          <div className="flex items-center gap-3 min-w-0 max-w-full">
+            <div className="relative flex-1 min-w-0 sm:flex-initial sm:min-w-[240px]">
               <Search className="w-3.5 h-3.5 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"

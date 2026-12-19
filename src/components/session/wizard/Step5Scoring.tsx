@@ -65,8 +65,41 @@ export const Step5Scoring: React.FC<Step5ScoringProps> = React.memo(
     onToggleManualWinner,
     onSelectTieBreakerWinner,
   }) => {
-    const scoreInputRefs = React.useRef<Array<HTMLInputElement | null>>([]);
+    const scoreInputRefs = React.useRef<Map<string, HTMLInputElement | null>>(new Map());
     const [openCalculatorPlayerId, setOpenCalculatorPlayerId] = React.useState<string | null>(null);
+    const orderedPlayerIdsRef = React.useRef<string[]>([]);
+    orderedPlayerIdsRef.current = computedPlayerScores.map((ps) => ps.playerId);
+
+    const registerInputRef = React.useCallback((playerId: string, el: HTMLInputElement | null) => {
+      if (el) {
+        scoreInputRefs.current.set(playerId, el);
+      } else {
+        scoreInputRefs.current.delete(playerId);
+      }
+    }, []);
+
+    const handleToggleCalculator = React.useCallback((playerId: string) => {
+      setOpenCalculatorPlayerId((prev) => (prev === playerId ? null : playerId));
+    }, []);
+
+    const handleRowInputFocus = React.useCallback((playerId: string) => {
+      setOpenCalculatorPlayerId((prev) => (prev && prev !== playerId ? null : prev));
+    }, []);
+
+    const handleRowEnterKey = React.useCallback((playerId: string) => {
+      const ids = orderedPlayerIdsRef.current;
+      const idx = ids.indexOf(playerId);
+      if (idx === -1) return;
+      if (idx === ids.length - 1) {
+        scoreInputRefs.current.get(playerId)?.blur();
+      } else {
+        const nextInput = scoreInputRefs.current.get(ids[idx + 1]);
+        if (nextInput) {
+          nextInput.focus();
+          nextInput.select();
+        }
+      }
+    }, []);
 
     React.useEffect(() => {
       if (scoringMode !== 'quick') {
@@ -120,7 +153,7 @@ export const Step5Scoring: React.FC<Step5ScoringProps> = React.memo(
                   type="button"
                   onClick={() => onSetGameScoringMode(tab.id)}
                   className={cn(
-                    'flex-1 sm:flex-initial min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 select-none',
+                    'flex-1 sm:flex-initial min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer flex items-center justify-center gap-1.5 select-none touch-manipulation',
                     isActive
                       ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-xs'
                       : 'text-[var(--muted)] hover:text-[var(--ink)]'
@@ -295,7 +328,7 @@ export const Step5Scoring: React.FC<Step5ScoringProps> = React.memo(
                   type="button"
                   onClick={() => setScoringMode('quick')}
                   className={cn(
-                    'px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 select-none',
+                    'px-3.5 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 select-none touch-manipulation',
                     scoringMode === 'quick'
                       ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-xs'
                       : 'text-[var(--muted)] hover:text-[var(--ink)]'
@@ -307,7 +340,7 @@ export const Step5Scoring: React.FC<Step5ScoringProps> = React.memo(
                   type="button"
                   onClick={() => setScoringMode('detailed')}
                   className={cn(
-                    'px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 select-none',
+                    'px-3.5 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 select-none touch-manipulation',
                     scoringMode === 'detailed'
                       ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-xs'
                       : 'text-[var(--muted)] hover:text-[var(--ink)]'
@@ -362,31 +395,11 @@ export const Step5Scoring: React.FC<Step5ScoringProps> = React.memo(
                       isCoop={false}
                       winnerReadOnly={true}
                       isCalculatorOpen={openCalculatorPlayerId === ps.playerId}
-                      onToggleCalculator={() =>
-                        setOpenCalculatorPlayerId((prev) =>
-                          prev === ps.playerId ? null : ps.playerId
-                        )
-                      }
-                      onInputFocus={() => {
-                        if (openCalculatorPlayerId && openCalculatorPlayerId !== ps.playerId) {
-                          setOpenCalculatorPlayerId(null);
-                        }
-                      }}
-                      inputRef={(el) => {
-                        scoreInputRefs.current[index] = el;
-                      }}
+                      onToggleCalculator={handleToggleCalculator}
+                      onInputFocus={handleRowInputFocus}
+                      registerInputRef={registerInputRef}
                       enterKeyHint={isLast ? 'done' : 'next'}
-                      onEnterKey={() => {
-                        if (isLast) {
-                          scoreInputRefs.current[index]?.blur();
-                        } else {
-                          const nextInput = scoreInputRefs.current[index + 1];
-                          if (nextInput) {
-                            nextInput.focus();
-                            nextInput.select();
-                          }
-                        }
-                      }}
+                      onEnterKey={handleRowEnterKey}
                       onScoreChange={onScoreChange}
                       onToggleWinner={onToggleManualWinner}
                     />
@@ -416,7 +429,7 @@ export const Step5Scoring: React.FC<Step5ScoringProps> = React.memo(
                     onClick={() => onSelectTieBreakerWinner(null)}
                     aria-pressed={activeTieBreakerId === null}
                     className={cn(
-                      'min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer inline-flex items-center gap-1.5 select-none',
+                      'min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer inline-flex items-center gap-1.5 select-none touch-manipulation',
                       activeTieBreakerId === null
                         ? 'bg-amber-500 text-[#161311] border-amber-400 shadow-xs'
                         : 'bg-[var(--card)] text-[var(--muted)] border-[var(--line)] hover:text-[var(--ink)]'
@@ -436,7 +449,7 @@ export const Step5Scoring: React.FC<Step5ScoringProps> = React.memo(
                         onClick={() => onSelectTieBreakerWinner(tp.playerId)}
                         aria-pressed={isSelected}
                         className={cn(
-                          'min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer inline-flex items-center gap-1.5 select-none',
+                          'min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer inline-flex items-center gap-1.5 select-none touch-manipulation',
                           isSelected
                             ? 'bg-amber-500 text-[#161311] border-amber-400 shadow-xs'
                             : 'bg-[var(--card)] text-[var(--ink)] border-[var(--line)] hover:border-amber-500/50'

@@ -160,3 +160,126 @@ export function evaluateScoreExpressionLoose(raw: string): number | null {
   if (!trimmedTrailingOps) return null;
   return evaluateScoreExpression(trimmedTrailingOps);
 }
+
+export type CalculatorKey =
+  | '0'
+  | '1'
+  | '2'
+  | '3'
+  | '4'
+  | '5'
+  | '6'
+  | '7'
+  | '8'
+  | '9'
+  | '.'
+  | '+'
+  | '-'
+  | '*'
+  | 'negate'
+  | 'backspace'
+  | 'clear'
+  | 'equals';
+
+/**
+ * Toggle the sign of the trailing term inside a Quick Total score expression.
+ */
+export function toggleLastTermSign(expr: string): string {
+  const compact = normalizeScoreExpression(expr).replace(/\s+/g, '');
+  if (!compact) return '-';
+  if (compact === '-') return '';
+
+  const trailingNumMatch = compact.match(/^(.*?)([+\-*]?)(-?)(\d*\.?\d+)$/);
+  if (trailingNumMatch) {
+    const [, head, prevOp, minusSign, digits] = trailingNumMatch;
+    if (!head && !prevOp) {
+      return minusSign ? digits : `-${digits}`;
+    }
+    if (!head && prevOp === '-' && !minusSign) {
+      return digits;
+    }
+    if (prevOp === '+' && !minusSign) {
+      return `${head}+-${digits}`;
+    }
+    if (prevOp === '-' && !minusSign) {
+      return `${head}+${digits}`;
+    }
+    if (prevOp === '*' && !minusSign) {
+      return `${head}*-${digits}`;
+    }
+    if (minusSign === '-') {
+      return `${head}${prevOp}${digits}`;
+    }
+  }
+
+  if (compact.endsWith('+-') || compact.endsWith('*-')) {
+    return compact.slice(0, -1);
+  }
+  if (compact.endsWith('+') || compact.endsWith('*')) {
+    return `${compact}-`;
+  }
+  if (compact.endsWith('-')) {
+    return compact.slice(0, -1);
+  }
+  return compact.startsWith('-') ? compact.slice(1) : `-${compact}`;
+}
+
+/**
+ * Pure reducer step for the inline Quick Total calculator keypad.
+ */
+export function applyCalculatorKey(currentExpr: string, key: CalculatorKey): string {
+  const current = normalizeScoreExpression(currentExpr).replace(/\s+/g, '');
+
+  if (key === 'clear') return '';
+  if (key === 'backspace') return current.slice(0, -1);
+  if (key === 'negate') return toggleLastTermSign(current);
+  if (key === 'equals') {
+    const evaluated = evaluateScoreExpressionLoose(current);
+    return evaluated !== null ? formatScoreNumber(evaluated) : current;
+  }
+
+  if (key === '.') {
+    const parts = current.split(/[+\-*]/);
+    const activeToken = parts[parts.length - 1] ?? '';
+    if (activeToken.includes('.')) return current;
+    if (current === '' || /[+\-*]$/.test(current)) {
+      return `${current}0.`;
+    }
+    return `${current}.`;
+  }
+
+  if (key === '-') {
+    if (current === '') return '-';
+    if (current.endsWith('-')) return current;
+    return `${current}-`;
+  }
+
+  if (key === '+' || key === '*') {
+    if (current === '' || current === '-' || current === '+') return current;
+    if (/[+\-*]{2}$/.test(current)) {
+      return current.slice(0, -2) + key;
+    }
+    if (/[+\-*]$/.test(current)) {
+      return current.slice(0, -1) + key;
+    }
+    return `${current}${key}`;
+  }
+
+  // Digit '0'..'9'
+  if (current === '0') return key;
+  if (/[+\-*]0$/.test(current)) {
+    return current.slice(0, -1) + key;
+  }
+  return `${current}${key}`;
+}
+
+/**
+ * Resolve a calculator expression into a final numeric score and clean display string.
+ */
+export function resolveCommittedScore(expr: string): { score: number | undefined; formatted: string } {
+  const evaluated = evaluateScoreExpressionLoose(expr);
+  if (evaluated === null) {
+    return { score: undefined, formatted: '' };
+  }
+  return { score: evaluated, formatted: formatScoreNumber(evaluated) };
+}

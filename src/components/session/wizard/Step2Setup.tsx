@@ -64,7 +64,7 @@ export const Step2Setup: React.FC<Step2SetupProps> = React.memo(
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-stretch">
-          <div className="p-5 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-3">
+          <div className="min-w-0 p-5 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-3">
             <label
               htmlFor="manual-duration-input"
               className="block text-xs font-semibold text-[var(--text-secondary)]"
@@ -101,7 +101,7 @@ export const Step2Setup: React.FC<Step2SetupProps> = React.memo(
             </div>
           </div>
 
-          <div className="p-5 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex flex-col justify-between space-y-3">
+          <div className="min-w-0 p-5 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex flex-col justify-between space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-[var(--text-secondary)] flex items-center gap-1.5">
                 <span

@@ -1,11 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  applyCalculatorKey,
   evaluateScoreExpression,
   evaluateScoreExpressionLoose,
   formatScoreNumber,
   isScoreExpression,
   normalizeScoreExpression,
+  resolveCommittedScore,
+  toggleLastTermSign,
+  type CalculatorKey,
 } from './scoreExpression';
 
 test('evaluateScoreExpression parses plain numbers, negative numbers, and decimals', () => {
@@ -84,4 +88,39 @@ test('isScoreExpression and formatScoreNumber distinguish expressions from plain
   assert.equal(formatScoreNumber(-0), '0');
   assert.equal(formatScoreNumber(0.1 + 0.2), '0.3');
   assert.equal(formatScoreNumber(-15), '-15');
+});
+
+test('applyCalculatorKey handles rapid multi-round scoring, backspace, clear, negate, decimal guard, and Done commit', () => {
+  const pressSeq = (initial: string, keys: CalculatorKey[]) =>
+    keys.reduce((expr, k) => applyCalculatorKey(expr, k), initial);
+
+  // 34 -> +5 -> = -> 39 -> +12 -> = -> 51
+  assert.equal(pressSeq('34', ['+', '5']), '34+5');
+  assert.equal(pressSeq('34', ['+', '5', 'equals']), '39');
+  assert.equal(pressSeq('34', ['+', '5', 'equals', '+', '1', '2', 'equals']), '51');
+
+  // 45 + 58 -> 103
+  assert.equal(pressSeq('', ['4', '5', '+', '5', '8', 'equals']), '103');
+
+  // Backspace & Clear
+  assert.equal(pressSeq('34+5', ['backspace']), '34+');
+  assert.equal(pressSeq('34+5', ['clear']), '');
+
+  // Negate single term and trailing term
+  assert.equal(toggleLastTermSign(''), '-');
+  assert.equal(toggleLastTermSign('12'), '-12');
+  assert.equal(toggleLastTermSign('-12'), '12');
+  assert.equal(toggleLastTermSign('34+5'), '34+-5');
+  assert.equal(toggleLastTermSign('34+-5'), '34+5');
+  assert.equal(toggleLastTermSign('34-5'), '34+5');
+
+  // Decimal guard prevents double dot inside same operand
+  assert.equal(pressSeq('', ['1', '.', '2', '.', '5']), '1.25');
+  assert.equal(pressSeq('', ['.', '5']), '0.5');
+
+  // resolveCommittedScore on Done / switch player / close
+  assert.deepEqual(resolveCommittedScore('34+5'), { score: 39, formatted: '39' });
+  assert.deepEqual(resolveCommittedScore('34+'), { score: 34, formatted: '34' });
+  assert.deepEqual(resolveCommittedScore(''), { score: undefined, formatted: '' });
+  assert.deepEqual(resolveCommittedScore('-'), { score: undefined, formatted: '' });
 });

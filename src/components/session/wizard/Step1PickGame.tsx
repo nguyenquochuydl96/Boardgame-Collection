@@ -67,7 +67,7 @@ export const Step1PickGame: React.FC<Step1PickGameProps> = React.memo(
           leftIcon={<Search className="w-4 h-4" />}
         />
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 max-h-96 overflow-y-auto pr-1">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 max-h-96 overflow-y-auto pr-1 min-w-0">
           {filteredGames.map((game) => {
             const active = selectedGameId === game.id;
             return (
@@ -76,7 +76,7 @@ export const Step1PickGame: React.FC<Step1PickGameProps> = React.memo(
                 type="button"
                 onClick={() => onSelectGameId(game.id)}
                 className={cn(
-                  'group relative rounded-2xl overflow-hidden border text-left transition-all cursor-pointer flex flex-col select-none',
+                  'group relative min-w-0 rounded-2xl overflow-hidden border text-left transition-all cursor-pointer flex flex-col select-none',
                   active
                     ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/40 bg-[var(--accent)]/15'
                     : 'border-[var(--line)] bg-[var(--card)] hover:border-[var(--line-2)] hover:bg-[var(--card-2)]'
@@ -93,7 +93,7 @@ export const Step1PickGame: React.FC<Step1PickGameProps> = React.memo(
                     </div>
                   )}
                 </GameCoverImage>
-                <div className="p-3">
+                <div className="p-3 min-w-0">
                   <p className="font-display font-bold text-sm text-[var(--ink)] truncate">
                     {game.name}
                   </p>

@@ -10,6 +10,14 @@ import {
   shouldStartFreshSessionTimer,
   writeDraftIfSafe,
 } from './draftSafety';
+import {
+  computeElapsedSeconds,
+  formatTimer,
+  pauseStopwatchState,
+  resetStopwatchState,
+  resumeStopwatchState,
+  type StopwatchState,
+} from '../components/session/wizard/SessionLiveTimer';
 
 class MemoryStorage {
   data = new Map<string, string>();
@@ -194,4 +202,48 @@ test('fresh wizard starts timer once on first forward move off Step 1 (button or
     isTimerRunning: false,
     hasStartedSessionTimer: true,
   }), false);
+});
+
+test('decoupled Stopwatch helpers compute accurate elapsed time across pause, resume, and reset', () => {
+  const t0 = 1_700_000_000_000;
+  let state: StopwatchState = {
+    sessionStartTime: t0,
+    isTimerRunning: true,
+    pausedDurationMs: 0,
+  };
+
+  // Running for 90s
+  assert.equal(computeElapsedSeconds(state, t0 + 90_000), 90);
+  assert.equal(formatTimer(computeElapsedSeconds(state, t0 + 90_000)), '01:30');
+
+  // Pause at t+90s and wait 45s
+  state = pauseStopwatchState(state, t0 + 90_000);
+  assert.equal(state.isTimerRunning, false);
+  assert.equal(state.pauseStartTime, t0 + 90_000);
+  assert.equal(computeElapsedSeconds(state, t0 + 135_000), 90);
+  assert.equal(formatTimer(computeElapsedSeconds(state, t0 + 135_000)), '01:30');
+
+  // Resume at t+135s and run 30s to t+165s -> total 120s (02:00)
+  state = resumeStopwatchState(state, t0 + 135_000);
+  assert.equal(state.isTimerRunning, true);
+  assert.equal(state.pausedDurationMs, 45_000);
+  assert.equal(state.pauseStartTime, undefined);
+  assert.equal(computeElapsedSeconds(state, t0 + 165_000), 120);
+  assert.equal(formatTimer(computeElapsedSeconds(state, t0 + 165_000)), '02:00');
+
+  // Reset while running
+  const resetRunning = resetStopwatchState(state, t0 + 200_000);
+  assert.equal(resetRunning.isTimerRunning, true);
+  assert.equal(resetRunning.pausedDurationMs, 0);
+  assert.equal(resetRunning.pauseStartTime, undefined);
+  assert.equal(computeElapsedSeconds(resetRunning, t0 + 200_000), 0);
+  assert.equal(formatTimer(computeElapsedSeconds(resetRunning, t0 + 200_000)), '00:00');
+
+  // Reset while paused
+  const paused = pauseStopwatchState(state, t0 + 165_000);
+  const resetPaused = resetStopwatchState(paused, t0 + 210_000);
+  assert.equal(resetPaused.isTimerRunning, false);
+  assert.equal(resetPaused.pausedDurationMs, 0);
+  assert.equal(resetPaused.pauseStartTime, t0 + 210_000);
+  assert.equal(computeElapsedSeconds(resetPaused, t0 + 260_000), 0);
 });

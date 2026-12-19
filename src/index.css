@@ -202,7 +202,9 @@
 @layer base {
   html, body, #root {
     max-width: 100%;
-    overflow-x: hidden;
+    overflow-x: clip;
+    overscroll-behavior-x: none;
+    touch-action: pan-y;
   }
 
   body {
@@ -211,8 +213,12 @@
     font-family: var(--font-sans);
     font-variant-numeric: tabular-nums;
     min-height: 100vh;
-    overflow-x: hidden;
     -webkit-font-smoothing: antialiased;
+  }
+
+  button, a, [role="button"], input, select {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
   }
 
   h1, h2, h3, h4, .font-display {
@@ -220,13 +226,14 @@
     letter-spacing: -0.02em;
     text-wrap: balance;
   }
+}
 
-  @media (max-width: 767px) {
-    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
-    select,
-    textarea {
-      font-size: 16px;
-    }
+/* Unlayered mobile override so Tailwind text-sm/text-xs utilities cannot shrink inputs below 16px on iOS Safari */
+@media (max-width: 768px), (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  textarea,
+  select {
+    font-size: 16px !important;
   }
 }
 

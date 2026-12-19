@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { useNavigate, useLocation, useSearchParams, Link } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
@@ -61,7 +61,14 @@ import { saveMediaImage } from '../lib/mediaStorage';
 import { useSmartBack } from '../hooks/useSmartBack';
 import { GameCoverImage } from '../components/game/GameCoverImage';
 
-import { SessionLiveTimer, formatTimer } from '../components/session/wizard/SessionLiveTimer';
+import {
+  SessionLiveTimer,
+  computeElapsedSeconds,
+  formatTimer,
+  pauseStopwatchState,
+  resetStopwatchState,
+  resumeStopwatchState,
+} from '../components/session/wizard/SessionLiveTimer';
 import { Step1PickGame } from '../components/session/wizard/Step1PickGame';
 import { Step2Setup } from '../components/session/wizard/Step2Setup';
 import { Step3Players } from '../components/session/wizard/Step3Players';
@@ -437,11 +444,12 @@ export const NewSessionPage: React.FC = () => {
     const pauseMs = overrides?.pausedDurationMs ?? pausedDurationMs;
     const pauseStart = overrides?.pauseStartTime !== undefined ? overrides.pauseStartTime : pauseStartTime;
 
-    const currentElapsedSecs = timerRunning
-      ? Math.max(0, Math.floor((Date.now() - startMs - pauseMs) / 1000))
-      : pauseStart
-      ? Math.max(0, Math.floor((pauseStart - startMs - pauseMs) / 1000))
-      : 0;
+    const currentElapsedSecs = computeElapsedSeconds({
+      sessionStartTime: startMs,
+      isTimerRunning: timerRunning,
+      pausedDurationMs: pauseMs,
+      pauseStartTime: pauseStart,
+    });
 
     const draft: SessionDraft = {
       gameId: targetGameId,
@@ -530,44 +538,33 @@ export const NewSessionPage: React.FC = () => {
 
   const handleToggleTimer = () => {
     hasStartedSessionTimerRef.current = true;
-    if (isTimerRunning) {
-      const now = Date.now();
-      setIsTimerRunning(false);
-      setPauseStartTime(now);
-      // Synchronously flush state to localStorage immediately!
-      flushDraftNow({
-        isTimerRunning: false,
-        pauseStartTime: now,
-      });
-    } else {
-      const now = Date.now();
-      const addedPause = pauseStartTime ? now - pauseStartTime : 0;
-      const nextPausedDurationMs = pausedDurationMs + addedPause;
-      setPausedDurationMs(nextPausedDurationMs);
-      setPauseStartTime(undefined);
-      setIsTimerRunning(true);
-      // Synchronously flush state to localStorage immediately!
-      flushDraftNow({
-        isTimerRunning: true,
-        pauseStartTime: undefined,
-        pausedDurationMs: nextPausedDurationMs,
-      });
-    }
+    const now = Date.now();
+    const current = { sessionStartTime, isTimerRunning, pausedDurationMs, pauseStartTime };
+    const next = isTimerRunning ? pauseStopwatchState(current, now) : resumeStopwatchState(current, now);
+    setIsTimerRunning(next.isTimerRunning);
+    setPausedDurationMs(next.pausedDurationMs);
+    setPauseStartTime(next.pauseStartTime);
+    // Synchronously flush timer state to localStorage on explicit Pause/Resume
+    flushDraftNow({
+      isTimerRunning: next.isTimerRunning,
+      pauseStartTime: next.pauseStartTime,
+      pausedDurationMs: next.pausedDurationMs,
+    });
   };
 
   const handleResetTimer = () => {
     const now = Date.now();
-    const nextPauseStart = isTimerRunning ? undefined : now;
+    const next = resetStopwatchState({ sessionStartTime, isTimerRunning, pausedDurationMs, pauseStartTime }, now);
     hasStartedSessionTimerRef.current = true;
     hasManualDurationRef.current = false;
-    setSessionStartTime(now);
-    setPausedDurationMs(0);
-    setPauseStartTime(nextPauseStart);
+    setSessionStartTime(next.sessionStartTime);
+    setPausedDurationMs(next.pausedDurationMs);
+    setPauseStartTime(next.pauseStartTime);
     setDurationMinutes('1');
     flushDraftNow({
-      sessionStartTime: now,
-      pausedDurationMs: 0,
-      pauseStartTime: nextPauseStart,
+      sessionStartTime: next.sessionStartTime,
+      pausedDurationMs: next.pausedDurationMs,
+      pauseStartTime: next.pauseStartTime,
       durationMinutes: '1',
       hasManualDuration: false,
       elapsedSeconds: 0,
@@ -597,17 +594,31 @@ export const NewSessionPage: React.FC = () => {
 
   const flushDraftRef = useRef(flushDraftNow);
   flushDraftRef.current = flushDraftNow;
+  const hasMeaningfulProgressRef = useRef(false);
+  hasMeaningfulProgressRef.current = Boolean(
+    selectedGameId &&
+      !existingDraft &&
+      !unreadableDraft &&
+      !restoring &&
+      !decisionPendingRef.current &&
+      (currentStep > 1 ||
+        selectedPlayerIds.length > 0 ||
+        (notes && notes.trim().length > 0) ||
+        photos.length > 0)
+  );
 
-  // Bind visibilitychange/pagehide/beforeunload ONCE so listeners never churn on keystrokes
+  // Bind visibilitychange/pagehide/beforeunload/unmount ONCE so listeners never churn on keystrokes
   useEffect(() => {
     const handleVisibilityOrPageHide = () => {
-      if (document.visibilityState === 'hidden') {
+      if (document.visibilityState === 'hidden' && hasMeaningfulProgressRef.current) {
         flushDraftRef.current();
       }
     };
 
     const handlePageHide = () => {
-      flushDraftRef.current();
+      if (hasMeaningfulProgressRef.current) {
+        flushDraftRef.current();
+      }
     };
 
     document.addEventListener('visibilitychange', handleVisibilityOrPageHide);
@@ -618,6 +629,9 @@ export const NewSessionPage: React.FC = () => {
       document.removeEventListener('visibilitychange', handleVisibilityOrPageHide);
       window.removeEventListener('pagehide', handlePageHide);
       window.removeEventListener('beforeunload', handlePageHide);
+      if (hasMeaningfulProgressRef.current) {
+        flushDraftRef.current();
+      }
     };
   }, []);
 
@@ -636,7 +650,7 @@ export const NewSessionPage: React.FC = () => {
 
     const timer = window.setTimeout(() => {
       flushDraftNow();
-    }, 600);
+    }, 400);
 
     return () => {
       window.clearTimeout(timer);
@@ -826,28 +840,78 @@ export const NewSessionPage: React.FC = () => {
     setNewGuestName('');
   };
 
-  const handleScoreChange = (playerId: string, score: number | undefined) => {
-    if (activeScoringMode === 'points') {
+  const handleScoreChange = useCallback(
+    (playerId: string, score: number | undefined) => {
+      if (activeScoringMode === 'points') {
+        setManualWinnerIds([]);
+      }
+      setScoresByPlayerId((prev) => {
+        if (prev[playerId] === score) return prev;
+        return {
+          ...prev,
+          [playerId]: score,
+        };
+      });
+    },
+    [activeScoringMode]
+  );
+
+  const handleToggleManualWinner = useCallback(
+    (playerId: string) => {
+      if (activeScoringMode === 'coop') {
+        setCoopOutcome((prev) => (prev === 'won' ? 'lost' : 'won'));
+        return;
+      }
+
+      setManualWinnerIds((prev) =>
+        prev.includes(playerId)
+          ? prev.filter((id) => id !== playerId)
+          : [...prev, playerId]
+      );
+    },
+    [activeScoringMode]
+  );
+
+  const handleSetGameScoringMode = useCallback((mode: GameScoringMode) => {
+    setActiveScoringMode(mode);
+    if (mode === 'coop') {
       setManualWinnerIds([]);
+    } else if (mode === 'win_only') {
+      setScoresByPlayerId({});
+      setBreakdownsByPlayerId({});
+      setScoringSheetCategories([]);
     }
-    setScoresByPlayerId((prev) => ({
-      ...prev,
-      [playerId]: score,
-    }));
-  };
+  }, []);
 
-  const handleToggleManualWinner = (playerId: string) => {
-    if (activeScoringMode === 'coop') {
-      setCoopOutcome((prev) => (prev === 'won' ? 'lost' : 'won'));
-      return;
-    }
+  const handleSetLowScoreWins = useCallback(
+    (val: boolean) => {
+      setLowScoreWins(val);
+      if (activeScoringMode === 'points') {
+        setManualWinnerIds([]);
+      }
+    },
+    [activeScoringMode]
+  );
 
-    setManualWinnerIds((prev) =>
-      prev.includes(playerId)
-        ? prev.filter((id) => id !== playerId)
-        : [...prev, playerId]
-    );
-  };
+  const handleScoresUpdate = useCallback(
+    (
+      totals: Record<string, number>,
+      breakdowns: Record<string, Record<string, number>>,
+      categories: ScoringCategory[]
+    ) => {
+      setScoresByPlayerId(totals);
+      setBreakdownsByPlayerId(breakdowns);
+      setScoringSheetCategories(categories);
+      if (activeScoringMode !== 'coop') {
+        setManualWinnerIds([]);
+      }
+    },
+    [activeScoringMode]
+  );
+
+  const handleSelectTieBreakerWinner = useCallback((playerId: string | null) => {
+    setManualWinnerIds(playerId ? [playerId] : []);
+  }, []);
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
@@ -1031,7 +1095,7 @@ export const NewSessionPage: React.FC = () => {
 
   return (
     <PageTransition>
-      <div className="max-w-4xl mx-auto space-y-6 overflow-x-hidden max-w-full">
+      <div className="max-w-4xl mx-auto space-y-6 overflow-x-clip min-w-0 w-full">
         <div className="flex items-center justify-between">
           <button
             type="button"
@@ -1154,7 +1218,7 @@ export const NewSessionPage: React.FC = () => {
 
         {/* Session Companion Bar (shown once game is selected or past Step 1) */}
         {(currentStep > 1 || Boolean(selectedGame)) && (
-        <div className="flex flex-wrap items-center justify-between gap-2.5 p-2.5 sm:p-3.5 rounded-2xl bg-[var(--card)] border border-[var(--line)] shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 p-2.5 sm:p-3.5 rounded-2xl bg-[var(--card)] border border-[var(--line)] shadow-xs min-w-0 max-w-full">
           <div className="flex items-center gap-2.5 min-w-0">
             {selectedGame ? (
               <GameCoverImage
@@ -1177,7 +1241,7 @@ export const NewSessionPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0 max-w-full">
             {/* Live Stopwatch with Pulsing Indicator */}
             <div className="flex items-center gap-1.5 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-xl bg-[var(--card-2)] border border-[var(--line)]">
               <span
@@ -1337,23 +1401,9 @@ export const NewSessionPage: React.FC = () => {
             {currentStep === 5 && (
               <Step5Scoring
                 gameScoringMode={activeScoringMode}
-                onSetGameScoringMode={(mode) => {
-                  setActiveScoringMode(mode);
-                  if (mode === 'coop') {
-                    setManualWinnerIds([]);
-                  } else if (mode === 'win_only') {
-                    setScoresByPlayerId({});
-                    setBreakdownsByPlayerId({});
-                    setScoringSheetCategories([]);
-                  }
-                }}
+                onSetGameScoringMode={handleSetGameScoringMode}
                 lowScoreWins={lowScoreWins}
-                setLowScoreWins={(val) => {
-                  setLowScoreWins(val);
-                  if (activeScoringMode === 'points') {
-                    setManualWinnerIds([]);
-                  }
-                }}
+                setLowScoreWins={handleSetLowScoreWins}
                 scoringMode={scoringMode}
                 setScoringMode={setScoringMode}
                 scoringTemplate={scoringTemplate}
@@ -1365,22 +1415,13 @@ export const NewSessionPage: React.FC = () => {
                 setTeamScore={setTeamScore}
                 activeSessionPlayers={activeSessionPlayers}
                 breakdownsByPlayerId={breakdownsByPlayerId}
-                onScoresUpdate={(totals, breakdowns, categories) => {
-                  setScoresByPlayerId(totals);
-                  setBreakdownsByPlayerId(breakdowns);
-                  setScoringSheetCategories(categories);
-                  if (activeScoringMode !== 'coop') {
-                    setManualWinnerIds([]);
-                  }
-                }}
+                onScoresUpdate={handleScoresUpdate}
                 computedPlayerScores={computedPlayerScores}
                 allAvailablePlayers={allAvailablePlayers}
                 onScoreChange={handleScoreChange}
                 manualWinnerIds={manualWinnerIds}
                 onToggleManualWinner={handleToggleManualWinner}
-                onSelectTieBreakerWinner={(playerId) => {
-                  setManualWinnerIds(playerId ? [playerId] : []);
-                }}
+                onSelectTieBreakerWinner={handleSelectTieBreakerWinner}
               />
             )}
 
@@ -1407,7 +1448,7 @@ export const NewSessionPage: React.FC = () => {
         </AnimatePresence>
 
         {/* Bottom Wizard Navigation Controls */}
-        <div className="flex items-center justify-between pt-2">
+        <div className="flex items-center justify-between gap-2 pt-2 min-w-0 max-w-full">
           <Button
             variant="secondary"
             disabled={currentStep === 1}

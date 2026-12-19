@@ -353,3 +353,44 @@ test('CHALLENGE 9.2: QuickEditGameModal and CollectionImportModal inputs stack o
     'CollectionImportModal metrics grid must be grid-cols-1 sm:grid-cols-3'
   );
 });
+
+// ============================================================================
+// CHALLENGE 10: iOS Mobile Viewport Lock, Unlayered 16px Inputs & Calculator Isolation
+// ============================================================================
+test('CHALLENGE 10.1: index.html, src/index.css, and ScoreCalculatorPad enforce iOS zoom lock and zero-lag isolation', () => {
+  const indexHtml = fs.readFileSync(path.resolve(SRC_DIR, '..', 'index.html'), 'utf8');
+  assert.ok(
+    indexHtml.includes('maximum-scale=1.0, user-scalable=no, viewport-fit=cover'),
+    'index.html viewport meta must lock scale to prevent iOS auto-zoom'
+  );
+  assert.ok(
+    indexHtml.includes('overflow-x-clip') && !indexHtml.includes('overflow-x-hidden'),
+    'index.html must use overflow-x-clip so position: sticky continues working'
+  );
+
+  const indexCss = readSourceFile('index.css');
+  assert.ok(indexCss.includes('overflow-x: clip;'), 'src/index.css must set overflow-x: clip');
+  assert.ok(indexCss.includes('overscroll-behavior-x: none;'), 'src/index.css must set overscroll-behavior-x: none');
+  assert.ok(indexCss.includes('touch-action: pan-y;'), 'src/index.css must set touch-action: pan-y');
+  assert.ok(indexCss.includes('touch-action: manipulation;'), 'src/index.css must set touch-action: manipulation');
+  assert.ok(
+    indexCss.includes('font-size: 16px !important;'),
+    'src/index.css must override mobile input font-size with 16px !important outside @layer base'
+  );
+
+  const layerBaseIdx = indexCss.indexOf('@layer base {');
+  const mediaFontIdx = indexCss.indexOf('@media (max-width: 768px), (pointer: coarse)');
+  assert.ok(layerBaseIdx >= 0 && mediaFontIdx > layerBaseIdx, 'mobile 16px input media query must follow @layer base');
+  const beforeMedia = indexCss.slice(layerBaseIdx, mediaFontIdx);
+  let braceDepth = 0;
+  for (const ch of beforeMedia) {
+    if (ch === '{') braceDepth += 1;
+    else if (ch === '}') braceDepth -= 1;
+  }
+  assert.equal(braceDepth, 0, 'mobile 16px input media query must be unlayered (outside @layer base)');
+
+  const calcPad = readSourceFile('components/session/ScoreCalculatorPad.tsx');
+  assert.ok(calcPad.includes('React.memo'), 'ScoreCalculatorPad must be memoized');
+  assert.ok(calcPad.includes('touch-manipulation'), 'ScoreCalculatorPad keys must set touch-manipulation');
+  assert.ok(!calcPad.includes('onPointerDown'), 'ScoreCalculatorPad must use onClick rather than onPointerDown to avoid scroll misfires');
+});
