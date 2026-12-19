@@ -3748,16 +3748,16 @@ test('Vintage Letterpress Broadsheet Session Newspaper satisfies 100% font purit
     const metrics = drawBroadsheet(ctx, sc.card, sc.image, Boolean(sc.photo), H - 82, cameos);
     assert.deepEqual(boundsViolations, [], `${sc.name}: bounds violations`);
     assert.ok(metrics.bottomY <= 1340, `${sc.name}: bottomY=${metrics.bottomY} > 1340`);
-    const forbidden = usedFonts.filter((f) => /Plus Jakarta Sans|Be Vietnam Pro|Montserrat|Playfair Display|JetBrains Mono|monospace|sans-serif/i.test(f));
-    assert.deepEqual(forbidden, [], `${sc.name}: Vintage Newspaper must use 0% sans/mono/Playfair fonts`);
-    const nonVintage = usedFonts.filter((f) => !/UnifrakturMaguntia|EB Garamond/i.test(f));
-    assert.deepEqual(nonVintage, [], `${sc.name}: every font run must be UnifrakturMaguntia or EB Garamond`);
+    const forbidden = usedFonts.filter((f) => /UnifrakturMaguntia|EB Garamond|Playfair Display|Plus Jakarta Sans|Be Vietnam Pro|Montserrat|JetBrains Mono|monospace|sans-serif/i.test(f));
+    assert.deepEqual(forbidden, [], `${sc.name}: Vintage Newspaper must use 0% UnifrakturMaguntia/EB Garamond/Playfair/sans/mono fonts`);
+    const nonVintage = usedFonts.filter((f) => !/IM Fell English SC|Newsreader/i.test(f));
+    assert.deepEqual(nonVintage, [], `${sc.name}: every font run must be IM Fell English SC or Newsreader`);
     const mast = drawnTexts.find((t) => t.text === 'The Table Chronicle');
-    assert.ok(mast, `${sc.name}: must render single-line 'The Table Chronicle' Gothic masthead`);
-    assert.match(mast.font, /UnifrakturMaguntia/, `${sc.name}: masthead must use UnifrakturMaguntia`);
+    assert.ok(mast, `${sc.name}: must render single-line 'The Table Chronicle' IM Fell English SC masthead`);
+    assert.match(mast.font, /IM Fell English SC/, `${sc.name}: masthead must use IM Fell English SC`);
     assert.ok((metrics.headerBottomY ?? 0) >= 170 && (metrics.headerBottomY ?? 0) <= 200, `${sc.name}: headerBottomY=${metrics.headerBottomY} out of 170..200`);
     if (sc.expectRanks) {
-      const boardRanks = drawnTexts.filter((t) => t.y >= 970 && /^\d{2}$/.test(t.text)).map((t) => t.text);
+      const boardRanks = drawnTexts.filter((t) => t.y >= 980 && /^\d{2}$/.test(t.text)).map((t) => t.text);
       assert.deepEqual(boardRanks, sc.expectRanks, `${sc.name}: unexpected RUNNERS-UP ranks`);
       assert.equal(boardRanks.includes('01'), false, `${sc.name}: RUNNERS-UP must never print rank 01`);
       assert.ok(dotRadii.some((r) => Math.abs(r - 1.15) < 0.05), `${sc.name}: RUNNERS-UP must draw dotted leaders`);
@@ -3765,13 +3765,14 @@ test('Vintage Letterpress Broadsheet Session Newspaper satisfies 100% font purit
   }
 });
 
-test('Vintage Letterpress Broadsheet Session Newspaper keeps Cover LEFT, Winner/Dispatch/Quote RIGHT, centered headline, zero #EAE3D5/#EDE7DA, single AVG/SPREAD', () => {
+test('Vintage Letterpress Broadsheet Session Newspaper renders 2-part Winner, 3-cell Match Ledger, tight right-col gaps <= 40px, toned cover LEFT, zero #EAE3D5/#EDE7DA', () => {
   const mkSurface = () => {
     const boundsViolations: string[] = [];
     const fillColors: string[] = [];
+    const fillRects: Array<{ color: string; x: number; y: number; w: number; h: number }> = [];
     const drawImageCalls: unknown[][] = [];
     const dotRadii: number[] = [];
-    const drawnTexts: Array<{ text: string; x: number; y: number; w: number; align: CanvasTextAlign; font: string }> = [];
+    const drawnTexts: Array<{ text: string; x: number; y: number; w: number; h: number; align: CanvasTextAlign; font: string }> = [];
     const checkRect = (kind: string, x: number, y: number, w: number, h: number) => {
       if (x < -1 || y < -1 || x + w > W + 1 || y + h > H + 1) {
         boundsViolations.push(`${kind}(${Math.round(x)},${Math.round(y)},${Math.round(w)}x${Math.round(h)})`);
@@ -3780,7 +3781,7 @@ test('Vintage Letterpress Broadsheet Session Newspaper keeps Cover LEFT, Winner/
     let tx = 0, ty = 0, sx = 1, sy = 1;
     const stack: Array<[number, number, number, number]> = [];
     const surface = {
-      font: '', letterSpacing: '', fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1,
+      font: '', letterSpacing: '', fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1, filter: 'none', globalCompositeOperation: 'source-over',
       textAlign: 'left' as CanvasTextAlign, textBaseline: 'alphabetic' as CanvasTextBaseline,
       save() { stack.push([tx, ty, sx, sy]); },
       restore() { [tx, ty, sx, sy] = stack.pop() ?? [0, 0, 1, 1]; },
@@ -3790,7 +3791,9 @@ test('Vintage Letterpress Broadsheet Session Newspaper keeps Cover LEFT, Winner/
       arc(_x: number, _y: number, r: number) { dotRadii.push(r); },
       strokeRect(x: number, y: number, w: number, h: number) { checkRect('strokeRect', tx + x * sx, ty + y * sy, w * sx, h * sy); },
       fillRect(x: number, y: number, w: number, h: number) {
-        fillColors.push(String(this.fillStyle).toUpperCase());
+        const col = String(this.fillStyle).toUpperCase();
+        fillColors.push(col);
+        fillRects.push({ color: col, x: tx + x * sx, y: ty + y * sy, w: w * sx, h: h * sy });
         checkRect('fillRect', tx + x * sx, ty + y * sy, w * sx, h * sy);
       },
       measureText(text: string) {
@@ -3810,11 +3813,12 @@ test('Vintage Letterpress Broadsheet Session Newspaper keeps Cover LEFT, Winner/
         const w = m.width * sx;
         const left = tx + x * sx - (this.textAlign === 'center' ? w / 2 : this.textAlign === 'right' ? w : 0);
         const top = ty + (baseline - m.actualBoundingBoxAscent) * sy;
-        drawnTexts.push({ text, x: left, y: top, w, align: this.textAlign, font: this.font });
-        checkRect(`text(${text.slice(0, 16)})`, left, top, w, (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) * sy);
+        const h = (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) * sy;
+        drawnTexts.push({ text, x: left, y: top, w, h, align: this.textAlign, font: this.font });
+        checkRect(`text(${text.slice(0, 16)})`, left, top, w, h);
       },
     };
-    return { ctx: surface as unknown as CanvasRenderingContext2D, boundsViolations, fillColors, drawImageCalls, drawnTexts, dotRadii };
+    return { ctx: surface as unknown as CanvasRenderingContext2D, boundsViolations, fillColors, fillRects, drawImageCalls, drawnTexts, dotRadii };
   };
 
   const covers = [
@@ -3826,7 +3830,7 @@ test('Vintage Letterpress Broadsheet Session Newspaper keeps Cover LEFT, Winner/
 
   for (const cover of covers) {
     for (const count of playerCounts) {
-      const { ctx, boundsViolations, fillColors, drawImageCalls, drawnTexts, dotRadii } = mkSurface();
+      const { ctx, boundsViolations, fillColors, fillRects, drawImageCalls, drawnTexts, dotRadii } = mkSurface();
       const card = {
         ...buildSessionShareCardData({
           ...arkShortNames,
@@ -3847,27 +3851,47 @@ test('Vintage Letterpress Broadsheet Session Newspaper keeps Cover LEFT, Winner/
       assert.ok((metrics.headerBottomY ?? 0) >= 170 && (metrics.headerBottomY ?? 0) <= 200, `${cover.label}/${count}p: headerBottomY=${metrics.headerBottomY}`);
       assert.equal(fillColors.includes('#EAE3D5'), false, `${cover.label}/${count}p: must NOT paint #EAE3D5 matte`);
       assert.equal(fillColors.includes('#EDE7DA'), false, `${cover.label}/${count}p: must NOT paint #EDE7DA box`);
-      assert.equal(drawnTexts.filter((t) => t.text.includes('AVG ')).length, 1, `${cover.label}/${count}p: must print AVG exactly once`);
-      assert.equal(drawnTexts.filter((t) => t.text.includes('SPREAD ')).length, 1, `${cover.label}/${count}p: must print SPREAD exactly once`);
+      assert.ok(drawnTexts.filter((t) => /PLAY\s*#/i.test(t.text)).length <= 1, `${cover.label}/${count}p: must NOT duplicate PLAY #`);
+      assert.equal(drawnTexts.filter((t) => t.text === 'TABLE AVG').length, 1, `${cover.label}/${count}p: expected TABLE AVG cell`);
+      assert.equal(drawnTexts.filter((t) => t.text === 'SPREAD').length, 1, `${cover.label}/${count}p: expected SPREAD cell`);
+      assert.equal(drawnTexts.filter((t) => t.text === 'PLAY').length, 1, `${cover.label}/${count}p: expected PLAY cell`);
       assert.equal(drawnTexts.some((t) => t.text.includes('!!')), false, `${cover.label}/${count}p: headline must collapse trailing !!`);
       const headNode = drawnTexts.find((t) => t.text.includes('206!'));
       assert.ok(headNode, `${cover.label}/${count}p: headline should keep single !`);
       assert.equal(headNode.align, 'center', `${cover.label}/${count}p: headline must be centered`);
 
-      // Cover must sit on LEFT (x < 100), exact aspect (5-arg drawImage), and RUNNERS-UP flush above footerTopY=1244
+      // Cover must sit on LEFT (x < 100) drawn via drawNewsprintTonedImage (9-arg drawImage), RUNNERS-UP flush near footer
       assert.ok(metrics.coverAudit, `${cover.label}/${count}p: expected coverAudit`);
       assert.ok(metrics.coverAudit.frameRect.x < 100, `${cover.label}/${count}p: cover must be on LEFT (x=${metrics.coverAudit.frameRect.x})`);
       assert.ok(1244 - (metrics.heroBottomY ?? 0) <= 24, `${cover.label}/${count}p: runnersBottomY=${metrics.heroBottomY} too far above footer`);
-      assert.ok(drawImageCalls.length >= 1 && drawImageCalls[0].length === 5, `${cover.label}/${count}p: expected exact-aspect 5-arg cover drawImage`);
+      assert.ok(drawImageCalls.length >= 1 && drawImageCalls[0].length === 9, `${cover.label}/${count}p: expected newsprint-toned 9-arg cover drawImage`);
       assert.ok(dotRadii.some((r) => Math.abs(r - 1.15) < 0.05), `${cover.label}/${count}p: expected dotted leaders in RUNNERS-UP`);
 
-      // Winner badge must sit on RIGHT column (x >= 506)
+      // 2-part WINNER panel (#E6DAC2) + huge score right of x = 814
+      const winnerPanel = fillRects.find((r) => r.color === '#E6DAC2' && r.x >= 488 && r.w >= 500 && r.h >= 130);
+      assert.ok(winnerPanel, `${cover.label}/${count}p: expected 2-part #E6DAC2 WINNER panel`);
       const winnerLabel = drawnTexts.find((t) => t.text === 'WINNER');
-      assert.ok(winnerLabel && winnerLabel.x >= 506, `${cover.label}/${count}p: WINNER certificate must be on RIGHT`);
+      assert.ok(winnerLabel && winnerLabel.x >= 490 && winnerLabel.x < 814, `${cover.label}/${count}p: WINNER label must sit in left pane`);
+      const bigScore = drawnTexts.find((t) => t.text === '150' && t.x >= 814);
+      assert.ok(bigScore, `${cover.label}/${count}p: WINNER score must sit in right pane (>= 814)`);
+
+      // Check vertical gaps between right-column blocks (Winner -> Dispatch -> Quote -> Match Ledger) are <= 40px
+      const dropCap = fillRects.find((r) => r.color === '#221B15' && r.w === 52 && r.h === 52 && r.x >= 488);
+      const ledgerBar = fillRects.find((r) => r.color === '#EAE0CC' && r.x >= 488 && r.w >= 500 && r.h === 68);
+      assert.ok(dropCap, `${cover.label}/${count}p: expected solid #221B15 52x52 drop cap`);
+      assert.ok(ledgerBar, `${cover.label}/${count}p: expected 3-cell #EAE0CC MATCH LEDGER bar`);
+      const winnerToDispatchGap = dropCap.y - (winnerPanel.y + winnerPanel.h);
+      assert.ok(winnerToDispatchGap >= 0 && winnerToDispatchGap <= 40, `${cover.label}/${count}p: winner->dispatch gap=${winnerToDispatchGap} > 40`);
+      const rightContentTexts = drawnTexts.filter((t) => t.x >= 488 && t.y >= dropCap.y && t.y + t.h <= ledgerBar.y + 2);
+      if (rightContentTexts.length > 0) {
+        const maxRightBottom = Math.max(dropCap.y + dropCap.h, ...rightContentTexts.map((t) => t.y + t.h));
+        const toLedgerGap = ledgerBar.y - maxRightBottom;
+        assert.ok(toLedgerGap >= 0 && toLedgerGap <= 40, `${cover.label}/${count}p: block->ledger gap=${toLedgerGap} > 40`);
+      }
 
       if (count >= 6) {
         // 5+ runners must split across 2 columns spanning full width x=52..1028
-        const rankNodes = drawnTexts.filter((t) => t.y >= 970 && /^\d{2}$/.test(t.text));
+        const rankNodes = drawnTexts.filter((t) => t.y >= 980 && /^\d{2}$/.test(t.text));
         assert.ok(rankNodes.some((n) => n.x < 540), `${cover.label}/${count}p: expected left runner column`);
         assert.ok(rankNodes.some((n) => n.x >= 540), `${cover.label}/${count}p: expected right runner column`);
       }

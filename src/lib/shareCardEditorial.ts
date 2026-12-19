@@ -1760,13 +1760,14 @@ export async function readyEditorialFonts(): Promise<void> {
       '400 22px "JetBrains Mono"',
       '600 24px "JetBrains Mono"',
       '700 30px "JetBrains Mono"',
-      '400 76px "UnifrakturMaguntia"',
-      '400 24px "EB Garamond"',
-      '600 24px "EB Garamond"',
-      '700 40px "EB Garamond"',
-      '800 60px "EB Garamond"',
-      'italic 400 24px "EB Garamond"',
-      'italic 600 24px "EB Garamond"',
+      '400 72px "IM Fell English SC"',
+      '400 22px "Newsreader"',
+      '500 24px "Newsreader"',
+      '600 24px "Newsreader"',
+      '700 44px "Newsreader"',
+      '800 54px "Newsreader"',
+      'italic 400 22px "Newsreader"',
+      'italic 600 22px "Newsreader"',
     ];
     await Promise.all(specs.map((spec) => document.fonts.load(spec, sample)));
   };
@@ -1788,16 +1789,21 @@ export async function readyEditorialFonts(): Promise<void> {
   return editorialFontsPromise;
 }
 
-export const VINTAGE_GOTHIC = '"UnifrakturMaguntia", Georgia, serif';
-export const VINTAGE_SERIF = '"EB Garamond", Georgia, serif';
-const VINTAGE_EMOJI_FONT = '"EB Garamond", "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", serif';
+export const VINTAGE_MASTHEAD = '"IM Fell English SC", "Newsreader", Georgia, serif';
+export const VINTAGE_SERIF = '"Newsreader", Georgia, serif';
+const VINTAGE_EMOJI_FONT = '"Newsreader", "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", serif';
 
 export const VINTAGE_COLORS = {
   paper: '#EFE6D2',
   paperCorner: '#E2D3B4',
   dropCapBg: '#E7DCC4',
+  panelBg: '#E6DAC2',
+  ledgerBg: '#EAE0CC',
+  panelRule: '#C2B49A',
+  divider: '#B5A890',
   ink: '#221B15',
   inkSoft: '#2B231C',
+  subInk: '#3A3128',
   caption: '#4A4035',
   muted: '#5C5144',
   ornament: '#7B6E5C',
@@ -1865,51 +1871,7 @@ export function drawVintageNewsprintPaper(c: Ink, w = ED_W, h = ED_H): void {
   c.restore();
 }
 
-function drawVintageFlourish(c: Ink, anchorX: number, midY: number, dir: -1 | 1, maxReach: number): void {
-  if (maxReach < 18) return;
-  const r = 4.2;
-  const rayLong = Math.min(46, Math.max(12, maxReach - 14));
-  const rayShort = Math.round(rayLong * 0.62);
-  const dx = anchorX;
-
-  c.save();
-  c.fillStyle = VINTAGE_COLORS.ornament;
-  c.strokeStyle = VINTAGE_COLORS.ornament;
-
-  // Inner diamond right beside the masthead title
-  c.beginPath();
-  c.moveTo(dx, midY - r);
-  c.lineTo(dx + dir * r, midY);
-  c.lineTo(dx, midY + r);
-  c.lineTo(dx - dir * r, midY);
-  c.closePath();
-  c.fill();
-
-  // Twin horizontal rays tapering outward
-  const startX = dx + dir * (r + 5);
-  c.lineWidth = 1.4;
-  c.beginPath();
-  c.moveTo(startX, midY - 2.6);
-  c.lineTo(startX + dir * rayLong, midY - 2.6);
-  c.stroke();
-
-  c.lineWidth = 1;
-  c.beginPath();
-  c.moveTo(startX, midY + 2.6);
-  c.lineTo(startX + dir * rayShort, midY + 2.6);
-  c.stroke();
-
-  // Tiny terminal dot outside the long ray
-  const dotX = startX + dir * (rayLong + 6);
-  if (Math.abs(dotX - dx) <= maxReach) {
-    c.beginPath();
-    c.ellipse(dotX, midY - 2.6, 1.8, 1.8, 0, 0, Math.PI * 2);
-    c.fill();
-  }
-  c.restore();
-}
-
-/** Single-line Gothic masthead ('The Table Chronicle') with flourishes + folio strip + double rules. */
+/** Single-line IM Fell English SC masthead ('The Table Chronicle') with clean top rule + folio strip + double rules. */
 export function drawVintageBroadsheetMasthead(
   c: Ink,
   options: {
@@ -1919,14 +1881,17 @@ export function drawVintageBroadsheetMasthead(
   }
 ): { headerBottomY: number; mastheadFontSize: number; mastheadWidth: number } {
   const title = 'The Table Chronicle';
-  const maxTitleW = 760;
+  const maxTitleW = 940;
 
-  let mastSize = 76;
-  let mastF = edFont(VINTAGE_GOTHIC, mastSize, 400, false, 0);
+  // Top accent rule (1.2px solid #221B15 at y = 32 across 52..1028)
+  drawRule(c, BROADSHEET_PAD_X, 32, BROADSHEET_RIGHT, 32, VINTAGE_COLORS.ink, 1.2);
+
+  let mastSize = 74;
+  let mastF = edFont(VINTAGE_MASTHEAD, mastSize, 400, false, 0.04);
   let mastW = edWidth(c, title, mastF);
   while (mastW > maxTitleW && mastSize > 54) {
     mastSize -= 1;
-    mastF = edFont(VINTAGE_GOTHIC, mastSize, 400, false, 0);
+    mastF = edFont(VINTAGE_MASTHEAD, mastSize, 400, false, 0.04);
     mastW = edWidth(c, title, mastF);
   }
 
@@ -1942,9 +1907,8 @@ export function drawVintageBroadsheetMasthead(
       ? m.actualBoundingBoxDescent
       : mastSize * 0.18;
   const inkH = ascent + descent;
-  const topY = Math.round(44 + Math.max(0, (72 - inkH) / 2));
+  const topY = Math.round(48 + Math.max(0, (68 - inkH) / 2));
   const baselineY = topY + ascent;
-  const mastMidY = Math.round(topY + inkH / 2);
 
   c.fillStyle = VINTAGE_COLORS.ink;
   c.textAlign = 'center';
@@ -1952,30 +1916,22 @@ export function drawVintageBroadsheetMasthead(
   c.fillText(title, ED_W / 2, baselineY);
   c.restore();
 
-  // Symmetrical vector flourishes 24px outside left & right edges, clamped inside [52..1028]
-  const titleLeft = ED_W / 2 - mastW / 2;
-  const titleRight = ED_W / 2 + mastW / 2;
-  const leftAnchor = Math.max(BROADSHEET_PAD_X + 6, titleLeft - 24);
-  const rightAnchor = Math.min(BROADSHEET_RIGHT - 6, titleRight + 24);
-  drawVintageFlourish(c, leftAnchor, mastMidY, -1, Math.max(0, leftAnchor - BROADSHEET_PAD_X));
-  drawVintageFlourish(c, rightAnchor, mastMidY, 1, Math.max(0, BROADSHEET_RIGHT - rightAnchor));
-
-  // Upper double rule at y = 128 (thick 3.5px + gap 3.5px + thin 1.2px)
+  // Upper double rule at y = 128 (thick 3.5px + gap 3px + thin 1.2px)
   c.save();
   c.fillStyle = VINTAGE_COLORS.ink;
   c.fillRect(BROADSHEET_PAD_X, 128, BROADSHEET_CONTENT_W, 3.5);
   c.restore();
-  drawRule(c, BROADSHEET_PAD_X, 135.6, BROADSHEET_RIGHT, 135.6, VINTAGE_COLORS.ink, 1.2);
+  drawRule(c, BROADSHEET_PAD_X, 135.1, BROADSHEET_RIGHT, 135.1, VINTAGE_COLORS.ink, 1.2);
 
-  // Folio strip y = 138..172 (3 columns in EB Garamond SemiBold uppercase, strictly non-overlapping)
+  // Folio strip y = 136..170 (3 columns in upright Newsreader SemiBold uppercase, strictly non-overlapping)
   const centerStr = options.centerText.trim().toUpperCase();
   const leftStr = options.leftText.trim().toUpperCase();
   const rightStr = options.rightText.trim().toUpperCase();
 
-  const folioMidY = 155;
+  const folioMidY = 153;
   const sideMaxW = 320;
   const centerMaxW = 296;
-  let folioSize = 15.5;
+  let folioSize = 14.5;
   let folioF = edFont(VINTAGE_SERIF, folioSize, 600, false, 0.06);
   const fitsAll = (f: EdFont) =>
     edWidth(c, leftStr, f) <= sideMaxW &&
@@ -1993,22 +1949,71 @@ export function drawVintageBroadsheetMasthead(
   const fBox = edMeasureBox(c, cDisp || lDisp || rDisp || 'A', folioF);
   const fTop = Math.round(folioMidY - fBox.height / 2);
 
-  if (lDisp) edDrawLine(c, lDisp, BROADSHEET_PAD_X, fTop, folioF, 'left', VINTAGE_COLORS.muted);
+  if (lDisp) edDrawLine(c, lDisp, BROADSHEET_PAD_X, fTop, folioF, 'left', VINTAGE_COLORS.ink);
   if (cDisp) edDrawLine(c, cDisp, ED_W / 2, fTop, folioF, 'center', VINTAGE_COLORS.ink);
-  if (rDisp) edDrawLine(c, rDisp, BROADSHEET_RIGHT, fTop, folioF, 'right', VINTAGE_COLORS.muted);
+  if (rDisp) edDrawLine(c, rDisp, BROADSHEET_RIGHT, fTop, folioF, 'right', VINTAGE_COLORS.ink);
 
-  // Lower double rule at y = 174 (thin 1.2px + gap 3.5px + thick 3px)
-  drawRule(c, BROADSHEET_PAD_X, 174.6, BROADSHEET_RIGHT, 174.6, VINTAGE_COLORS.ink, 1.2);
+  // Lower double rule at y = 172 (thin 1.2px + gap 3px + thick 3px)
+  drawRule(c, BROADSHEET_PAD_X, 172.6, BROADSHEET_RIGHT, 172.6, VINTAGE_COLORS.ink, 1.2);
   c.save();
   c.fillStyle = VINTAGE_COLORS.ink;
-  c.fillRect(BROADSHEET_PAD_X, 178.7, BROADSHEET_CONTENT_W, 3);
+  c.fillRect(BROADSHEET_PAD_X, 176.2, BROADSHEET_CONTENT_W, 3);
   c.restore();
 
   return {
-    headerBottomY: 186,
+    headerBottomY: 184,
     mastheadFontSize: mastSize,
     mastheadWidth: Math.round(mastW),
   };
+}
+
+/**
+ * Draws a game cover/photo toned into warm aged newsprint ink (desaturate + sepia + multiply paper glaze)
+ * framed with a single crisp ink hairline border. Zero beige matte padding.
+ */
+export function drawNewsprintTonedImage(
+  c: Ink,
+  img: HTMLImageElement,
+  dx: number,
+  dy: number,
+  dw: number,
+  dh: number,
+  opts: { focalY?: number; borderWidth?: number; borderColor?: string } = {}
+): BoxRect {
+  const rect: BoxRect = { x: dx, y: dy, w: dw, h: dh };
+  c.save();
+  if ('filter' in c) {
+    try {
+      c.filter = 'saturate(0.80) contrast(1.04) sepia(0.14)';
+    } catch {
+      // Ignore on restricted canvas implementations.
+    }
+  }
+  drawFullBleedCover(c, img, rect, opts.focalY ?? 0.50);
+  if ('filter' in c) {
+    try {
+      c.filter = 'none';
+    } catch {
+      // Ignore on restricted canvas implementations.
+    }
+  }
+
+  if ('globalCompositeOperation' in c) {
+    try {
+      c.globalCompositeOperation = 'multiply';
+      c.fillStyle = 'rgba(239, 230, 210, 0.22)';
+      c.fillRect(dx, dy, dw, dh);
+      c.globalCompositeOperation = 'source-over';
+    } catch {
+      // Ignore on restricted canvas implementations.
+    }
+  }
+
+  c.strokeStyle = opts.borderColor ?? VINTAGE_COLORS.ink;
+  c.lineWidth = opts.borderWidth ?? 1.5;
+  c.strokeRect(dx, dy, dw, dh);
+  c.restore();
+  return rect;
 }
 
 /** Letterpress dot leader (r = 1.15 every 6px). Skips cleanly when span < 28px. */
@@ -2124,7 +2129,7 @@ export function drawVintageNotchedFrame(
   c.restore();
 }
 
-/** Vintage EB Garamond footer with inverted double rule + burgundy/ink vinyl disc. */
+/** Vintage Newsreader footer with inverted double rule + burgundy/ink vinyl disc. */
 export function drawVintageBroadsheetFooter(
   c: Ink,
   options: {
@@ -2157,7 +2162,7 @@ export function drawVintageBroadsheetFooter(
 
     const artist = options.musicArtist?.trim();
     const rawTrack = artist ? `“${options.musicTitle.trim()}” — ${artist}` : `“${options.musicTitle.trim()}”`;
-    const trackF = edFit(c, rawTrack, maxTextW, edFont(VINTAGE_SERIF, 21, 600), 15);
+    const trackF = edFit(c, rawTrack, maxTextW, edFont(VINTAGE_SERIF, 20, 600), 15);
     const displayTrack = edTruncate(c, rawTrack, maxTextW, trackF);
     const trackH = edDrawLine(c, displayTrack, BROADSHEET_PAD_X, footerTopY + 40, trackF, 'left', VINTAGE_COLORS.ink);
 
@@ -2179,7 +2184,7 @@ export function drawVintageBroadsheetFooter(
   };
 }
 
-/** 100% EB Garamond circular portrait avatar with optional double engraved ink ring. */
+/** 100% Newsreader circular portrait avatar with optional double engraved ink ring. */
 export function drawVintageCircularAvatar(
   c: Ink,
   cameo: Cameo,
@@ -2249,7 +2254,7 @@ export function drawVintageCircularAvatar(
   c.restore();
 }
 
-/** 100% EB Garamond compact runner avatar for letterpress RUNNERS-UP rows. */
+/** 100% Newsreader compact runner avatar for letterpress RUNNERS-UP rows. */
 export function drawVintageRunnerAvatar(
   c: Ink,
   row: Pick<BoardRowDisplay, 'playerName' | 'color' | 'monogram' | 'avatarEmoji'>,
@@ -2313,7 +2318,7 @@ export function drawVintageRunnerAvatar(
   c.restore();
 }
 
-/** 100% EB Garamond MVP avatar or emblem group for Vintage Play-Day Digest Awards Ribbon. */
+/** 100% Newsreader MVP avatar or emblem group for Vintage Play-Day Digest Awards Ribbon. */
 export function drawVintageMvpAvatarGroup(
   c: Ink,
   cameos: ReadonlyArray<{ color?: string; cameo: Cameo }>,

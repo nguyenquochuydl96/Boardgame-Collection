@@ -1267,10 +1267,10 @@ test('Vintage Letterpress Broadsheet Day Digest Newspaper satisfies 100% font pu
     assert.deepEqual(mock.violations, [], `${sc.name}: violations`);
     assert.equal(metrics.style, 'newspaper');
     assert.ok(metrics.bottomY <= 1340, `${sc.name}: bottomY=${metrics.bottomY} > 1340`);
-    const forbidden = mock.usedFonts.filter((f) => /Plus Jakarta Sans|Be Vietnam Pro|Montserrat|Playfair Display|JetBrains Mono|monospace|sans-serif/i.test(f));
-    assert.deepEqual(forbidden, [], `${sc.name}: Vintage Day Digest must use 0% sans/mono/Playfair fonts`);
-    const nonVintage = mock.usedFonts.filter((f) => !/UnifrakturMaguntia|EB Garamond/i.test(f));
-    assert.deepEqual(nonVintage, [], `${sc.name}: every font run must be UnifrakturMaguntia or EB Garamond`);
+    const forbidden = mock.usedFonts.filter((f) => /UnifrakturMaguntia|EB Garamond|Playfair Display|Plus Jakarta Sans|Be Vietnam Pro|Montserrat|JetBrains Mono|monospace|sans-serif/i.test(f));
+    assert.deepEqual(forbidden, [], `${sc.name}: Vintage Day Digest must use 0% UnifrakturMaguntia/EB Garamond/Playfair/sans/mono fonts`);
+    const nonVintage = mock.usedFonts.filter((f) => !/IM Fell English SC|Newsreader/i.test(f));
+    assert.deepEqual(nonVintage, [], `${sc.name}: every font run must be IM Fell English SC or Newsreader`);
     assert.ok((metrics.headerBottomY ?? 0) >= 170 && (metrics.headerBottomY ?? 0) <= 200, `${sc.name}: headerBottomY=${metrics.headerBottomY} out of 170..200`);
     if (sc.expectDisplay) {
       assert.equal(metrics.displayedLineupCount, sc.expectDisplay[0], `${sc.name}: displayedLineupCount`);
@@ -1279,21 +1279,26 @@ test('Vintage Letterpress Broadsheet Day Digest Newspaper satisfies 100% font pu
   }
 });
 
-test('Vintage Letterpress Broadsheet Day Digest renders single-line Gothic masthead, dotted-leader WINNERS TALLY, flush gallery, zero #EAE3D5/#E2DACB', () => {
+test('Vintage Letterpress Broadsheet Day Digest uses IM Fell English SC + upright Newsreader, Justified Row Packing (3 covers), tight #E6DAC2 WINNERS TALLY', () => {
   const mkCapturingCtx = () => {
     const violations: string[] = [];
-    const texts: Array<{ text: string; x: number; y: number; w: number; font: string }> = [];
+    const texts: Array<{ text: string; x: number; y: number; w: number; h: number; font: string }> = [];
     const fillColors: string[] = [];
+    const fillRects: Array<{ color: string; x: number; y: number; w: number; h: number }> = [];
     const dotRadii: number[] = [];
     const drawImageCalls: Array<{ img: unknown; argsLen: number; sw: number; sh: number; dw: number; dh: number; dx: number; dy: number }> = [];
     const ctx = {
-      font: '', letterSpacing: '', fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1,
+      font: '', letterSpacing: '', fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1, filter: 'none', globalCompositeOperation: 'source-over',
       textAlign: 'left' as CanvasTextAlign, textBaseline: 'alphabetic' as CanvasTextBaseline,
       save() {}, restore() {}, translate() {}, scale() {},
       beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, bezierCurveTo() {}, fill() {}, stroke() {}, clip() {},
       arc(_x: number, _y: number, r: number) { dotRadii.push(r); },
       ellipse() {},
-      fillRect() { fillColors.push(String(this.fillStyle).toUpperCase()); },
+      fillRect(x: number, y: number, w: number, h: number) {
+        const col = String(this.fillStyle).toUpperCase();
+        fillColors.push(col);
+        fillRects.push({ color: col, x, y, w, h });
+      },
       strokeRect(x: number, y: number, w: number, h: number) {
         if (x < -1 || y < -1 || x + w > W + 1 || y + h > H + 1) {
           violations.push(`strokeRect(${Math.round(x)},${Math.round(y)},${Math.round(w)}x${Math.round(h)})`);
@@ -1308,7 +1313,7 @@ test('Vintage Letterpress Broadsheet Day Digest renders single-line Gothic masth
         const left = x - (this.textAlign === 'center' ? m.width / 2 : this.textAlign === 'right' ? m.width : 0);
         const top = baseline - m.actualBoundingBoxAscent;
         const h = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
-        texts.push({ text, x: left, y: top, w: m.width, font: this.font });
+        texts.push({ text, x: left, y: top, w: m.width, h, font: this.font });
         if (left < -1 || top < -1 || left + m.width > W + 1 || top + h > H + 1) {
           violations.push(`text(${text.slice(0, 16)})`);
         }
@@ -1323,7 +1328,7 @@ test('Vintage Letterpress Broadsheet Day Digest renders single-line Gothic masth
         }
       },
     };
-    return { ctx: ctx as unknown as Ink, violations, texts, fillColors, dotRadii, drawImageCalls };
+    return { ctx: ctx as unknown as Ink, violations, texts, fillColors, fillRects, dotRadii, drawImageCalls };
   };
 
   const mkDay = (count: number) =>
@@ -1334,19 +1339,20 @@ test('Vintage Letterpress Broadsheet Day Digest renders single-line Gothic masth
       ], { durationMinutes: 55, location: 'Lafam Café', createdAt: `2026-12-19T${String(10 + i).padStart(2, '0')}:00:00Z` })
     );
 
-  const flip7Img = { naturalWidth: 700, naturalHeight: 1000 } as unknown as HTMLImageElement;
-  const critterImg = { naturalWidth: 720, naturalHeight: 1000 } as unknown as HTMLImageElement;
-  const duneImg = { naturalWidth: 1000, naturalHeight: 1000 } as unknown as HTMLImageElement;
+  const flip7Img = { naturalWidth: 720, naturalHeight: 1000 } as unknown as HTMLImageElement;
+  const dune1Img = { naturalWidth: 1000, naturalHeight: 1000 } as unknown as HTMLImageElement;
+  const dune2Img = { naturalWidth: 1000, naturalHeight: 1000 } as unknown as HTMLImageElement;
   const forestImg = { naturalWidth: 680, naturalHeight: 960 } as unknown as HTMLImageElement;
 
-  // 1. 5-game / 3-cover day: single-line Gothic masthead, squarest Dune on top, equal bottom tiles, gallery flush near footerTopY=1244, dotted-leader WINNERS TALLY inside left column
+  // 1. 5-game / 3-cover day (1:1, 1:1, 0.72): Justified Row Packing keeps bottom tile aspect deviation < 10%,
+  //    commentary & lineup scores upright (NOT italic), and WINNERS TALLY #E6DAC2 box <= 40px below lineup
   const data5 = buildDayDigestData('2026-12-19', mkDay(5), { players: PLAYERS, style: 'newspaper' });
   assert.ok(data5);
   const c5 = mkCapturingCtx();
   const cover3Unsorted = [
+    { gameName: 'Dune Top', image: dune1Img },
+    { gameName: 'Dune Bottom', image: dune2Img },
     { gameName: 'Flip 7', image: flip7Img },
-    { gameName: 'Critter Kitchen', image: critterImg },
-    { gameName: 'Dune', image: duneImg },
   ];
   const m5 = drawDayDigest(c5.ctx, data5, { tablePhoto: null, covers: cover3Unsorted });
   assert.deepEqual(c5.violations, [], '5-game/3-cover violations');
@@ -1354,24 +1360,51 @@ test('Vintage Letterpress Broadsheet Day Digest renders single-line Gothic masth
   assert.equal(c5.fillColors.includes('#E2DACB'), false, 'must NOT paint #E2DACB progress bar fill');
   const mast5 = c5.texts.find((t) => t.text === 'The Table Chronicle');
   assert.ok(mast5, 'must render single-line The Table Chronicle masthead');
-  assert.match(mast5.font, /UnifrakturMaguntia/);
+  assert.match(mast5.font, /IM Fell English SC/);
   assert.ok((m5.headerBottomY ?? 0) >= 170 && (m5.headerBottomY ?? 0) <= 200, `headerBottomY=${m5.headerBottomY}`);
   assert.ok(m5.bottomY <= 1340);
-  assert.ok(m5.coverAudit, 'expected coverAudit');
-  assert.ok(1244 - (m5.coverAudit.frameRect.y + m5.coverAudit.frameRect.h) <= 28, 'gallery must end flush near footerTopY=1244');
+
+  // Commentary and lineup titles/scores must be UPRIGHT (no italic!)
+  const lineupHeader = c5.texts.find((t) => t.text === 'TABLE LINEUP');
+  assert.ok(lineupHeader, 'expected TABLE LINEUP header');
+  const commentaryTexts = c5.texts.filter((t) => t.x < 570 && t.y >= 400 && t.y < lineupHeader.y - 4);
+  assert.ok(commentaryTexts.length > 0, 'expected commentary lines');
+  assert.equal(commentaryTexts.some((t) => /\bitalic\b/i.test(t.font)), false, 'commentary must NOT be italic');
+
+  const lineupRowTexts = c5.texts.filter((t) => t.x < 570 && t.y > lineupHeader.y + 10 && t.y < lineupHeader.y + 280 && /^(0[1-5]|Game |Hằng|Huy)/.test(t.text));
+  assert.ok(lineupRowTexts.length >= 10, 'expected 5 lineup rows');
+  assert.equal(lineupRowTexts.some((t) => /\bitalic\b/i.test(t.font)), false, 'lineup index/title/result must NOT be italic');
+
+  // Justified Row Packing: bottom 2 tiles (1.0 & 0.72) must have equal height and < 10% aspect ratio deviation
   assert.equal(c5.drawImageCalls.length, 3);
-  assert.equal(c5.drawImageCalls[0].img, duneImg, '3-cover grid must place squarest cover (Dune) on top');
-  assert.equal(c5.drawImageCalls[1].dw, c5.drawImageCalls[2].dw, 'bottom 2 tiles must have equal width');
-  assert.equal(c5.drawImageCalls[1].dh, c5.drawImageCalls[2].dh, 'bottom 2 tiles must have equal height');
+  assert.equal(c5.drawImageCalls[0].img, dune1Img, '3-cover grid must place squarest cover on top');
+  const bot1 = c5.drawImageCalls[1];
+  const bot2 = c5.drawImageCalls[2];
+  assert.equal(bot1.dh, bot2.dh, 'bottom 2 justified tiles must have equal height');
+  const bot1Img = bot1.img as HTMLImageElement;
+  const bot2Img = bot2.img as HTMLImageElement;
+  const dev1 = Math.abs(bot1.dw / bot1.dh - bot1Img.naturalWidth / bot1Img.naturalHeight) / (bot1Img.naturalWidth / bot1Img.naturalHeight);
+  const dev2 = Math.abs(bot2.dw / bot2.dh - bot2Img.naturalWidth / bot2Img.naturalHeight) / (bot2Img.naturalWidth / bot2Img.naturalHeight);
+  assert.ok(dev1 < 0.10, `bottom tile 1 aspect deviation ${dev1} >= 10%`);
+  assert.ok(dev2 < 0.10, `bottom tile 2 aspect deviation ${dev2} >= 10%`);
   for (const call of c5.drawImageCalls) {
-    assert.equal(call.argsLen, 9, 'every cover tile must render full-bleed cover crop');
+    assert.equal(call.argsLen, 9, 'every cover tile must render via drawNewsprintTonedImage (9-arg crop)');
   }
+
+  // WINNERS TALLY honor box (#E6DAC2) placed tightly (<= 40px) directly below last lineup row
   const tallyHeader = c5.texts.find((t) => t.text === 'WINNERS TALLY');
   assert.ok(tallyHeader, '5-game day must render WINNERS TALLY inside left column');
+  const tallyBox = c5.fillRects.find((r) => r.color === '#E6DAC2' && r.x < 100 && r.w >= 500);
+  assert.ok(tallyBox, 'WINNERS TALLY must use #E6DAC2 honor box');
   assert.ok(c5.dotRadii.some((r) => Math.abs(r - 1.15) < 0.05), 'WINNERS TALLY must draw dotted leaders');
-  const tallyRowTexts = c5.texts.filter((t) => t.y >= tallyHeader.y && t.y < 1226);
+  const tallyRowTexts = c5.texts.filter((t) => t.y >= tallyHeader.y && t.y < tallyBox.y + tallyBox.h);
   const maxTallyX = Math.max(...tallyRowTexts.map((t) => t.x + t.w));
   assert.ok(maxTallyX <= 576, `left-column WINNERS TALLY exceeded column width (maxX=${Math.round(maxTallyX)})`);
+  const lastLineupBottom = Math.max(...lineupRowTexts.map((t) => t.y + t.h));
+  const gapToTally = tallyHeader.y - lastLineupBottom;
+  assert.ok(gapToTally >= 0 && gapToTally <= 72, `expected tight gap from lineup to WINNERS TALLY, got ${Math.round(gapToTally)}px`);
+  const boxGap = tallyBox.y - lastLineupBottom;
+  assert.ok(boxGap >= 0 && boxGap <= 48, `expected WINNERS TALLY box within <= 48px of last lineup row, got ${Math.round(boxGap)}px`);
 
   // 2. 9-game day (no note): anti-"+1 more" (9/0) and NO WINNERS TALLY
   const data9 = buildDayDigestData('2026-12-19', mkDay(9), { players: PLAYERS, style: 'newspaper' });
