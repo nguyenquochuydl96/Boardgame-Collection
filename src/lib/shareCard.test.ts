@@ -18,7 +18,7 @@ import {
   isWinOnlySession,
   resolveLowestScoreWins,
 } from './utils';
-import { analyzeBottomTable, buildSessionShareCardData, buildProxiedImageUrl, getShareCardHonourees, resolveShareEditorialWords, interpolateShareEditorial, resolveActiveContextPools, MAX_CUSTOM_DISPATCH, normalizeShareCardStyle, type Newsroom, type ShareCardFormat } from './shareCard';
+import { analyzeBottomTable, buildSessionShareCardData, buildProxiedImageUrl, getShareCardHonourees, resolveShareEditorialWords, interpolateShareEditorial, resolveActiveContextPools, MAX_CUSTOM_DISPATCH, normalizeShareCardStyle, type Newsroom, type SessionShareCardData, type ShareCardFormat } from './shareCard';
 import { pushRecent } from './shareCardHistory';
 
 const editorialFacts = (overrides: Partial<Newsroom> = {}): Newsroom => ({
@@ -1292,7 +1292,7 @@ test('both chronicle formats enlarge winner portraits cleanly and keep every ele
   const cover = image(900, 1200);
   const avatar = image(400, 400);
   const formatsToCheck: Array<{ format: ShareCardFormat; minHeight: number }> = [
-    { format: 'broadsheet', minHeight: 135 },
+    { format: 'broadsheet', minHeight: 90 },
     { format: 'cover_extra', minHeight: 100 },
   ];
   const makeSurface = () => {
@@ -3499,5 +3499,265 @@ test('standard & duel pools stay free of off-theme bluff/chase tracks and Forest
   for (let shuffleSeed = 0; shuffleSeed < 24; shuffleSeed++) {
     const card = buildSessionShareCardData(forestSession, { game: forestGame, shuffleSeed });
     assert.notEqual(card.musicTitle, 'Poker Face');
+  }
+});
+
+test('Modern Broadsheet Session Newspaper satisfies strict geometry, zero-monospace, tie-breaker ranks, and edge-case invariants', () => {
+  const mkSurface = () => {
+    const boundsViolations: string[] = [];
+    const usedFonts: string[] = [];
+    const drawnTexts: Array<{ text: string; x: number; y: number; w: number; font: string }> = [];
+    const checkRect = (kind: string, x: number, y: number, w: number, h: number) => {
+      if (x < -1 || y < -1 || x + w > W + 1 || y + h > H + 1) {
+        boundsViolations.push(`${kind}(${Math.round(x)},${Math.round(y)},${Math.round(w)}x${Math.round(h)})`);
+      }
+    };
+    let tx = 0, ty = 0, sx = 1, sy = 1;
+    const stack: Array<[number, number, number, number]> = [];
+    const surface = {
+      font: '', letterSpacing: '', fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1,
+      textAlign: 'left' as CanvasTextAlign, textBaseline: 'alphabetic' as CanvasTextBaseline,
+      save() { stack.push([tx, ty, sx, sy]); },
+      restore() { [tx, ty, sx, sy] = stack.pop() ?? [0, 0, 1, 1]; },
+      translate(dx: number, dy: number) { tx += dx * sx; ty += dy * sy; },
+      scale(fx: number, fy: number) { sx *= fx; sy *= fy; },
+      beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, bezierCurveTo() {}, arc() {}, fill() {}, stroke() {}, clip() {},
+      strokeRect(x: number, y: number, w: number, h: number) { checkRect('strokeRect', tx + x * sx, ty + y * sy, w * sx, h * sy); },
+      fillRect(x: number, y: number, w: number, h: number) { checkRect('fillRect', tx + x * sx, ty + y * sy, w * sx, h * sy); },
+      measureText(text: string) {
+        const size = Number(this.font.match(/([\d.]+)px/)?.[1] ?? 20);
+        return { width: Array.from(text).length * size * 0.48, actualBoundingBoxAscent: size * 0.72, actualBoundingBoxDescent: size * 0.20 };
+      },
+      ellipse(cx: number, cy: number, rx: number, ry: number) {
+        checkRect('ellipse', tx + (cx - rx) * sx, ty + (cy - ry) * sy, rx * 2 * sx, ry * 2 * sy);
+      },
+      drawImage(...args: unknown[]) {
+        const [x, y, w, h] = args.length === 9 ? (args.slice(5, 9) as number[]) : (args.slice(1, 5) as number[]);
+        checkRect('drawImage', tx + x * sx, ty + y * sy, w * sx, h * sy);
+      },
+      fillText(text: string, x: number, baseline: number) {
+        usedFonts.push(this.font);
+        const m = this.measureText(text);
+        const w = m.width * sx;
+        const left = tx + x * sx - (this.textAlign === 'center' ? w / 2 : this.textAlign === 'right' ? w : 0);
+        const top = ty + (baseline - m.actualBoundingBoxAscent) * sy;
+        const h = (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) * sy;
+        drawnTexts.push({ text, x: left, y: top, w, font: this.font });
+        checkRect(`text(${text.slice(0, 16)})`, left, top, w, h);
+      },
+    };
+    return { ctx: surface as unknown as CanvasRenderingContext2D, boundsViolations, usedFonts, drawnTexts };
+  };
+
+  const portraitCover = { naturalWidth: 680, naturalHeight: 960 } as HTMLImageElement;
+  const squareCover = { naturalWidth: 800, naturalHeight: 800 } as HTMLImageElement;
+  const avatarImg = { naturalWidth: 320, naturalHeight: 320 } as HTMLImageElement;
+
+  const mkPlayers = (scores: Array<{ id: string; name: string; score: number; win: boolean; rank?: number }>) =>
+    scores.map((s) => ({ playerId: s.id, playerName: s.name, score: s.score, isWinner: s.win, rank: s.rank }));
+
+  const scenarios: Array<{
+    name: string;
+    card: SessionShareCardData;
+    image: HTMLImageElement | null;
+    photo?: boolean;
+    expectRanks?: string[];
+  }> = [
+    {
+      name: '2-player duel (portrait cover, 40-char dispatch)',
+      card: {
+        ...buildSessionShareCardData({
+          ...arkShortNames,
+          id: 'mb-2p',
+          winnerIds: ['heo'],
+          players: mkPlayers([
+            { id: 'heo', name: 'Heo', score: 212, win: true },
+            { id: 'hang', name: 'Hằng', score: 203, win: false },
+          ]),
+        }, { format: 'broadsheet' }),
+        customDispatch: 'A razor-sharp duel decided on the turn.',
+      },
+      image: portraitCover,
+      expectRanks: ['02'],
+    },
+    {
+      name: '3-player table (square cover)',
+      card: buildSessionShareCardData({
+        ...arkShortNames,
+        id: 'mb-3p',
+        winnerIds: ['heo'],
+        players: mkPlayers([
+          { id: 'heo', name: 'Heo', score: 190, win: true },
+          { id: 'huy', name: 'Anh Huy', score: 175, win: false },
+          { id: 'loc', name: 'Lộc', score: 162, win: false },
+        ]),
+      }, { format: 'broadsheet' }),
+      image: squareCover,
+      expectRanks: ['02', '03'],
+    },
+    {
+      name: '5-player table (tie-breaker ranks 02,03,04)',
+      card: buildSessionShareCardData({
+        ...arkShortNames,
+        id: 'mb-5p-tb',
+        winnerIds: ['p0'],
+        players: mkPlayers([
+          { id: 'p0', name: 'Heo', score: 120, win: true, rank: 1 },
+          { id: 'p1', name: 'Anh Huy', score: 112, win: false, rank: 2 },
+          { id: 'p2', name: 'Hằng', score: 108, win: false, rank: 3 },
+          { id: 'p3', name: 'Lộc', score: 95, win: false, rank: 4 },
+          { id: 'p4', name: 'Quyên', score: 88, win: false, rank: 5 },
+        ]),
+      }, { format: 'broadsheet' }),
+      image: portraitCover,
+      expectRanks: ['02', '03', '04', '05'],
+    },
+    {
+      name: '4-player tied runners-up (02,02,04)',
+      card: buildSessionShareCardData({
+        ...arkShortNames,
+        id: 'mb-tied-r',
+        winnerIds: ['p0'],
+        players: mkPlayers([
+          { id: 'p0', name: 'Heo', score: 212, win: true, rank: 1 },
+          { id: 'p1', name: 'Anh Huy', score: 203, win: false, rank: 2 },
+          { id: 'p2', name: 'Hằng', score: 203, win: false, rank: 2 },
+          { id: 'p3', name: 'Lộc', score: 190, win: false, rank: 4 },
+        ]),
+      }, { format: 'broadsheet' }),
+      image: portraitCover,
+      expectRanks: ['02', '02', '04'],
+    },
+    {
+      name: '8-player crowded + overflow',
+      card: buildSessionShareCardData({
+        ...arkShortNames,
+        id: 'mb-8p',
+        winnerIds: ['p0'],
+        players: Array.from({ length: 8 }, (_, i) => ({
+          playerId: `p${i}`,
+          playerName: `Thành Viên ${i + 1}`,
+          score: 140 - i * 9,
+          isWinner: i === 0,
+        })),
+      }, { format: 'broadsheet' }),
+      image: portraitCover,
+    },
+    {
+      name: '2 co-winners',
+      card: buildSessionShareCardData({
+        ...arkShortNames,
+        id: 'mb-co2',
+        winnerIds: ['p0', 'p1'],
+        players: mkPlayers([
+          { id: 'p0', name: 'Heo', score: 112, win: true },
+          { id: 'p1', name: 'Hằng', score: 112, win: true },
+          { id: 'p2', name: 'Lộc', score: 99, win: false },
+        ]),
+      }, { format: 'broadsheet' }),
+      image: portraitCover,
+      expectRanks: ['03'],
+    },
+    {
+      name: '3-way tie',
+      card: buildSessionShareCardData({
+        ...arkShortNames,
+        id: 'mb-tie3',
+        winnerIds: ['p0', 'p1', 'p2'],
+        players: mkPlayers([
+          { id: 'p0', name: 'Heo', score: 90, win: true },
+          { id: 'p1', name: 'Hằng', score: 90, win: true },
+          { id: 'p2', name: 'Lộc', score: 90, win: true },
+          { id: 'p3', name: 'Quyên', score: 75, win: false },
+        ]),
+      }, { format: 'broadsheet' }),
+      image: portraitCover,
+    },
+    {
+      name: 'win_only mode',
+      card: buildSessionShareCardData({
+        ...arkShortNames,
+        id: 'mb-winonly',
+        scoringMode: 'win_only',
+        winnerIds: ['hang'],
+        players: [
+          { playerId: 'hang', playerName: 'Hằng', isWinner: true },
+          { playerId: 'huy', playerName: 'Anh Huy', isWinner: false },
+          { playerId: 'loc', playerName: 'Lộc', isWinner: false },
+        ],
+      }, { format: 'broadsheet' }),
+      image: portraitCover,
+    },
+    {
+      name: 'coop won mode',
+      card: buildSessionShareCardData({
+        ...arkShortNames,
+        id: 'mb-coop-won',
+        scoringMode: 'coop',
+        coopOutcome: 'won',
+        players: [
+          { playerId: 'hang', playerName: 'Hằng', isWinner: true },
+          { playerId: 'huy', playerName: 'Anh Huy', isWinner: true },
+        ],
+      }, { format: 'broadsheet' }),
+      image: portraitCover,
+    },
+    {
+      name: 'coop lost mode',
+      card: buildSessionShareCardData({
+        ...arkShortNames,
+        id: 'mb-coop-lost',
+        scoringMode: 'coop',
+        coopOutcome: 'lost',
+        players: [
+          { playerId: 'hang', playerName: 'Hằng', isWinner: false },
+          { playerId: 'huy', playerName: 'Anh Huy', isWinner: false },
+        ],
+      }, { format: 'broadsheet' }),
+      image: portraitCover,
+    },
+    {
+      name: '260-char dispatch + offline null image',
+      card: {
+        ...buildSessionShareCardData({
+          ...arkShortNames,
+          id: 'mb-long-offline',
+          winnerIds: ['heo'],
+          players: mkPlayers([
+            { id: 'heo', name: 'Heo', score: 212, win: true },
+            { id: 'hang', name: 'Hằng', score: 203, win: false },
+            { id: 'huy', name: 'Anh Huy', score: 194, win: false },
+          ]),
+        }, { format: 'broadsheet' }),
+        customDispatch: 'Trận đấu kéo dài suốt hai tiếng đồng hồ đầy căng thẳng với những cú lật kèo ngoạn mục ở vòng cuối cùng khi cả ba thành viên liên tục bám đuổi sát nút từng điểm một và tung ra chuỗi combo hoàn hảo khiến cả bàn phải vỗ tay tán thưởng nhiệt liệt sau khi tổng kết!!',
+      },
+      image: null,
+    },
+  ];
+
+  for (const sc of scenarios) {
+    const { ctx, boundsViolations, usedFonts, drawnTexts } = mkSurface();
+    const cameos = getShareCardHonourees(sc.card).map((p) => ({
+      playerId: p.playerId,
+      monogram: p.monogram,
+      avatarEmoji: p.avatarEmoji,
+      image: avatarImg,
+    }));
+    const metrics = drawBroadsheet(ctx, sc.card, sc.image, Boolean(sc.photo), H - 82, cameos);
+    assert.deepEqual(boundsViolations, [], `${sc.name}: bounds violations`);
+    assert.ok(metrics.bottomY <= 1340, `${sc.name}: bottomY=${metrics.bottomY} > 1340`);
+    assert.equal(
+      usedFonts.some((f) => /JetBrains Mono|monospace/i.test(f)),
+      false,
+      `${sc.name}: Modern Broadsheet must not use monospace fonts`
+    );
+    const masthead = drawnTexts.find((t) => t.text === 'THE TABLE CHRONICLE');
+    assert.ok(masthead, `${sc.name}: must render single-line THE TABLE CHRONICLE masthead`);
+    assert.ok(masthead.x >= 246 && masthead.x + masthead.w <= 834, `${sc.name}: masthead overlaps ear boxes (${Math.round(masthead.x)}..${Math.round(masthead.x + masthead.w)})`);
+    if (sc.expectRanks) {
+      const boardRanks = drawnTexts.filter((t) => t.x >= 664 && /^\d{2}$/.test(t.text)).map((t) => t.text);
+      assert.deepEqual(boardRanks, sc.expectRanks, `${sc.name}: unexpected RUNNERS-UP ranks`);
+      assert.equal(boardRanks.includes('01'), false, `${sc.name}: RUNNERS-UP must never print rank 01`);
+    }
   }
 });

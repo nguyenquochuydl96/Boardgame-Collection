@@ -853,7 +853,10 @@ test('Editorial Day Digest styles (Magazine, Poster, Blueprint) satisfy strict g
   assert.equal(normalizeDayDigestStyle('magazine'), 'magazine');
   const legacyCard = buildDayDigestData('2026-12-07', twoRematch, { players: PLAYERS, style: 'poster' });
   assert.equal(legacyCard?.style, 'newspaper');
-  assert.equal(drawDayDigestByStyle(createInstrumentedCanvasContext().ctx, legacyCard!, { tablePhoto: null, covers: [] }), undefined);
+  const legacyMetrics = drawDayDigestByStyle(createInstrumentedCanvasContext().ctx, legacyCard!, { tablePhoto: null, covers: [] });
+  assert.ok(legacyMetrics);
+  assert.equal(legacyMetrics.style, 'newspaper');
+  assert.ok(legacyMetrics.bottomY <= 1340);
 
   const threeGames = [
     ...twoRematch,
@@ -1158,4 +1161,120 @@ test('dayDigest Euro/Nature day prioritizes override/theme tracks at trackSeed=0
     seen12.add(d.musicKey);
   }
   assert.equal(seen12.size, 12);
+});
+
+test('Modern Broadsheet Day Digest Newspaper satisfies strict geometry, anti-+1-more rule, zero-monospace, and all edge cases', () => {
+  const coverPortrait = { naturalWidth: 680, naturalHeight: 960 } as unknown as HTMLImageElement;
+  const coverSquare = { naturalWidth: 800, naturalHeight: 800 } as unknown as HTMLImageElement;
+  const photoWide = { naturalWidth: 1600, naturalHeight: 1100 } as unknown as HTMLImageElement;
+  const makeMockCovers = (count: number) =>
+    Array.from({ length: count }, (_, idx) => ({
+      gameName: `Game ${idx + 1}`,
+      image: idx % 2 === 0 ? coverPortrait : coverSquare,
+    }));
+
+  const mkDay = (count: number, opts: { date?: string; extra?: Partial<PlaySession> } = {}) =>
+    Array.from({ length: count }, (_, i) =>
+      makeSession(`nb-${count}-${i}`, `gm-${i % 5}`, `Boardgame Chronicle ${i + 1}`, opts.date ?? '2026-12-18', [
+        { playerId: 'p1', playerName: 'Hằng', score: 100 + i, isWinner: true },
+        { playerId: 'p2', playerName: 'Huy', score: 94 + i, isWinner: false },
+      ], {
+        durationMinutes: 50,
+        location: 'Lafam Boardgame Café',
+        createdAt: `${opts.date ?? '2026-12-18'}T${String(10 + i).padStart(2, '0')}:00:00Z`,
+        ...opts.extra,
+      })
+    );
+
+  const coMvpSessions = [
+    makeSession('ncm1', 'g1', 'Cascadia', '2026-12-12', [
+      { playerId: 'p1', playerName: 'Hằng', score: 94, isWinner: true },
+      { playerId: 'p2', playerName: 'Huy', score: 88, isWinner: false },
+    ]),
+    makeSession('ncm2', 'g2', 'Azul', '2026-12-12', [
+      { playerId: 'p2', playerName: 'Huy', score: 71, isWinner: true },
+      { playerId: 'p1', playerName: 'Hằng', score: 69, isWinner: false },
+    ]),
+  ];
+
+  const threeWayTieSessions = [
+    makeSession('ntw1', 'g1', 'Scout', '2026-12-13', [
+      { playerId: 'p1', playerName: 'Hằng', score: 30, isWinner: true },
+      { playerId: 'p2', playerName: 'Huy', score: 25, isWinner: false },
+    ]),
+    makeSession('ntw2', 'g2', 'Sushi Go', '2026-12-13', [
+      { playerId: 'p2', playerName: 'Huy', score: 42, isWinner: true },
+      { playerId: 'p3', playerName: 'Minh Khôi', score: 38, isWinner: false },
+    ]),
+    makeSession('ntw3', 'g3', '6 Nimmt!', '2026-12-13', [
+      { playerId: 'p3', playerName: 'Minh Khôi', score: 12, isWinner: true },
+      { playerId: 'p1', playerName: 'Hằng', score: 24, isWinner: false },
+    ]),
+  ];
+
+  const coopSessions = [
+    makeSession('nco1', 'gc1', 'Spirit Island', '2026-12-11', [
+      { playerId: 'p1', playerName: 'Hằng', isWinner: true },
+      { playerId: 'p2', playerName: 'Huy', isWinner: true },
+    ], { scoringMode: 'coop', coopOutcome: 'won', durationMinutes: 110 }),
+    makeSession('nco2', 'gc2', 'Slay the Spire', '2026-12-11', [
+      { playerId: 'p1', playerName: 'Hằng', isWinner: true },
+      { playerId: 'p2', playerName: 'Huy', isWinner: true },
+    ], { scoringMode: 'coop', coopOutcome: 'won', durationMinutes: 95 }),
+  ];
+
+  const photoSessions = [
+    makeSession('nph1', 'g1', 'Dune: Imperium – Uprising', '2026-12-14', [
+      { playerId: 'p1', playerName: 'Hằng', score: 11, isWinner: true },
+      { playerId: 'p2', playerName: 'Huy', score: 9, isWinner: false },
+    ], { photos: ['https://example.com/table.jpg'], durationMinutes: 120 }),
+    makeSession('nph2', 'g2', 'Lost Ruins of Arnak', '2026-12-14', [
+      { playerId: 'p2', playerName: 'Huy', score: 78, isWinner: true },
+      { playerId: 'p1', playerName: 'Hằng', score: 76, isWinner: false },
+    ], { durationMinutes: 90 }),
+  ];
+
+  const scenarios: Array<{
+    name: string;
+    date: string;
+    sessions: PlaySession[];
+    options?: Parameters<typeof buildDayDigestData>[2];
+    assets: { tablePhoto: HTMLImageElement | null; covers: Array<{ gameName: string; image: HTMLImageElement | null }> };
+    expectDisplay?: [number, number];
+  }> = [
+    { name: '1 cover', date: '2026-12-18', sessions: mkDay(2), assets: { tablePhoto: null, covers: makeMockCovers(1) } },
+    { name: '2 covers', date: '2026-12-18', sessions: mkDay(2), assets: { tablePhoto: null, covers: makeMockCovers(2) } },
+    { name: '3 covers', date: '2026-12-18', sessions: mkDay(3), assets: { tablePhoto: null, covers: makeMockCovers(3) } },
+    { name: '4 covers', date: '2026-12-18', sessions: mkDay(4), assets: { tablePhoto: null, covers: makeMockCovers(4) } },
+    { name: '8-game day (8/0)', date: '2026-12-18', sessions: mkDay(8), assets: { tablePhoto: null, covers: makeMockCovers(4) }, expectDisplay: [8, 0] },
+    { name: '9-game day anti-+1 more (9/0)', date: '2026-12-18', sessions: mkDay(9), assets: { tablePhoto: null, covers: makeMockCovers(4) }, expectDisplay: [9, 0] },
+    { name: '8-game day with note anti-+1 more (8/0)', date: '2026-12-18', sessions: mkDay(8), options: { customClosingNote: 'Eight straight games at Lafam!' }, assets: { tablePhoto: null, covers: makeMockCovers(4) }, expectDisplay: [8, 0] },
+    { name: '12-game marathon (8/4)', date: '2026-12-18', sessions: mkDay(12), assets: { tablePhoto: null, covers: makeMockCovers(4) }, expectDisplay: [8, 4] },
+    { name: 'table photo mode', date: '2026-12-14', sessions: photoSessions, options: { visualMode: 'photo' }, assets: { tablePhoto: photoWide, covers: makeMockCovers(2) } },
+    { name: 'showMusic false', date: '2026-12-18', sessions: mkDay(3), options: { showMusic: false }, assets: { tablePhoto: null, covers: makeMockCovers(3) } },
+    { name: '140-char customClosingNote', date: '2026-12-18', sessions: mkDay(12), options: { customClosingNote: 'C'.repeat(140), showMusic: true }, assets: { tablePhoto: null, covers: makeMockCovers(4) }, expectDisplay: [7, 5] },
+    { name: '2 co-mvps', date: '2026-12-12', sessions: coMvpSessions, assets: { tablePhoto: null, covers: makeMockCovers(2) } },
+    { name: '3-way tie', date: '2026-12-13', sessions: threeWayTieSessions, assets: { tablePhoto: null, covers: makeMockCovers(3) } },
+    { name: 'all co-op', date: '2026-12-11', sessions: coopSessions, assets: { tablePhoto: null, covers: makeMockCovers(2) } },
+    { name: 'offline fallback', date: '2026-12-18', sessions: mkDay(5), assets: { tablePhoto: null, covers: [] } },
+  ];
+
+  for (const sc of scenarios) {
+    const data = buildDayDigestData(sc.date, sc.sessions, { players: PLAYERS, style: 'newspaper', ...sc.options });
+    assert.ok(data, `${sc.name}: expected data`);
+    const mock = createInstrumentedCanvasContext();
+    const metrics = drawDayDigest(mock.ctx, data, sc.assets);
+    assert.deepEqual(mock.violations, [], `${sc.name}: violations`);
+    assert.equal(metrics.style, 'newspaper');
+    assert.ok(metrics.bottomY <= 1340, `${sc.name}: bottomY=${metrics.bottomY} > 1340`);
+    assert.equal(
+      mock.usedFonts.some((f) => /JetBrains Mono|monospace/i.test(f)),
+      false,
+      `${sc.name}: Modern Broadsheet must not use monospace fonts`
+    );
+    if (sc.expectDisplay) {
+      assert.equal(metrics.displayedLineupCount, sc.expectDisplay[0], `${sc.name}: displayedLineupCount`);
+      assert.equal(metrics.displayedOverflowCount, sc.expectDisplay[1], `${sc.name}: displayedOverflowCount`);
+    }
+  }
 });

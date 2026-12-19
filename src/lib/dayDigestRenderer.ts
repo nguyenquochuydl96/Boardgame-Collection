@@ -1,39 +1,36 @@
 import { normalizeDayDigestStyle, type DayDigestData } from './dayDigestCard';
-import {
-  W,
-  H,
-  M,
-  INNER,
-  PAPER,
-  INK,
-  RED,
-  GREEN,
-  FACE,
-  TEXT,
-  LABEL,
-  NAMEPLATE,
-  type Ink,
-  type Type,
-  type,
-  set,
-  line,
-  lines,
-  rule,
-  pair,
-  width,
-  fit,
-  wrap,
-  safeLeading,
-  newsprint,
-  readyFonts,
-  diamond,
-  die,
-  truncateCanvasText,
-} from './shareCardPrint';
-import { engravedMusic } from './shareCardOrnaments';
+import { W, H, type Ink } from './shareCardPrint';
 import { loadCanvasImageSafe } from './shareCardRenderer';
-import { readyEditorialFonts } from './shareCardEditorial';
 import {
+  BROADSHEET_COLORS,
+  BROADSHEET_CONTENT_W,
+  BROADSHEET_FOOTER_TOP_Y,
+  BROADSHEET_PAD_X,
+  BROADSHEET_RIGHT,
+  BROADSHEET_SANS,
+  BROADSHEET_SERIF,
+  drawBroadsheetMasthead,
+  drawBroadsheetSoundtrackFooter,
+  drawFullBleedCover,
+  drawRule,
+  edDrawLine,
+  edDrawLines,
+  edFit,
+  edFont,
+  edMeasureBox,
+  edMeasureLines,
+  edTruncate,
+  edWidth,
+  edWrap,
+  readyEditorialFonts,
+  type BoxRect,
+  type EdFont,
+} from './shareCardEditorial';
+import {
+  buildDayDigestMetrics,
+  buildMvpCameos,
+  drawDayMvpAvatarGroup,
+  resolveDayVisualKind,
   type DayDigestLayoutMetrics,
   type DayDigestRenderAssets,
 } from './dayDigestEditorial';
@@ -41,508 +38,408 @@ import { drawDayDigestMagazine } from './dayDigestMagazine';
 
 export type { DayDigestRenderAssets };
 
-const CENTER = W / 2;
-
-function measureVerticalRows(c: Ink, rows: string[], t: Type, top: number, bottom: number) {
-  set(c, t);
-  const first = c.measureText(rows[0] || '');
-  const last = c.measureText(rows.at(-1) || '');
-  const ascent = Math.max(first.actualBoundingBoxAscent, t.size * 0.72);
-  const descent = Math.max(last.actualBoundingBoxDescent, t.size * 0.2);
-  const step = safeLeading(c, rows, t, Math.ceil(t.size * 1.12));
-  const depth = ascent + Math.max(0, rows.length - 1) * step + descent;
-  return { ascent, step, depth, firstBaseline: top + (bottom - top - depth) / 2 + ascent };
-}
-
-function drawDigestMasthead(c: Ink, d: DayDigestData): number {
-  const kickerLabel = 'Play-Day Digest · Day Edition';
-  const kicker = type(22, 600, TEXT, true);
-  const half = width(c, kickerLabel, kicker) / 2 + 16;
-  const sideW = Math.max(16, CENTER - half - M);
-  pair(c, M, 31, sideW);
-  pair(c, CENTER + half, 31, sideW);
-  const labelInk = measureVerticalRows(c, [kickerLabel], kicker, 22, 45);
-  line(c, kickerLabel, CENTER, labelInk.firstBaseline - kicker.size * 0.94, kicker, 'center', RED);
-
-  const [left, right] = NAMEPLATE;
-  const gutter = 76;
-  const title = fit(c, left + right, INNER - gutter - 12, type(65, 900, FACE), 38);
-  const crest = CENTER + (width(c, left, title) - width(c, right, title)) / 2;
-  set(c, title);
-  const m = c.measureText(left + right);
-  const cy = 83;
-  const top = cy + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2 - title.size * 0.94;
-  line(c, left, crest - gutter / 2, top, title, 'right');
-  line(c, right, crest + gutter / 2, top, title);
-  die(c, crest, cy - 1, 22);
-
-  rule(c, M, 127, W - M, 127, 1.8);
-  const datelineTop = 127;
-  const datelineBottom = 168;
-  let chosen = type(25, 600);
-  let rows = wrap(c, d.datelineText, INNER, chosen, true);
-  for (let size = 25; size >= 12; size -= 1) {
-    const candidate = type(size, 600);
-    const candidateRows = wrap(c, d.datelineText, INNER, candidate, true);
-    const measured = measureVerticalRows(c, candidateRows, candidate, datelineTop, datelineBottom);
-    if (measured.depth <= datelineBottom - datelineTop - 8 || size === 12) {
-      chosen = candidate;
-      rows = candidateRows;
-      break;
-    }
-  }
-  const measured = measureVerticalRows(c, rows, chosen, datelineTop, datelineBottom);
-  lines(c, rows, CENTER, measured.firstBaseline - chosen.size * 0.94, chosen, measured.step, 'center');
-  rule(c, M, datelineBottom, W - M, datelineBottom);
-  return datelineBottom;
-}
-
-function drawDigestHeadline(c: Ink, d: DayDigestData, top: number): number {
-  let ht = type(54, 700, FACE);
-  let hRows = wrap(c, d.headline, INNER - 16, ht, true);
-  while (hRows.length > 2 && ht.size > 32) {
-    ht = { ...ht, size: ht.size - 2 };
-    hRows = wrap(c, d.headline, INNER - 16, ht, true);
-  }
-  if (hRows.length > 2) {
-    hRows = [hRows[0], truncateCanvasText(c, hRows.slice(1).join(' '), INNER - 16, ht)];
-  }
-  const hLeading = safeLeading(c, hRows, ht, Math.ceil(ht.size * 1.16));
-  let y = top;
-  lines(c, hRows, CENTER, y, ht, hLeading, 'center');
-  y += hRows.length * hLeading + 8;
-
-  let ct = type(27, 600, TEXT, true);
-  let cRows = wrap(c, d.commentary, INNER - 28, ct, true);
-  while (cRows.length > 3 && ct.size > 19) {
-    ct = { ...ct, size: ct.size - 1 };
-    cRows = wrap(c, d.commentary, INNER - 28, ct, true);
-  }
-  if (cRows.length > 3) {
-    cRows = [cRows[0], cRows[1], truncateCanvasText(c, cRows.slice(2).join(' '), INNER - 28, ct)];
-  }
-  const cLeading = safeLeading(c, cRows, ct, Math.ceil(ct.size * 1.24));
-  lines(c, cRows, CENTER, y, ct, cLeading, 'center');
-  const fold = y + cRows.length * cLeading + 10;
-  pair(c, M, fold, INNER);
-  return fold + 18;
-}
-
-function drawSectionHeader(c: Ink, title: string, x: number, y: number, w: number): number {
-  const font = fit(c, title, w - 24, type(22, 700, LABEL), 15);
-  set(c, font);
-  const m = c.measureText(title);
-  const asc = Math.max(m.actualBoundingBoxAscent, font.size * 0.78);
-  const desc = Math.max(m.actualBoundingBoxDescent, font.size * 0.2);
-  const h = Math.ceil(asc + desc + 4);
-  line(c, title, x, y + asc - font.size * 0.94, font, 'left', INK);
-  const start = width(c, title, font) + 14;
-  if (start < w - 12) {
-    const mid = y + h * 0.52;
-    rule(c, x + start, mid, x + w, mid, 1.2);
-    diamond(c, x + w - 3, mid, 3.2);
-  }
-  return h;
-}
-
-function drawAwardCard(
+function drawCoverCell(
   c: Ink,
-  box: DayDigestData['mvpBox'],
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  accentColor = RED
-) {
-  const cx = x + w / 2;
-  const labelFont = fit(c, box.label, w - 40, type(20, 700, LABEL), 14);
-  const labelText = truncateCanvasText(c, box.label, w - 40, labelFont);
-  const labelW = width(c, labelText, labelFont);
-
-  const valFont = fit(c, box.value, w - 20, type(36, 700, FACE), 21);
-  const valText = truncateCanvasText(c, box.value, w - 20, valFont);
-
-  const subFont = box.subtext ? fit(c, box.subtext, w - 20, type(22, 600, TEXT, true), 15) : null;
-  const subText = box.subtext && subFont ? truncateCanvasText(c, box.subtext, w - 20, subFont) : '';
-
-  const totalTextH = labelFont.size + 10 + valFont.size + (subFont ? 8 + subFont.size : 0);
-  let curY = y + Math.max(4, (h - totalTextH) / 2);
-
-  line(c, labelText, cx, curY, labelFont, 'center', accentColor);
-  const diamondY = curY + labelFont.size * 0.56;
-  const dOff = labelW / 2 + 11;
-  if (dOff + 4 <= w / 2) {
-    diamond(c, cx - dOff, diamondY, 2.8, accentColor);
-    diamond(c, cx + dOff, diamondY, 2.8, accentColor);
-  }
-  curY += labelFont.size + 10;
-
-  line(c, valText, cx, curY, valFont, 'center', INK);
-  curY += valFont.size + 8;
-
-  if (subFont && subText) {
-    line(c, subText, cx, curY, subFont, 'center', INK);
-  }
-}
-
-function drawCenterVisual(
-  c: Ink,
-  d: DayDigestData,
-  assets: DayDigestRenderAssets,
-  x: number,
-  y: number,
-  w: number,
-  h: number
-) {
-  if (h < 70) return;
-
-  // 1. Table Photo Mode (when enabled & image loaded successfully)
-  if (d.visualMode === 'photo' && assets.tablePhoto) {
-    const img = assets.tablePhoto;
-    const caption =
-      d.dayPhotos.length > 1
-        ? `Table memory (${d.selectedPhotoIndex + 1} of ${d.dayPhotos.length})`
-        : 'Photo from the table.';
-    const capH = 30;
-    const availH = Math.max(60, h - capH - 14);
-    const naturalRatio = img.naturalWidth / Math.max(1, img.naturalHeight);
-    const targetRatio = Math.min(2.15, Math.max(1.25, naturalRatio));
-    let dw = Math.min(w - 16, availH * targetRatio);
-    let dh = Math.min(availH, dw / targetRatio);
-    if (dw > w - 16) {
-      dw = w - 16;
-      dh = Math.min(availH, dw / targetRatio);
-    }
-    const xx = x + (w - dw) / 2;
-    const yy = y + (h - capH - dh) / 2;
-
-    c.strokeStyle = INK;
-    c.lineWidth = 1;
-    c.strokeRect(xx - 6, yy - 6, dw + 12, dh + 12);
-    c.lineWidth = 1.8;
-    c.strokeRect(xx - 2, yy - 2, dw + 4, dh + 4);
-
-    // Central aspect-preserving crop (never stretched)
-    const scale = Math.max(dw / img.naturalWidth, dh / img.naturalHeight);
-    const sw = dw / scale;
-    const sh = dh / scale;
-    c.drawImage(
-      img,
-      (img.naturalWidth - sw) / 2,
-      (img.naturalHeight - sh) / 2,
-      sw,
-      sh,
-      xx,
-      yy,
-      dw,
-      dh
-    );
-
-    const capFont = fit(c, caption, w - 16, type(22, 500, TEXT, true), 15);
-    line(c, caption, x + w / 2, yy + dh + 10, capFont, 'center', INK);
-    return;
-  }
-
-  // 2. Game Cover Gallery (up to 4 unique boxes, aspect-preserving, never cropped)
-  const visibleCovers = assets.covers.slice(0, 4);
-  const loadedCovers = visibleCovers.filter((item) => item.image !== null);
-
-  if (loadedCovers.length > 0) {
-    const count = loadedCovers.length;
-    const gap = count >= 4 ? 22 : count === 3 ? 28 : 34;
-    const maxSlotW = Math.min(280, Math.floor((w - gap * (count - 1) - 16) / count));
-    const maxSlotH = Math.max(60, h - 18);
-
-    const measured = loadedCovers.map((item) => {
-      const img = item.image!;
-      const scale = Math.min(maxSlotW / img.naturalWidth, maxSlotH / img.naturalHeight);
-      const dw = Math.max(24, Math.round(img.naturalWidth * scale));
-      const dh = Math.max(24, Math.round(img.naturalHeight * scale));
-      return { img, dw, dh };
-    });
-
-    const totalRowW = measured.reduce((sum, item) => sum + item.dw, 0) + gap * (count - 1);
-    let curX = x + (w - totalRowW) / 2;
-
-    for (const item of measured) {
-      const yy = y + (h - item.dh) / 2;
-      c.strokeStyle = INK;
-      c.lineWidth = 1;
-      c.strokeRect(curX - 5, yy - 5, item.dw + 10, item.dh + 10);
-      c.lineWidth = 1.6;
-      c.strokeRect(curX - 1.5, yy - 1.5, item.dw + 3, item.dh + 3);
-      c.drawImage(item.img, curX, yy, item.dw, item.dh);
-      curX += item.dw + gap;
-    }
-    return;
-  }
-
-  // 3. 100% Offline Typographic Fallback Plaques (when images are missing/offline)
-  const fallbackGames = d.gameCovers.slice(0, 4);
-  if (fallbackGames.length === 0) return;
-  const count = fallbackGames.length;
-  const gap = 20;
-  const cardW = Math.min(230, Math.floor((w - gap * (count - 1) - 12) / count));
-  const cardH = Math.min(Math.max(96, h - 22), 188);
-  const totalW = cardW * count + gap * (count - 1);
-  let curX = x + (w - totalW) / 2;
-  const yy = y + (h - cardH) / 2;
-
-  for (const item of fallbackGames) {
-    c.fillStyle = PAPER;
-    c.fillRect(curX, yy, cardW, cardH);
-    c.strokeStyle = INK;
-    c.lineWidth = 1;
-    c.strokeRect(curX - 4, yy - 4, cardW + 8, cardH + 8);
-    c.lineWidth = 1.6;
-    c.strokeRect(curX, yy, cardW, cardH);
-
-    die(c, curX + cardW / 2, yy + 32, 13);
-    let titleFont = type(22, 700, FACE);
-    let titleRows = wrap(c, item.gameName, cardW - 22, titleFont, true);
-    while (titleRows.length > 3 && titleFont.size > 14) {
-      titleFont = { ...titleFont, size: titleFont.size - 1 };
-      titleRows = wrap(c, item.gameName, cardW - 22, titleFont, true);
-    }
-    if (titleRows.length > 3) {
-      titleRows = [
-        titleRows[0],
-        titleRows[1],
-        truncateCanvasText(c, titleRows.slice(2).join(' '), cardW - 22, titleFont),
-      ];
-    }
-    const leading = safeLeading(c, titleRows, titleFont, Math.ceil(titleFont.size * 1.18));
-    const blockH = titleRows.length * leading;
-    const textTop = yy + 56 + Math.max(0, (cardH - 64 - blockH) / 2);
-    lines(c, titleRows, curX + cardW / 2, textTop, titleFont, leading, 'center', INK);
-    curX += cardW + gap;
-  }
-}
-
-function drawDottedLeaders(c: Ink, startX: number, endX: number, baselineY: number) {
-  if (endX - startX < 18) return;
+  img: HTMLImageElement,
+  rect: BoxRect,
+  focalY: number,
+  borderWidth: number
+): void {
+  drawFullBleedCover(c, img, rect, focalY);
   c.save();
-  c.fillStyle = INK;
-  c.globalAlpha = 0.52;
-  const step = 9;
-  for (let px = Math.ceil(startX / step) * step; px < endX - 6; px += step) {
-    c.beginPath();
-    c.arc(px, baselineY - 3, 1.35, 0, 2 * Math.PI);
-    c.fill();
-  }
+  c.strokeStyle = BROADSHEET_COLORS.ruleDark;
+  c.lineWidth = borderWidth;
+  c.strokeRect(rect.x, rect.y, rect.w, rect.h);
   c.restore();
-}
-
-function drawMicroBarcode(c: Ink, code: string, rightX: number, topY: number, height: number): number {
-  const barCount = 26;
-  let seed = 7331;
-  for (let i = 0; i < code.length; i += 1) {
-    seed = (Math.imul(seed, 31) + code.charCodeAt(i)) >>> 0;
-  }
-  const widths: number[] = [];
-  let totalW = 0;
-  for (let i = 0; i < barCount; i += 1) {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    const bw = (seed & 3) === 0 ? 3 : (seed & 1) === 0 ? 2 : 1.2;
-    widths.push(bw);
-    totalW += bw + 2.2;
-  }
-  let x = rightX - totalW;
-  c.save();
-  c.fillStyle = INK;
-  c.globalAlpha = 0.78;
-  for (const bw of widths) {
-    c.fillRect(x, topY, bw, height);
-    x += bw + 2.2;
-  }
-  c.restore();
-  return totalW;
 }
 
 /**
- * Pure Canvas 2D drawing routine for Play-Day Digest (1080x1350).
- * Exported so unit tests can verify exact page-bounds safety across 2-game and 6+ game days.
+ * Pure Canvas 2D Modern Broadsheet renderer for Play-Day Digest (1080x1350).
+ * Exported so unit tests can verify exact page-bounds safety and anti-"+1 more" invariants.
  */
 export function drawDayDigest(
   c: Ink,
   d: DayDigestData,
   assets: DayDigestRenderAssets = { tablePhoto: null, covers: [] }
-) {
-  newsprint(c);
+): DayDigestLayoutMetrics {
+  // 1. Clean cream broadsheet paper (#F5F1E8)
+  c.fillStyle = BROADSHEET_COLORS.paper;
+  c.fillRect(0, 0, W, H);
 
-  // 1. Masthead + Headline
-  const mastheadBottom = drawDigestMasthead(c, d);
-  const bodyTop = drawDigestHeadline(c, d, mastheadBottom + 14);
-
-  // 2. Measure Footer Stack from Bottom Upward (guarantees zero overlap/overflow)
-  const footerBottom = H - 28;
-  const colophonH = 44;
-  const colophonTop = footerBottom - colophonH;
-
-  let cursorBottom = colophonTop - 12;
-
-  // Soundtrack 1-line strip
-  const soundtrackH = d.showMusic && d.musicTitle ? 50 : 0;
-  let soundtrackTop = cursorBottom;
-  if (soundtrackH > 0) {
-    soundtrackTop = cursorBottom - soundtrackH;
-    cursorBottom = soundtrackTop - 10;
-  }
-
-  // Optional Custom Closing Note (up to 2 lines, full Vietnamese diacritics)
-  let noteRows: string[] = [];
-  let noteFont = type(24, 600, TEXT, true);
-  let noteLeading = 28;
-  let noteH = 0;
-  let noteTop = cursorBottom;
-  if (d.customClosingNote) {
-    const quotedNote = `“${d.customClosingNote}”`;
-    noteRows = wrap(c, quotedNote, INNER - 40, noteFont, true);
-    while (noteRows.length > 2 && noteFont.size > 17) {
-      noteFont = { ...noteFont, size: noteFont.size - 1 };
-      noteRows = wrap(c, quotedNote, INNER - 40, noteFont, true);
-    }
-    if (noteRows.length > 2) {
-      noteRows = [noteRows[0], truncateCanvasText(c, noteRows.slice(1).join(' '), INNER - 40, noteFont)];
-    }
-    noteLeading = safeLeading(c, noteRows, noteFont, Math.ceil(noteFont.size * 1.24));
-    noteH = noteRows.length * noteLeading + 8;
-    noteTop = cursorBottom - noteH;
-    cursorBottom = noteTop - 10;
-  }
-
-  // 3. Measure TABLE LINEUP block above footer
-  const rowCount = d.lineup.length;
-  const rowFontSize = rowCount >= 5 ? 27 : rowCount === 4 ? 29 : 31;
-  const rowStep = rowCount >= 5 ? 41 : rowCount === 4 ? 44 : 48;
-  const lineupHeaderH = 34;
-  const overflowH = d.overflowCount > 0 ? 32 : 0;
-  const lineupTotalH = lineupHeaderH + 10 + rowCount * rowStep + overflowH;
-  const lineupTop = cursorBottom - lineupTotalH;
-
-  // 4. Measure Parallel Award Boxes (MVP OF THE DAY | DAY HIGHLIGHT)
-  const awardH = 128;
-  const awardGapBelow = 22;
-  const awardTop = lineupTop - awardGapBelow - awardH;
-
-  // 5. Centerpiece Visual fills exact remaining vertical band [bodyTop, awardTop - 16]
-  const visualTop = bodyTop;
-  const visualH = Math.max(80, awardTop - visualTop - 16);
-  drawCenterVisual(c, d, assets, M, visualTop, INNER, visualH);
-
-  // 6. Draw Parallel Award Boxes
-  rule(c, M, awardTop, W - M, awardTop, 1.8);
-  const colW = (INNER - 24) / 2;
-  drawAwardCard(c, d.mvpBox, M, awardTop + 6, colW, awardH - 12, d.archetype === 'coop' ? GREEN : RED);
-  rule(c, CENTER, awardTop + 14, CENTER, awardTop + awardH - 14, 1.2);
-  drawAwardCard(c, d.highlightBox, CENTER + 12, awardTop + 6, colW, awardH - 12, RED);
-  rule(c, M, awardTop + awardH, W - M, awardTop + awardH, 1.8);
-
-  // 7. Draw TABLE LINEUP (strictly 1 line per game, safe truncation for long Vietnamese names)
-  let ly = lineupTop;
-  ly += drawSectionHeader(c, 'TABLE LINEUP', M, ly, INNER) + 10;
-
-  const gameFont = type(rowFontSize, 700, TEXT);
-  const winnerFont = type(rowFontSize - 2, 600, TEXT);
-  const summaryFont = type(rowFontSize - 3, 500, TEXT, true);
-
-  d.lineup.forEach((item, index) => {
-    const numPrefix = `${index + 1}. `;
-    const rightSummary = item.summaryLabel ? ` · ${item.summaryLabel}` : '';
-    const maxRightW = INNER * 0.45;
-    const summaryW = rightSummary ? width(c, rightSummary, summaryFont) : 0;
-    const maxWinnerW = Math.max(70, maxRightW - summaryW);
-    const fittedWinner = truncateCanvasText(c, item.winnerLabel, maxWinnerW, winnerFont);
-    const winnerW = width(c, fittedWinner, winnerFont);
-    const totalRightW = winnerW + summaryW;
-
-    const maxLeftW = Math.max(120, INNER - totalRightW - 34);
-    const numW = width(c, numPrefix, gameFont);
-    const fittedGame = truncateCanvasText(c, item.gameName, Math.max(80, maxLeftW - numW), gameFont);
-    const leftText = `${numPrefix}${fittedGame}`;
-    const leftW = width(c, leftText, gameFont);
-
-    const baselineY = ly + gameFont.size * 0.94;
-    line(c, leftText, M, ly, gameFont, 'left', INK);
-
-    const rightStartX = W - M - totalRightW;
-    drawDottedLeaders(c, M + leftW + 10, rightStartX - 10, baselineY);
-
-    const winnerColor = item.isCoop
-      ? item.winnerLabel === 'Co-op Won'
-        ? GREEN
-        : RED
-      : INK;
-    line(c, fittedWinner, rightStartX, baselineY - winnerFont.size * 0.94, winnerFont, 'left', winnerColor);
-    if (rightSummary) {
-      line(
-        c,
-        rightSummary,
-        rightStartX + winnerW,
-        baselineY - summaryFont.size * 0.94,
-        summaryFont,
-        'left',
-        INK
-      );
-    }
-
-    ly += rowStep;
+  // 2. Shared single-line masthead + ear boxes + double rule
+  const masthead = drawBroadsheetMasthead(c, {
+    leftLine1: 'PLAY-DAY DIGEST',
+    leftLine2: d.dateFormatted.toUpperCase(),
+    rightLine1: [`${d.totalGames} PLAY${d.totalGames === 1 ? '' : 'S'}`, d.durationFormatted]
+      .filter(Boolean)
+      .join(' · ')
+      .toUpperCase(),
+    rightLine2: [d.primaryLocation, `${d.uniquePlayersCount} PLAYERS`]
+      .filter(Boolean)
+      .join(' · ')
+      .toUpperCase(),
   });
 
-  if (d.overflowCount > 0) {
-    const moreText = `+${d.overflowCount} more ${d.overflowCount === 1 ? 'game' : 'games'} logged`;
-    const moreFont = type(22, 600, TEXT, true);
-    line(c, moreText, CENTER, ly + 2, moreFont, 'center', RED);
+  // 3. Full-width Headline (max 2 lines)
+  let y = masthead.headerBottomY + 20;
+  const headlineText = d.headline.trim();
+  let headSize = 56;
+  let headF = edFont(BROADSHEET_SERIF, headSize, 700);
+  let headRows = edWrap(c, headlineText, BROADSHEET_CONTENT_W, headF, { balanced: true });
+  while (headRows.length > 2 && headSize > 42) {
+    headSize -= 2;
+    headF = edFont(BROADSHEET_SERIF, headSize, 700);
+    headRows = edWrap(c, headlineText, BROADSHEET_CONTENT_W, headF, { balanced: true });
+  }
+  if (headRows.length > 2) {
+    while (headRows.length > 2 && headSize > 34) {
+      headSize -= 2;
+      headF = edFont(BROADSHEET_SERIF, headSize, 700);
+      headRows = edWrap(c, headlineText, BROADSHEET_CONTENT_W, headF, { balanced: true });
+    }
+    headRows = edWrap(c, headlineText, BROADSHEET_CONTENT_W, headF, { maxLines: 2 });
+  }
+  const headH = edDrawLines(c, headRows, BROADSHEET_PAD_X, y, headF, 'left', BROADSHEET_COLORS.ink, 1.10);
+  const headlineBottomY = y + headH;
+
+  // 4. Horizontal 3-Column Awards Ribbon
+  const ribbonY = headlineBottomY + 18;
+  const ribbonH = 108;
+  const ribbonBottom = ribbonY + ribbonH;
+  drawRule(c, BROADSHEET_PAD_X, ribbonY, BROADSHEET_RIGHT, ribbonY, BROADSHEET_COLORS.ruleDark, 1.5);
+  drawRule(c, BROADSHEET_PAD_X, ribbonBottom, BROADSHEET_RIGHT, ribbonBottom, BROADSHEET_COLORS.ruleDark, 1.5);
+  drawRule(c, 378, ribbonY + 12, 378, ribbonBottom - 12, BROADSHEET_COLORS.ruleLight, 1.2);
+  drawRule(c, 732, ribbonY + 12, 732, ribbonBottom - 12, BROADSHEET_COLORS.ruleLight, 1.2);
+
+  const ribbonLabelF = edFont(BROADSHEET_SANS, 12.5, 700, false, 0.06);
+  const ribbonMidY = ribbonY + Math.round(ribbonH / 2);
+
+  // Cell 1 — MVP OF THE DAY (x = 52, w = 316)
+  const mvpCameos = buildMvpCameos(d, assets);
+  let mvpTextX = 130;
+  if (mvpCameos.length === 1) {
+    const r = 37; // 74px diameter
+    drawDayMvpAvatarGroup(c, d, mvpCameos, BROADSHEET_PAD_X + r, ribbonMidY, r, {
+      ringColor: BROADSHEET_COLORS.ink,
+      ringWidth: 2,
+      bgColor: BROADSHEET_COLORS.plateBg,
+      textColor: '#FFFFFF',
+      badgeBg: BROADSHEET_COLORS.plateBg,
+      badgeText: BROADSHEET_COLORS.brick,
+    });
+    mvpTextX = BROADSHEET_PAD_X + r * 2 + 14;
+  } else if (mvpCameos.length === 2) {
+    const usedW = drawDayMvpAvatarGroup(c, d, mvpCameos, BROADSHEET_PAD_X + 47, ribbonMidY, 37, {
+      ringColor: BROADSHEET_COLORS.ink,
+      ringWidth: 2,
+      bgColor: BROADSHEET_COLORS.plateBg,
+      textColor: '#FFFFFF',
+      badgeBg: BROADSHEET_COLORS.plateBg,
+      badgeText: BROADSHEET_COLORS.brick,
+    });
+    mvpTextX = BROADSHEET_PAD_X + usedW + 12;
+  } else {
+    const r = 32; // 64px diameter
+    drawDayMvpAvatarGroup(c, d, [], BROADSHEET_PAD_X + r, ribbonMidY, r, {
+      ringColor: BROADSHEET_COLORS.ink,
+      ringWidth: 2,
+      bgColor: BROADSHEET_COLORS.plateBg,
+      textColor: BROADSHEET_COLORS.ink,
+      badgeBg: BROADSHEET_COLORS.plateBg,
+      badgeText: d.archetype === 'coop' ? '#1E5238' : BROADSHEET_COLORS.brick,
+    });
+    mvpTextX = BROADSHEET_PAD_X + r * 2 + 14;
+  }
+  const mvpTextW = Math.max(96, 368 - mvpTextX);
+  const mvpLbl = edTruncate(c, d.mvpBox.label.toUpperCase(), mvpTextW, ribbonLabelF);
+  const mvpValF = edFit(c, d.mvpBox.value, mvpTextW, edFont(BROADSHEET_SANS, 24, 700), 16);
+  const mvpVal = edTruncate(c, d.mvpBox.value, mvpTextW, mvpValF);
+  const mvpSubF = edFont(BROADSHEET_SANS, 15.5, 500);
+  const mvpSub = d.mvpBox.subtext ? edTruncate(c, d.mvpBox.subtext, mvpTextW, mvpSubF) : '';
+  const mvpBlockH =
+    edMeasureBox(c, mvpLbl, ribbonLabelF).height +
+    4 +
+    edMeasureBox(c, mvpVal, mvpValF).height +
+    (mvpSub ? 4 + edMeasureBox(c, mvpSub, mvpSubF).height : 0);
+  let my = Math.round(ribbonMidY - mvpBlockH / 2);
+  my += edDrawLine(c, mvpLbl, mvpTextX, my, ribbonLabelF, 'left', BROADSHEET_COLORS.brick) + 4;
+  my += edDrawLine(c, mvpVal, mvpTextX, my, mvpValF, 'left', BROADSHEET_COLORS.ink) + 4;
+  if (mvpSub) {
+    edDrawLine(c, mvpSub, mvpTextX, my, mvpSubF, 'left', BROADSHEET_COLORS.muted);
   }
 
-  // 8. Draw Custom Closing Note (if provided)
+  // Cell 2 — CLOSEST FINISH / HIGHLIGHT (x = 388, w = 334)
+  const hlX = 388;
+  const hlW = 334;
+  const hlLbl = edTruncate(c, d.highlightBox.label.toUpperCase(), hlW, ribbonLabelF);
+  let hlValF = edFont(BROADSHEET_SANS, 22, 700);
+  let hlValRows = edWrap(c, d.highlightBox.value, hlW, hlValF, { balanced: true });
+  if (hlValRows.length > 2) {
+    hlValF = edFont(BROADSHEET_SANS, 19, 700);
+    hlValRows = edWrap(c, d.highlightBox.value, hlW, hlValF, { maxLines: 2 });
+  }
+  const hlValM = edMeasureLines(c, hlValRows, hlValF, 1.18);
+  const hlSubF = edFont(BROADSHEET_SANS, 15.5, 500);
+  const hlSub = d.highlightBox.subtext ? edTruncate(c, d.highlightBox.subtext, hlW, hlSubF) : '';
+  const hlBlockH =
+    edMeasureBox(c, hlLbl, ribbonLabelF).height +
+    4 +
+    hlValM.height +
+    (hlSub ? 4 + edMeasureBox(c, hlSub, hlSubF).height : 0);
+  let hy = Math.round(ribbonMidY - hlBlockH / 2);
+  hy += edDrawLine(c, hlLbl, hlX, hy, ribbonLabelF, 'left', BROADSHEET_COLORS.brick) + 4;
+  hy += edDrawLines(c, hlValRows, hlX, hy, hlValF, 'left', BROADSHEET_COLORS.ink, 1.18) + 4;
+  if (hlSub) {
+    edDrawLine(c, hlSub, hlX, hy, hlSubF, 'left', BROADSHEET_COLORS.muted);
+  }
+
+  // Cell 3 — BY THE NUMBERS (x = 742, w = 286)
+  const numX = 742;
+  const numW = 286;
+  edDrawLine(c, 'BY THE NUMBERS', numX, ribbonY + 18, ribbonLabelF, 'left', BROADSHEET_COLORS.brick);
+  const stats = [
+    { value: String(d.totalGames), label: 'Plays' },
+    { value: String(d.uniqueGamesCount), label: 'Titles' },
+    { value: d.durationFormatted || '—', label: 'Time' },
+  ];
+  const statColW = numW / 3;
+  const statLabelF = edFont(BROADSHEET_SANS, 14, 500);
+  stats.forEach((st, idx) => {
+    const sx = Math.round(numX + idx * statColW);
+    const maxW = Math.floor(statColW - 8);
+    const sValF = edFit(c, st.value, maxW, edFont(BROADSHEET_SANS, 23, 700), 15);
+    const sDisp = edTruncate(c, st.value, maxW, sValF);
+    const vh = edDrawLine(c, sDisp, sx, ribbonY + 46, sValF, 'left', BROADSHEET_COLORS.ink);
+    edDrawLine(c, st.label, sx, ribbonY + 46 + vh + 3, statLabelF, 'left', BROADSHEET_COLORS.muted);
+  });
+
+  // 5. Asymmetric 59 / 41 Body (bodyTopY .. footerTopY - 22)
+  const footerTopY = BROADSHEET_FOOTER_TOP_Y;
+  const bodyTopY = ribbonBottom + 20;
+  const bodyBottomY = footerTopY - 22;
+  const dividerX = 636;
+  drawRule(c, dividerX, bodyTopY, dividerX, bodyBottomY, BROADSHEET_COLORS.ruleMid, 1.2);
+
+  // Left Column (x = 52, w = 564): Commentary + TABLE LINEUP + optional note
+  const leftX = BROADSHEET_PAD_X;
+  const leftW = 564;
+  const leftRight = leftX + leftW; // 616
+  let ly = bodyTopY;
+
+  const commText = (d.commentary || '').trim();
+  if (commText) {
+    let commF = edFont(BROADSHEET_SANS, 22, 600);
+    let commRows = edWrap(c, commText, leftW, commF, { balanced: true });
+    if (commRows.length > 3) {
+      commF = edFont(BROADSHEET_SANS, 20, 600);
+      commRows = edWrap(c, commText, leftW, commF, { maxLines: 3 });
+    }
+    const commH = edDrawLines(c, commRows, leftX, ly, commF, 'left', BROADSHEET_COLORS.ink, 1.34);
+    ly += commH + 22;
+  }
+
+  const sectionLabelF = edFont(BROADSHEET_SANS, 13.5, 700, false, 0.08);
+  ly += edDrawLine(c, 'TABLE LINEUP', leftX, ly, sectionLabelF, 'left', BROADSHEET_COLORS.brick) + 8;
+
+  // Anti-"+1 more" rule (matching Magazine)
+  const sourceLineup = d.fullLineup && d.fullLineup.length > 0 ? d.fullLineup : d.lineup;
+  const total = sourceLineup.length;
+  const cleanNote = d.customClosingNote?.trim() ?? '';
+  const hasNote = Boolean(cleanNote);
+  const baseLimit = hasNote ? 7 : 8;
+  const displayCount = total === baseLimit + 1 ? total : Math.min(total, baseLimit);
+  const overflow = Math.max(0, total - displayCount);
+
+  let noteRows: string[] = [];
+  let noteF: EdFont = edFont(BROADSHEET_SANS, 15, 500, true);
+  let noteReserveH = 0;
+  if (hasNote) {
+    const quoted = `“${cleanNote}”`;
+    noteRows = edWrap(c, quoted, leftW, noteF, { maxLines: 3 });
+    const nM = edMeasureLines(c, noteRows, noteF, 1.32);
+    noteReserveH = 14 + nM.height;
+  }
+  const overflowReserveH = overflow >= 2 ? 26 : 0;
+
+  const listBottomCeiling = bodyBottomY - noteReserveH - overflowReserveH;
+  const availListH = Math.max(120, listBottomCeiling - ly);
+  const rowH = Math.max(36, Math.min(54, Math.floor(availListH / Math.max(1, displayCount))));
+
+  const idxF = edFont(BROADSHEET_SANS, 15, 700);
+  const titleF = edFont(BROADSHEET_SANS, rowH <= 40 ? 16.5 : 17.5, 700);
+  const resultF = edFont(BROADSHEET_SANS, 15.5, 600);
+
+  sourceLineup.slice(0, displayCount).forEach((item, idx) => {
+    const rowTop = ly + idx * rowH;
+    const rowCy = rowTop + rowH / 2;
+
+    const idxStr = String(idx + 1).padStart(2, '0');
+    const idxBox = edMeasureBox(c, idxStr, idxF);
+    edDrawLine(c, idxStr, leftX, Math.round(rowCy - idxBox.height / 2), idxF, 'left', BROADSHEET_COLORS.indexMuted);
+
+    const rawResult = [item.winnerLabel, item.summaryLabel].filter(Boolean).join(' · ');
+    const resultDisp = edTruncate(c, rawResult, 240, resultF);
+    const resultW = Math.ceil(edWidth(c, resultDisp, resultF));
+    const resBox = edMeasureBox(c, resultDisp, resultF);
+    const resColor = item.isCoop
+      ? item.winnerLabel === 'Co-op Won'
+        ? '#1E5238'
+        : BROADSHEET_COLORS.brick
+      : BROADSHEET_COLORS.muted;
+    edDrawLine(c, resultDisp, leftRight, Math.round(rowCy - resBox.height / 2), resultF, 'right', resColor);
+
+    const nameX = leftX + 32;
+    const maxNameW = Math.max(100, leftRight - resultW - 14 - nameX);
+    const nameDisp = edTruncate(c, item.gameName, maxNameW, titleF);
+    const nameBox = edMeasureBox(c, nameDisp, titleF);
+    edDrawLine(c, nameDisp, nameX, Math.round(rowCy - nameBox.height / 2), titleF, 'left', BROADSHEET_COLORS.ink);
+
+    if (idx < displayCount - 1) {
+      drawRule(c, leftX, rowTop + rowH, leftRight, rowTop + rowH, BROADSHEET_COLORS.rowRule, 1);
+    }
+  });
+
+  let afterListY = ly + displayCount * rowH;
+  if (overflow >= 2) {
+    const overF = edFont(BROADSHEET_SANS, 14.5, 700, true);
+    const overText = `+${overflow} more games logged`;
+    afterListY += 6;
+    edDrawLine(c, overText, leftX, afterListY, overF, 'left', BROADSHEET_COLORS.brick);
+    afterListY += 20;
+  }
+
   if (noteRows.length > 0) {
-    rule(c, M + 120, noteTop - 5, W - M - 120, noteTop - 5, 0.9);
-    lines(c, noteRows, CENTER, noteTop + 4, noteFont, noteLeading, 'center', INK);
+    const nM = edMeasureLines(c, noteRows, noteF, 1.32);
+    const noteY = Math.min(bodyBottomY - nM.height, Math.max(afterListY + 12, bodyBottomY - nM.height));
+    if (noteY + nM.height <= bodyBottomY + 1) {
+      drawRule(c, leftX, noteY - 8, leftX + 72, noteY - 8, BROADSHEET_COLORS.ruleShort, 1.2);
+      edDrawLines(c, noteRows, leftX, noteY, noteF, 'left', BROADSHEET_COLORS.muted, 1.32);
+    }
   }
 
-  // 9. Draw 1-line Soundtrack Strip (when enabled)
-  if (soundtrackH > 0) {
-    rule(c, M, soundtrackTop, W - M, soundtrackTop, 1.2);
-    const midY = soundtrackTop + soundtrackH / 2 + 2;
-    const iconW = 42;
-    engravedMusic(c, M, midY, iconW, true);
+  // Right Column (x = 656, w = 372): ON THE TABLE visual panel
+  const rightX = 656;
+  const rightW = BROADSHEET_RIGHT - rightX; // 372
+  edDrawLine(c, 'ON THE TABLE', rightX, bodyTopY, sectionLabelF, 'left', BROADSHEET_COLORS.brick);
+  const visRect: BoxRect = {
+    x: rightX,
+    y: bodyTopY + 26,
+    w: rightW,
+    h: Math.max(260, bodyBottomY - (bodyTopY + 26)),
+  };
 
-    const trackStr = d.musicQuote
-      ? `“${d.musicQuote}” — ${d.musicArtist} (“${d.musicTitle}”)`
-      : `“${d.musicTitle}” — ${d.musicArtist}`;
-    const textMaxW = INNER - iconW - 14;
-    const tFont = fit(c, trackStr, textMaxW, type(24, 600, TEXT, true), 16);
-    const fittedTrack = truncateCanvasText(c, trackStr, textMaxW, tFont);
-    line(c, fittedTrack, M + iconW + 12, midY - tFont.size * 0.56, tFont, 'left', INK);
+  const visual = resolveDayVisualKind(d, assets);
+  const gap = 12;
+  if (visual.kind === 'photo' && visual.tablePhoto) {
+    drawCoverCell(c, visual.tablePhoto, visRect, 0.5, 2);
+  } else if (visual.loadedCovers.length >= 4) {
+    const cw = Math.floor((visRect.w - gap) / 2);
+    const ch = Math.floor((visRect.h - gap) / 2);
+    const cells: BoxRect[] = [
+      { x: visRect.x, y: visRect.y, w: cw, h: ch },
+      { x: visRect.x + cw + gap, y: visRect.y, w: visRect.w - cw - gap, h: ch },
+      { x: visRect.x, y: visRect.y + ch + gap, w: cw, h: visRect.h - ch - gap },
+      { x: visRect.x + cw + gap, y: visRect.y + ch + gap, w: visRect.w - cw - gap, h: visRect.h - ch - gap },
+    ];
+    cells.forEach((cell, idx) => drawCoverCell(c, visual.loadedCovers[idx].image, cell, 0.46, 1.5));
+  } else if (visual.loadedCovers.length === 3) {
+    const topH = Math.round((visRect.h - gap) * 0.48);
+    const botH = visRect.h - gap - topH;
+    const cw = Math.floor((visRect.w - gap) / 2);
+    drawCoverCell(c, visual.loadedCovers[0].image, { x: visRect.x, y: visRect.y, w: visRect.w, h: topH }, 0.46, 1.5);
+    drawCoverCell(c, visual.loadedCovers[1].image, { x: visRect.x, y: visRect.y + topH + gap, w: cw, h: botH }, 0.46, 1.5);
+    drawCoverCell(c, visual.loadedCovers[2].image, { x: visRect.x + cw + gap, y: visRect.y + topH + gap, w: visRect.w - cw - gap, h: botH }, 0.46, 1.5);
+  } else if (visual.loadedCovers.length === 2) {
+    const ch = Math.floor((visRect.h - gap) / 2);
+    drawCoverCell(c, visual.loadedCovers[0].image, { x: visRect.x, y: visRect.y, w: visRect.w, h: ch }, 0.46, 1.5);
+    drawCoverCell(c, visual.loadedCovers[1].image, { x: visRect.x, y: visRect.y + ch + gap, w: visRect.w, h: visRect.h - ch - gap }, 0.46, 1.5);
+  } else if (visual.loadedCovers.length === 1) {
+    drawCoverCell(c, visual.loadedCovers[0].image, visRect, 0.48, 2);
+  } else {
+    // Offline fallback index plaque
+    c.save();
+    c.fillStyle = BROADSHEET_COLORS.plateBg;
+    c.fillRect(visRect.x, visRect.y, visRect.w, visRect.h);
+    c.strokeStyle = BROADSHEET_COLORS.ruleDark;
+    c.lineWidth = 1.5;
+    c.strokeRect(visRect.x, visRect.y, visRect.w, visRect.h);
+    c.restore();
+
+    const uniqueTitles: string[] = [];
+    const seen = new Set<string>();
+    for (const item of sourceLineup) {
+      const key = item.gameName.trim().toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        uniqueTitles.push(item.gameName.trim());
+      }
+      if (uniqueTitles.length >= 8) break;
+    }
+
+    const pad = 24;
+    let oy = visRect.y + pad;
+    const oLabelF = edFont(BROADSHEET_SANS, 13, 700, false, 0.08);
+    oy += edDrawLine(c, 'TITLES PLAYED', visRect.x + pad, oy, oLabelF, 'left', BROADSHEET_COLORS.brick) + 18;
+    const oTitleF = edFont(BROADSHEET_SERIF, 20, 700);
+    const maxItemW = visRect.w - pad * 2;
+    const oStep = Math.max(36, Math.min(52, Math.floor((visRect.y + visRect.h - pad - oy) / Math.max(1, uniqueTitles.length))));
+    uniqueTitles.forEach((title, idx) => {
+      const disp = edTruncate(c, title, maxItemW, oTitleF);
+      const tBox = edMeasureBox(c, disp, oTitleF);
+      const cy = oy + idx * oStep + oStep / 2;
+      if (cy + tBox.height / 2 <= visRect.y + visRect.h - pad) {
+        edDrawLine(c, disp, visRect.x + pad, Math.round(cy - tBox.height / 2), oTitleF, 'left', BROADSHEET_COLORS.ink);
+        if (idx < uniqueTitles.length - 1) {
+          drawRule(c, visRect.x + pad, oy + (idx + 1) * oStep, visRect.x + visRect.w - pad, oy + (idx + 1) * oStep, BROADSHEET_COLORS.ruleLight, 1);
+        }
+      }
+    });
   }
 
-  // 10. Draw Footer Colophon & Local-Date Barcode
-  pair(c, M, colophonTop, INNER);
-  const colophonMidY = colophonTop + 16;
-  const barcodeW = drawMicroBarcode(c, d.issueCode, W - M, colophonTop + 13, 24);
-  const issueFont = fit(c, d.issueNumber, 220, type(19, 700, LABEL), 14);
-  line(c, d.issueNumber, W - M - barcodeW - 14, colophonMidY, issueFont, 'right', INK);
+  // 6. Shared Soundtrack Footer
+  const footer = drawBroadsheetSoundtrackFooter(c, {
+    showMusic: Boolean(d.showMusic && d.musicTitle?.trim()),
+    musicTitle: d.musicTitle,
+    musicArtist: d.musicArtist,
+    colophonFallback: `PLAY-DAY DIGEST · ${d.issueCode}`,
+    footerTopY,
+  });
 
-  const leftColophon = `PLAY-DAY DIGEST · ${d.dateFormatted.toUpperCase()}`;
-  const leftMaxW = Math.max(120, INNER - barcodeW - width(c, d.issueNumber, issueFont) - 36);
-  const leftFont = fit(c, leftColophon, leftMaxW, type(20, 700, LABEL), 14);
-  const fittedLeft = truncateCanvasText(c, leftColophon, leftMaxW, leftFont);
-  line(c, fittedLeft, M, colophonMidY, leftFont, 'left', INK);
+  return buildDayDigestMetrics(
+    'newspaper',
+    visual.kind,
+    [
+      { name: 'masthead', top: 40, bottom: masthead.headerBottomY, height: masthead.headerBottomY - 40 },
+      { name: 'headline', top: masthead.headerBottomY + 20, bottom: headlineBottomY, height: headlineBottomY - (masthead.headerBottomY + 20) },
+      { name: 'ribbon', top: ribbonY, bottom: ribbonBottom, height: ribbonH },
+      { name: 'body', top: bodyTopY, bottom: bodyBottomY, height: bodyBottomY - bodyTopY },
+      { name: 'footer', top: footer.top, bottom: footer.bottom, height: footer.bottom - footer.top },
+    ],
+    {},
+    { imageRect: visRect, frameRect: visRect },
+    {
+      mastheadWidth: masthead.mastheadWidth,
+      mastheadFontSize: masthead.mastheadFontSize,
+      headerBottomY: masthead.headerBottomY,
+    },
+    {
+      displayedLineupCount: displayCount,
+      displayedOverflowCount: overflow,
+    }
+  );
 }
 
 /**
  * Dispatches drawing by `d.style` (`newspaper` or `magazine`; legacy values normalize to `newspaper`)
- * and returns adaptive geometric metrics for the Magazine style.
+ * and returns adaptive geometric metrics for both styles.
  */
 export function drawDayDigestByStyle(
   c: Ink,
   d: DayDigestData,
   assets: DayDigestRenderAssets = { tablePhoto: null, covers: [] }
-): DayDigestLayoutMetrics | undefined {
+): DayDigestLayoutMetrics {
   if (normalizeDayDigestStyle(d.style) === 'magazine') return drawDayDigestMagazine(c, d, assets);
-  drawDayDigest(c, d, assets);
-  return undefined;
+  return drawDayDigest(c, d, assets);
 }
 
 /**
@@ -556,11 +453,10 @@ export async function renderDayDigestCard(d: DayDigestData): Promise<Blob> {
       : undefined;
 
   const coversToLoad = d.gameCovers.slice(0, 4);
-  const isEditorial = normalizeDayDigestStyle(d.style) === 'magazine';
-  const honoureesToLoad = isEditorial ? d.mvpHonourees.slice(0, 2) : [];
+  const honoureesToLoad = d.mvpHonourees.slice(0, 2);
 
   const [, tablePhoto, loadedCovers, loadedAvatars] = await Promise.all([
-    isEditorial ? readyEditorialFonts() : readyFonts(),
+    readyEditorialFonts(),
     selectedPhotoUrl ? loadCanvasImageSafe(selectedPhotoUrl, 4000).catch(() => null) : Promise.resolve(null),
     Promise.all(
       coversToLoad.map(async (item) => ({

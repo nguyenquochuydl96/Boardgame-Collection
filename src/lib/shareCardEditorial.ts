@@ -1,9 +1,9 @@
 import type { SessionShareCardData } from './shareCard';
-import { W, H, type Ink } from './shareCardPrint';
+import type { Ink } from './shareCardPrint';
 import type { Cameo } from './shareCardOrnaments';
 
-export const ED_W = W;
-export const ED_H = H;
+export const ED_W = 1080;
+export const ED_H = 1350;
 export const MAGAZINE_SESSION_HEADER_H = 198;
 export const MAGAZINE_DIGEST_HEADER_H = 208;
 
@@ -1528,9 +1528,199 @@ export function drawMagazineMasthead(
   };
 }
 
+export const BROADSHEET_SERIF = '"Playfair Display", "Merriweather", Georgia, serif';
+export const BROADSHEET_SANS = '"Plus Jakarta Sans", "Be Vietnam Pro", sans-serif';
+
+export const BROADSHEET_COLORS = {
+  paper: '#F5F1E8',
+  ink: '#1A1918',
+  inkSoft: '#2B2926',
+  muted: '#5A564F',
+  indexMuted: '#7A746A',
+  ruleDark: '#22201E',
+  ruleMid: '#9E9689',
+  ruleLight: '#C9C1B2',
+  ruleShort: '#B8B0A0',
+  rowRule: '#DFD8C9',
+  brick: '#B83A2A',
+  plateBg: '#ECE6D9',
+} as const;
+
+export const BROADSHEET_PAD_X = 52;
+export const BROADSHEET_CONTENT_W = ED_W - BROADSHEET_PAD_X * 2;
+export const BROADSHEET_RIGHT = ED_W - BROADSHEET_PAD_X;
+export const BROADSHEET_FOOTER_TOP_Y = 1248;
+
+function drawBroadsheetEarBox(
+  c: Ink,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  line1: string,
+  line2: string
+): void {
+  c.save();
+  c.strokeStyle = BROADSHEET_COLORS.ruleDark;
+  c.lineWidth = 1.5;
+  c.strokeRect(x, y, w, h);
+
+  const innerW = w - 20;
+  const cx = x + w / 2;
+  const l1 = line1.trim().toUpperCase();
+  const l2 = line2.trim().toUpperCase();
+  const rows = [l1, l2].filter(Boolean);
+
+  const fitted = rows.map((text) => {
+    const base = edFont(BROADSHEET_SANS, 13, 700, false, 0.04);
+    const f = edFit(c, text, innerW, base, 11);
+    const display = edTruncate(c, text, innerW, f);
+    const box = edMeasureBox(c, display, f);
+    return { display, f, h: box.height };
+  });
+
+  const gap = fitted.length > 1 ? 6 : 0;
+  const blockH = fitted.reduce((sum, r) => sum + r.h, 0) + gap;
+  let curY = y + Math.max(4, Math.round((h - blockH) / 2));
+  for (const row of fitted) {
+    edDrawLine(c, row.display, cx, curY, row.f, 'center', BROADSHEET_COLORS.ink);
+    curY += row.h + gap;
+  }
+  c.restore();
+}
+
+export function drawBroadsheetMasthead(
+  c: Ink,
+  options: {
+    leftLine1: string;
+    leftLine2: string;
+    rightLine1: string;
+    rightLine2: string;
+    wordmark?: string;
+  }
+): { headerBottomY: number; mastheadFontSize: number; mastheadWidth: number } {
+  const wordmark = options.wordmark ?? 'THE TABLE CHRONICLE';
+  const earY = 40;
+  const earW = 176;
+  const earH = 66;
+  const earBottom = earY + earH;
+  const earMidY = earY + earH / 2;
+
+  drawBroadsheetEarBox(c, BROADSHEET_PAD_X, earY, earW, earH, options.leftLine1, options.leftLine2);
+  drawBroadsheetEarBox(
+    c,
+    BROADSHEET_RIGHT - earW,
+    earY,
+    earW,
+    earH,
+    options.rightLine1,
+    options.rightLine2
+  );
+
+  // Strictly keep wordmark within x = 248..832 (20px clearance from both ear boxes)
+  const centerMinX = BROADSHEET_PAD_X + earW + 20;
+  const centerMaxX = BROADSHEET_RIGHT - earW - 20;
+  const maxMastW = centerMaxX - centerMinX;
+
+  let mastSize = 56;
+  let mastF = edFont(BROADSHEET_SERIF, mastSize, 800, false, 0);
+  let mastW = edWidth(c, wordmark, mastF);
+  while (mastW > maxMastW && mastSize > 36) {
+    mastSize -= 1;
+    mastF = edFont(BROADSHEET_SERIF, mastSize, 800, false, 0);
+    mastW = edWidth(c, wordmark, mastF);
+  }
+
+  c.save();
+  edSet(c, mastF);
+  const raw = c.measureText(wordmark);
+  const asc =
+    Number.isFinite(raw.actualBoundingBoxAscent) && raw.actualBoundingBoxAscent > 0
+      ? raw.actualBoundingBoxAscent
+      : mastSize * 0.72;
+  const desc =
+    Number.isFinite(raw.actualBoundingBoxDescent) && raw.actualBoundingBoxDescent >= 0
+      ? raw.actualBoundingBoxDescent
+      : mastSize * 0.18;
+  const baselineY = Math.round(earMidY + (asc - desc) / 2);
+  c.fillStyle = BROADSHEET_COLORS.ink;
+  c.textAlign = 'center';
+  c.textBaseline = 'alphabetic';
+  c.fillText(wordmark, ED_W / 2, baselineY);
+  c.restore();
+
+  // Broadsheet double rule: thick 3.5px + gap 3.5px + thin 1.2px
+  const ruleTopY = earBottom + 20;
+  c.save();
+  c.fillStyle = BROADSHEET_COLORS.ink;
+  c.fillRect(BROADSHEET_PAD_X, ruleTopY, BROADSHEET_CONTENT_W, 3.5);
+  c.restore();
+  drawRule(c, BROADSHEET_PAD_X, ruleTopY + 7.6, BROADSHEET_RIGHT, ruleTopY + 7.6, BROADSHEET_COLORS.ink, 1.2);
+
+  return {
+    headerBottomY: Math.round(ruleTopY + 9),
+    mastheadFontSize: mastSize,
+    mastheadWidth: Math.round(mastW),
+  };
+}
+
+export function drawBroadsheetSoundtrackFooter(
+  c: Ink,
+  options: {
+    showMusic: boolean;
+    musicTitle?: string;
+    musicArtist?: string;
+    colophonFallback: string;
+    footerTopY?: number;
+  }
+): { top: number; bottom: number } {
+  const footerTopY = options.footerTopY ?? BROADSHEET_FOOTER_TOP_Y;
+
+  // Inverted double rule: thin 1.2px + gap 3px + thick 3px
+  drawRule(c, BROADSHEET_PAD_X, footerTopY, BROADSHEET_RIGHT, footerTopY, BROADSHEET_COLORS.ink, 1.2);
+  c.save();
+  c.fillStyle = BROADSHEET_COLORS.ink;
+  c.fillRect(BROADSHEET_PAD_X, footerTopY + 3.6, BROADSHEET_CONTENT_W, 3);
+  c.restore();
+
+  const hasMusic = Boolean(options.showMusic && options.musicTitle?.trim());
+  if (hasMusic && options.musicTitle) {
+    const discR = 18;
+    const discCx = BROADSHEET_RIGHT - discR;
+    const discCy = footerTopY + 46;
+    drawVinylDisc(c, discCx, discCy, discR, BROADSHEET_COLORS.ink, BROADSHEET_COLORS.brick);
+
+    const maxTextW = discCx - discR - 22 - BROADSHEET_PAD_X;
+    const labelF = edFont(BROADSHEET_SANS, 13.5, 700, false, 0.08);
+    edDrawLine(c, 'SOUNDTRACK', BROADSHEET_PAD_X, footerTopY + 18, labelF, 'left', BROADSHEET_COLORS.brick);
+
+    const artist = options.musicArtist?.trim();
+    const rawTrack = artist ? `“${options.musicTitle.trim()}” — ${artist}` : `“${options.musicTitle.trim()}”`;
+    const trackF = edFit(c, rawTrack, maxTextW, edFont(BROADSHEET_SANS, 20, 600), 15);
+    const displayTrack = edTruncate(c, rawTrack, maxTextW, trackF);
+    const trackH = edDrawLine(c, displayTrack, BROADSHEET_PAD_X, footerTopY + 40, trackF, 'left', BROADSHEET_COLORS.ink);
+
+    return {
+      top: footerTopY,
+      bottom: Math.max(discCy + discR, footerTopY + 40 + trackH),
+    };
+  }
+
+  const colophon = options.colophonFallback.trim().toUpperCase();
+  const colF = edFit(c, colophon, BROADSHEET_CONTENT_W, edFont(BROADSHEET_SANS, 14, 700, false, 0.06), 11);
+  const displayCol = edTruncate(c, colophon, BROADSHEET_CONTENT_W, colF);
+  const colBox = edMeasureBox(c, displayCol, colF);
+  const colY = footerTopY + 28;
+  edDrawLine(c, displayCol, BROADSHEET_PAD_X, colY, colF, 'left', BROADSHEET_COLORS.muted);
+  return {
+    top: footerTopY,
+    bottom: colY + colBox.height,
+  };
+}
+
 let editorialFontsPromise: Promise<void> | null = null;
 
-/** Preload sans-serif & monospace fonts with full Vietnamese stacked diacritics without touching readyFonts(). */
+/** Preload sans-serif, serif & monospace fonts with full Vietnamese stacked diacritics without touching readyFonts(). */
 export async function readyEditorialFonts(): Promise<void> {
   if (typeof document === 'undefined' || !document.fonts) return;
   if (editorialFontsPromise) return editorialFontsPromise;
@@ -1545,6 +1735,10 @@ export async function readyEditorialFonts(): Promise<void> {
       });
     }
     const specs = [
+      '700 56px "Playfair Display"',
+      '800 56px "Playfair Display"',
+      'italic 500 24px "Playfair Display"',
+      'italic 600 24px "Playfair Display"',
       '700 84px "Montserrat"',
       '800 84px "Montserrat"',
       '800 144px "Montserrat"',
