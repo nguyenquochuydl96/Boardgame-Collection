@@ -1549,7 +1549,7 @@ export const BROADSHEET_COLORS = {
 export const BROADSHEET_PAD_X = 52;
 export const BROADSHEET_CONTENT_W = ED_W - BROADSHEET_PAD_X * 2;
 export const BROADSHEET_RIGHT = ED_W - BROADSHEET_PAD_X;
-export const BROADSHEET_FOOTER_TOP_Y = 1248;
+export const BROADSHEET_FOOTER_TOP_Y = 1236;
 
 function drawBroadsheetEarBox(
   c: Ink,
@@ -1596,16 +1596,56 @@ export function drawBroadsheetMasthead(
     leftLine2: string;
     rightLine1: string;
     rightLine2: string;
-    wordmark?: string;
   }
 ): { headerBottomY: number; mastheadFontSize: number; mastheadWidth: number } {
-  const wordmark = options.wordmark ?? 'THE TABLE CHRONICLE';
-  const earY = 40;
-  const earW = 176;
-  const earH = 66;
-  const earBottom = earY + earH;
-  const earMidY = earY + earH / 2;
+  const line1 = 'THE TABLE';
+  const line2 = 'CHRONICLE';
+  const earW = 188;
+  const earH = 76;
 
+  // Strictly clear both 188px ear boxes by >= 22px (x = 262..818 -> 556px max)
+  const centerMinX = BROADSHEET_PAD_X + earW + 22;
+  const centerMaxX = BROADSHEET_RIGHT - earW - 22;
+  const maxMastW = centerMaxX - centerMinX;
+
+  let mastSize = 66;
+  let mastF = edFont(BROADSHEET_SERIF, mastSize, 800, false, 0);
+  let w1 = edWidth(c, line1, mastF);
+  let w2 = edWidth(c, line2, mastF);
+  while (Math.max(w1, w2) > maxMastW && mastSize > 48) {
+    mastSize -= 1;
+    mastF = edFont(BROADSHEET_SERIF, mastSize, 800, false, 0);
+    w1 = edWidth(c, line1, mastF);
+    w2 = edWidth(c, line2, mastF);
+  }
+
+  c.save();
+  edSet(c, mastF);
+  const m1 = c.measureText(line1);
+  const m2 = c.measureText(line2);
+  const asc1 =
+    Number.isFinite(m1.actualBoundingBoxAscent) && m1.actualBoundingBoxAscent > 0
+      ? m1.actualBoundingBoxAscent
+      : mastSize * 0.72;
+  const desc2 =
+    Number.isFinite(m2.actualBoundingBoxDescent) && m2.actualBoundingBoxDescent >= 0
+      ? m2.actualBoundingBoxDescent
+      : mastSize * 0.16;
+  const topY = 42;
+  const lineStep = Math.round(mastSize * 0.98);
+  const baseline1 = topY + asc1;
+  const baseline2 = baseline1 + lineStep;
+  const line2InkBottom = Math.round(baseline2 + desc2);
+  const mastMidY = Math.round((topY + line2InkBottom) / 2);
+
+  c.fillStyle = BROADSHEET_COLORS.ink;
+  c.textAlign = 'center';
+  c.textBaseline = 'alphabetic';
+  c.fillText(line1, ED_W / 2, baseline1);
+  c.fillText(line2, ED_W / 2, baseline2);
+  c.restore();
+
+  const earY = Math.round(mastMidY - earH / 2);
   drawBroadsheetEarBox(c, BROADSHEET_PAD_X, earY, earW, earH, options.leftLine1, options.leftLine2);
   drawBroadsheetEarBox(
     c,
@@ -1617,50 +1657,18 @@ export function drawBroadsheetMasthead(
     options.rightLine2
   );
 
-  // Strictly keep wordmark within x = 248..832 (20px clearance from both ear boxes)
-  const centerMinX = BROADSHEET_PAD_X + earW + 20;
-  const centerMaxX = BROADSHEET_RIGHT - earW - 20;
-  const maxMastW = centerMaxX - centerMinX;
-
-  let mastSize = 56;
-  let mastF = edFont(BROADSHEET_SERIF, mastSize, 800, false, 0);
-  let mastW = edWidth(c, wordmark, mastF);
-  while (mastW > maxMastW && mastSize > 36) {
-    mastSize -= 1;
-    mastF = edFont(BROADSHEET_SERIF, mastSize, 800, false, 0);
-    mastW = edWidth(c, wordmark, mastF);
-  }
-
-  c.save();
-  edSet(c, mastF);
-  const raw = c.measureText(wordmark);
-  const asc =
-    Number.isFinite(raw.actualBoundingBoxAscent) && raw.actualBoundingBoxAscent > 0
-      ? raw.actualBoundingBoxAscent
-      : mastSize * 0.72;
-  const desc =
-    Number.isFinite(raw.actualBoundingBoxDescent) && raw.actualBoundingBoxDescent >= 0
-      ? raw.actualBoundingBoxDescent
-      : mastSize * 0.18;
-  const baselineY = Math.round(earMidY + (asc - desc) / 2);
-  c.fillStyle = BROADSHEET_COLORS.ink;
-  c.textAlign = 'center';
-  c.textBaseline = 'alphabetic';
-  c.fillText(wordmark, ED_W / 2, baselineY);
-  c.restore();
-
-  // Broadsheet double rule: thick 3.5px + gap 3.5px + thin 1.2px
-  const ruleTopY = earBottom + 20;
+  // Broadsheet double rule: thick 4px + gap 4px + thin 1.2px at y = 202
+  const ruleTopY = 202;
   c.save();
   c.fillStyle = BROADSHEET_COLORS.ink;
-  c.fillRect(BROADSHEET_PAD_X, ruleTopY, BROADSHEET_CONTENT_W, 3.5);
+  c.fillRect(BROADSHEET_PAD_X, ruleTopY, BROADSHEET_CONTENT_W, 4);
   c.restore();
-  drawRule(c, BROADSHEET_PAD_X, ruleTopY + 7.6, BROADSHEET_RIGHT, ruleTopY + 7.6, BROADSHEET_COLORS.ink, 1.2);
+  drawRule(c, BROADSHEET_PAD_X, ruleTopY + 8.6, BROADSHEET_RIGHT, ruleTopY + 8.6, BROADSHEET_COLORS.ink, 1.2);
 
   return {
-    headerBottomY: Math.round(ruleTopY + 9),
+    headerBottomY: 212,
     mastheadFontSize: mastSize,
-    mastheadWidth: Math.round(mastW),
+    mastheadWidth: Math.round(Math.max(w1, w2)),
   };
 }
 

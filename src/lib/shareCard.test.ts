@@ -3751,18 +3751,21 @@ test('Modern Broadsheet Session Newspaper satisfies strict geometry, zero-monosp
       false,
       `${sc.name}: Modern Broadsheet must not use monospace fonts`
     );
-    const masthead = drawnTexts.find((t) => t.text === 'THE TABLE CHRONICLE');
-    assert.ok(masthead, `${sc.name}: must render single-line THE TABLE CHRONICLE masthead`);
-    assert.ok(masthead.x >= 246 && masthead.x + masthead.w <= 834, `${sc.name}: masthead overlaps ear boxes (${Math.round(masthead.x)}..${Math.round(masthead.x + masthead.w)})`);
+    const mast1 = drawnTexts.find((t) => t.text === 'THE TABLE');
+    const mast2 = drawnTexts.find((t) => t.text === 'CHRONICLE');
+    assert.ok(mast1 && mast2, `${sc.name}: must render 2-line THE TABLE / CHRONICLE masthead`);
+    assert.ok(mast1.x >= 252 && mast1.x + mast1.w <= 828, `${sc.name}: masthead line 1 overlaps ear boxes`);
+    assert.ok(mast2.x >= 252 && mast2.x + mast2.w <= 828, `${sc.name}: masthead line 2 overlaps ear boxes`);
+    assert.ok((metrics.headerBottomY ?? 0) >= 200 && (metrics.headerBottomY ?? 0) <= 225, `${sc.name}: headerBottomY=${metrics.headerBottomY} out of 200..225`);
     if (sc.expectRanks) {
-      const boardRanks = drawnTexts.filter((t) => t.x >= 420 && t.y >= 480 && /^\d{2}$/.test(t.text)).map((t) => t.text);
+      const boardRanks = drawnTexts.filter((t) => t.x >= 442 && t.y >= 950 && /^\d{2}$/.test(t.text)).map((t) => t.text);
       assert.deepEqual(boardRanks, sc.expectRanks, `${sc.name}: unexpected RUNNERS-UP ranks`);
       assert.equal(boardRanks.includes('01'), false, `${sc.name}: RUNNERS-UP must never print rank 01`);
     }
   }
 });
 
-test('Modern Broadsheet Session Newspaper eliminates #EAE3D5 matte, matches exact cover aspect (0.70/1.00/1.25), removes duplicate PLAY #, and collapses !!', () => {
+test('Modern Broadsheet Session Newspaper matches mockup (Story LEFT | Cover RIGHT, flush Box-Score, zero #EDE7DA/#EAE3D5 boxes, no duplicate PLAY #)', () => {
   const mkSurface = () => {
     const boundsViolations: string[] = [];
     const fillColors: string[] = [];
@@ -3813,9 +3816,9 @@ test('Modern Broadsheet Session Newspaper eliminates #EAE3D5 matte, matches exac
   };
 
   const covers = [
-    { label: 'portrait 0.70', aspect: 0.70, img: { naturalWidth: 700, naturalHeight: 1000 } as HTMLImageElement },
-    { label: 'square 1.00', aspect: 1.00, img: { naturalWidth: 1000, naturalHeight: 1000 } as HTMLImageElement },
-    { label: 'landscape 1.25', aspect: 1.25, img: { naturalWidth: 1250, naturalHeight: 1000 } as HTMLImageElement },
+    { label: 'portrait 0.70', img: { naturalWidth: 700, naturalHeight: 1000 } as HTMLImageElement },
+    { label: 'square 1.00', img: { naturalWidth: 1000, naturalHeight: 1000 } as HTMLImageElement },
+    { label: 'landscape 1.25', img: { naturalWidth: 1250, naturalHeight: 1000 } as HTMLImageElement },
   ];
   const playerCounts = [2, 5, 8];
 
@@ -3839,25 +3842,23 @@ test('Modern Broadsheet Session Newspaper eliminates #EAE3D5 matte, matches exac
       const metrics = drawBroadsheet(ctx, card, cover.img, false, H - 82, []);
       assert.deepEqual(boundsViolations, [], `${cover.label}/${count}p: bounds violations`);
       assert.ok(metrics.bottomY <= 1340, `${cover.label}/${count}p: bottomY=${metrics.bottomY} > 1340`);
-      assert.equal(fillColors.includes('#EAE3D5'), false, `${cover.label}/${count}p: must NOT paint #EAE3D5 matte border`);
-      assert.equal(drawnTexts.filter((t) => t.text === 'MATCH BRIEF').length, 1, `${cover.label}/${count}p: must render MATCH BRIEF once`);
+      assert.ok((metrics.headerBottomY ?? 0) >= 200 && (metrics.headerBottomY ?? 0) <= 225, `${cover.label}/${count}p: headerBottomY=${metrics.headerBottomY}`);
+      assert.equal(fillColors.includes('#EAE3D5'), false, `${cover.label}/${count}p: must NOT paint #EAE3D5 matte`);
+      assert.equal(fillColors.includes('#EDE7DA'), false, `${cover.label}/${count}p: must NOT paint #EDE7DA box`);
       assert.ok(drawnTexts.filter((t) => /PLAY\s*#/i.test(t.text)).length <= 1, `${cover.label}/${count}p: must NOT duplicate PLAY #`);
       assert.equal(drawnTexts.some((t) => t.text.includes('AVG ') && t.x > 400), false, `${cover.label}/${count}p: right column must NOT repeat AVG`);
       assert.equal(drawnTexts.some((t) => t.text.includes('!!')), false, `${cover.label}/${count}p: headline must collapse trailing !!`);
       assert.ok(drawnTexts.some((t) => t.text.includes('206!')), `${cover.label}/${count}p: headline should keep single !`);
 
-      // Cover frame must tightly match true image aspect ratio (zero matte padding)
+      // Cover must sit on RIGHT side (photoX > storyX) and Box-Score must sit flush above footerTopY=1236
       assert.ok(metrics.coverAudit, `${cover.label}/${count}p: expected coverAudit`);
-      const frameAspect = metrics.coverAudit.frameRect.w / metrics.coverAudit.frameRect.h;
-      assert.ok(
-        Math.abs(frameAspect - cover.aspect) < 0.03,
-        `${cover.label}/${count}p: frameAspect=${frameAspect.toFixed(3)} != ${cover.aspect}`
-      );
+      assert.ok(metrics.coverAudit.frameRect.x > 400, `${cover.label}/${count}p: cover must be on RIGHT (x=${metrics.coverAudit.frameRect.x})`);
+      assert.ok(1236 - (metrics.heroBottomY ?? 0) <= 28, `${cover.label}/${count}p: boxScoreBottomY=${metrics.heroBottomY} too far above footer`);
       assert.ok(drawImageCalls.length >= 1 && drawImageCalls[0].length === 9, `${cover.label}/${count}p: expected full-bleed 9-arg cover drawImage`);
 
-      if (count >= 7) {
-        // 6+ runners must split across 2 columns inside right column
-        const rankNodes = drawnTexts.filter((t) => t.x >= 420 && t.y >= 480 && /^\d{2}$/.test(t.text));
+      if (count >= 6) {
+        // 5+ runners must split across 2 columns inside x=442..1028
+        const rankNodes = drawnTexts.filter((t) => t.x >= 442 && t.y >= 950 && /^\d{2}$/.test(t.text));
         assert.ok(rankNodes.some((n) => n.x < 720), `${cover.label}/${count}p: expected left runner column`);
         assert.ok(rankNodes.some((n) => n.x >= 720), `${cover.label}/${count}p: expected right runner column`);
       }
