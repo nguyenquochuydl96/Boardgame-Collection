@@ -1816,6 +1816,9 @@ export const VINTAGE_COLORS = {
 } as const;
 
 export const VINTAGE_FOOTER_TOP_Y = 1244;
+export const VINTAGE_PAD_X = 48;
+export const VINTAGE_CONTENT_W = ED_W - VINTAGE_PAD_X * 2;
+export const VINTAGE_RIGHT = ED_W - VINTAGE_PAD_X;
 
 /** Warm aged letterpress newsprint background with optional radial vignette and deterministic LCG paper grain. */
 export function drawVintageNewsprintPaper(c: Ink, w = ED_W, h = ED_H): void {
@@ -1883,8 +1886,8 @@ export function drawVintageBroadsheetMasthead(
   const title = 'The Table Chronicle';
   const maxTitleW = 940;
 
-  // Top accent rule (1.2px solid #221B15 at y = 32 across 52..1028)
-  drawRule(c, BROADSHEET_PAD_X, 32, BROADSHEET_RIGHT, 32, VINTAGE_COLORS.ink, 1.2);
+  // Top accent rule (1.2px solid #221B15 at y = 32 across 48..1032)
+  drawRule(c, VINTAGE_PAD_X, 32, VINTAGE_RIGHT, 32, VINTAGE_COLORS.ink, 1.2);
 
   let mastSize = 74;
   let mastF = edFont(VINTAGE_MASTHEAD, mastSize, 400, false, 0.04);
@@ -1919,9 +1922,9 @@ export function drawVintageBroadsheetMasthead(
   // Upper double rule at y = 128 (thick 3.5px + gap 3px + thin 1.2px)
   c.save();
   c.fillStyle = VINTAGE_COLORS.ink;
-  c.fillRect(BROADSHEET_PAD_X, 128, BROADSHEET_CONTENT_W, 3.5);
+  c.fillRect(VINTAGE_PAD_X, 128, VINTAGE_CONTENT_W, 3.5);
   c.restore();
-  drawRule(c, BROADSHEET_PAD_X, 135.1, BROADSHEET_RIGHT, 135.1, VINTAGE_COLORS.ink, 1.2);
+  drawRule(c, VINTAGE_PAD_X, 135.1, VINTAGE_RIGHT, 135.1, VINTAGE_COLORS.ink, 1.2);
 
   // Folio strip y = 136..170 (3 columns in upright Newsreader SemiBold uppercase, strictly non-overlapping)
   const centerStr = options.centerText.trim().toUpperCase();
@@ -1949,15 +1952,15 @@ export function drawVintageBroadsheetMasthead(
   const fBox = edMeasureBox(c, cDisp || lDisp || rDisp || 'A', folioF);
   const fTop = Math.round(folioMidY - fBox.height / 2);
 
-  if (lDisp) edDrawLine(c, lDisp, BROADSHEET_PAD_X, fTop, folioF, 'left', VINTAGE_COLORS.ink);
+  if (lDisp) edDrawLine(c, lDisp, VINTAGE_PAD_X, fTop, folioF, 'left', VINTAGE_COLORS.ink);
   if (cDisp) edDrawLine(c, cDisp, ED_W / 2, fTop, folioF, 'center', VINTAGE_COLORS.ink);
-  if (rDisp) edDrawLine(c, rDisp, BROADSHEET_RIGHT, fTop, folioF, 'right', VINTAGE_COLORS.ink);
+  if (rDisp) edDrawLine(c, rDisp, VINTAGE_RIGHT, fTop, folioF, 'right', VINTAGE_COLORS.ink);
 
   // Lower double rule at y = 172 (thin 1.2px + gap 3px + thick 3px)
-  drawRule(c, BROADSHEET_PAD_X, 172.6, BROADSHEET_RIGHT, 172.6, VINTAGE_COLORS.ink, 1.2);
+  drawRule(c, VINTAGE_PAD_X, 172.6, VINTAGE_RIGHT, 172.6, VINTAGE_COLORS.ink, 1.2);
   c.save();
   c.fillStyle = VINTAGE_COLORS.ink;
-  c.fillRect(BROADSHEET_PAD_X, 176.2, BROADSHEET_CONTENT_W, 3);
+  c.fillRect(VINTAGE_PAD_X, 176.2, VINTAGE_CONTENT_W, 3);
   c.restore();
 
   return {
@@ -2143,28 +2146,28 @@ export function drawVintageBroadsheetFooter(
   const footerTopY = options.footerTopY ?? VINTAGE_FOOTER_TOP_Y;
 
   // Inverted double rule: thin 1.2px + gap 3.5px + thick 3px
-  drawRule(c, BROADSHEET_PAD_X, footerTopY, BROADSHEET_RIGHT, footerTopY, VINTAGE_COLORS.ink, 1.2);
+  drawRule(c, VINTAGE_PAD_X, footerTopY, VINTAGE_RIGHT, footerTopY, VINTAGE_COLORS.ink, 1.2);
   c.save();
   c.fillStyle = VINTAGE_COLORS.ink;
-  c.fillRect(BROADSHEET_PAD_X, footerTopY + 4.1, BROADSHEET_CONTENT_W, 3);
+  c.fillRect(VINTAGE_PAD_X, footerTopY + 4.1, VINTAGE_CONTENT_W, 3);
   c.restore();
 
   const hasMusic = Boolean(options.showMusic && options.musicTitle?.trim());
   if (hasMusic && options.musicTitle) {
     const discR = 18;
-    const discCx = BROADSHEET_RIGHT - discR;
+    const discCx = VINTAGE_RIGHT - discR;
     const discCy = footerTopY + 46;
     drawVinylDisc(c, discCx, discCy, discR, VINTAGE_COLORS.ink, VINTAGE_COLORS.burgundy);
 
-    const maxTextW = discCx - discR - 22 - BROADSHEET_PAD_X;
+    const maxTextW = discCx - discR - 22 - VINTAGE_PAD_X;
     const labelF = edFont(VINTAGE_SERIF, 13.5, 700, false, 0.08);
-    edDrawLine(c, 'SOUNDTRACK', BROADSHEET_PAD_X, footerTopY + 18, labelF, 'left', VINTAGE_COLORS.burgundy);
+    edDrawLine(c, 'SOUNDTRACK', VINTAGE_PAD_X, footerTopY + 18, labelF, 'left', VINTAGE_COLORS.burgundy);
 
     const artist = options.musicArtist?.trim();
     const rawTrack = artist ? `“${options.musicTitle.trim()}” — ${artist}` : `“${options.musicTitle.trim()}”`;
     const trackF = edFit(c, rawTrack, maxTextW, edFont(VINTAGE_SERIF, 20, 600), 15);
     const displayTrack = edTruncate(c, rawTrack, maxTextW, trackF);
-    const trackH = edDrawLine(c, displayTrack, BROADSHEET_PAD_X, footerTopY + 40, trackF, 'left', VINTAGE_COLORS.ink);
+    const trackH = edDrawLine(c, displayTrack, VINTAGE_PAD_X, footerTopY + 40, trackF, 'left', VINTAGE_COLORS.ink);
 
     return {
       top: footerTopY,
@@ -2173,8 +2176,8 @@ export function drawVintageBroadsheetFooter(
   }
 
   const colophon = options.colophonFallback.trim();
-  const colF = edFit(c, colophon, BROADSHEET_CONTENT_W, edFont(VINTAGE_SERIF, 16, 500, true), 12);
-  const displayCol = edTruncate(c, colophon, BROADSHEET_CONTENT_W, colF);
+  const colF = edFit(c, colophon, VINTAGE_CONTENT_W, edFont(VINTAGE_SERIF, 16, 500, true), 12);
+  const displayCol = edTruncate(c, colophon, VINTAGE_CONTENT_W, colF);
   const colBox = edMeasureBox(c, displayCol, colF);
   const colY = footerTopY + 30;
   edDrawLine(c, displayCol, ED_W / 2, colY, colF, 'center', VINTAGE_COLORS.muted);
@@ -2182,6 +2185,255 @@ export function drawVintageBroadsheetFooter(
     top: footerTopY,
     bottom: colY + colBox.height,
   };
+}
+
+/** Wraps body copy cleanly around a top-left woodcut drop cap for the first `indentLines` rows. */
+export function edWrapDropCapText(
+  c: Ink,
+  text: string,
+  indentW: number,
+  fullW: number,
+  t: EdFont,
+  indentLines = 2
+): string[] {
+  const tokens = text.normalize('NFC').replace(/^\s+/, '').split(/\s+/).filter(Boolean);
+  if (!tokens.length) return [];
+  edSet(c, t);
+  const measure = (s: string) => c.measureText(s).width;
+  const rows: string[] = [];
+  let current = '';
+
+  const lineLimit = (lineIdx: number) => (lineIdx < indentLines ? indentW : fullW);
+
+  for (const token of tokens) {
+    const limit = lineLimit(rows.length);
+    if (!current) {
+      if (measure(token) <= limit) {
+        current = token;
+      } else {
+        let chunk = '';
+        for (const ch of Array.from(token)) {
+          const curLim = lineLimit(rows.length);
+          if (chunk && measure(chunk + ch) > curLim) {
+            rows.push(chunk);
+            chunk = '';
+          }
+          chunk += ch;
+        }
+        current = chunk;
+      }
+      continue;
+    }
+
+    const candidate = `${current} ${token}`;
+    if (measure(candidate) <= limit) {
+      current = candidate;
+    } else {
+      rows.push(current);
+      const nextLim = lineLimit(rows.length);
+      if (measure(token) <= nextLim) {
+        current = token;
+      } else {
+        let chunk = '';
+        for (const ch of Array.from(token)) {
+          const curLim = lineLimit(rows.length);
+          if (chunk && measure(chunk + ch) > curLim) {
+            rows.push(chunk);
+            chunk = '';
+          }
+          chunk += ch;
+        }
+        current = chunk;
+      }
+    }
+  }
+  if (current) rows.push(current);
+  return rows;
+}
+
+/**
+ * Draws (or dry-run measures with `measureOnly: true`) an upright Newsreader paragraph
+ * led by an inverted solid `#221B15` woodcut Drop Cap square.
+ */
+export function drawVintageDropCapParagraph(
+  c: Ink,
+  opts: {
+    text: string;
+    x: number;
+    y: number;
+    w: number;
+    boxSize: number;
+    capFontSize: number;
+    bodySize: number;
+    bodyMinSize?: number;
+    bodyWeight?: number;
+    leadingRatio?: number;
+    maxHeight?: number;
+    gap?: number;
+    color?: string;
+    measureOnly?: boolean;
+  }
+): number {
+  const clean = opts.text.trim();
+  if (!clean) return 0;
+
+  const chars = Array.from(clean);
+  const firstChar = chars[0];
+  const restText = chars.slice(1).join('');
+  const gap = opts.gap ?? 12;
+  const weight = opts.bodyWeight ?? 400;
+  const leadingRatio = opts.leadingRatio ?? 1.44;
+  const minSize = opts.bodyMinSize ?? 16.5;
+  const indentW = Math.max(120, opts.w - opts.boxSize - gap);
+
+  let bodyF = edFont(VINTAGE_SERIF, opts.bodySize, weight, false);
+  let indentLines = 2;
+  let wrapped: string[] = [];
+  let measured = { step: 28, ascent: 17, descent: 5, height: 0 };
+
+  for (let size = opts.bodySize; size >= minSize; size -= 0.5) {
+    bodyF = edFont(VINTAGE_SERIF, size, weight, false);
+    const approxStep = Math.ceil(size * leadingRatio);
+    indentLines = Math.max(2, Math.ceil((opts.boxSize + 4) / approxStep));
+    wrapped = edWrapDropCapText(c, restText, indentW, opts.w, bodyF, indentLines);
+    measured = edMeasureLines(c, wrapped, bodyF, leadingRatio);
+    if (!opts.maxHeight || Math.max(opts.boxSize, measured.height) <= opts.maxHeight) break;
+  }
+
+  if (opts.maxHeight && Math.max(opts.boxSize, measured.height) > opts.maxHeight && wrapped.length > 0) {
+    const maxFit = Math.max(1, Math.floor((opts.maxHeight - measured.descent) / Math.max(18, measured.step)));
+    if (wrapped.length > maxFit) {
+      const clamped = wrapped.slice(0, maxFit);
+      const lastLim = maxFit <= indentLines ? indentW : opts.w;
+      clamped[maxFit - 1] = edTruncate(c, wrapped.slice(maxFit - 1).join(' '), lastLim, bodyF);
+      wrapped = clamped;
+      measured = edMeasureLines(c, wrapped, bodyF, leadingRatio);
+    }
+  }
+
+  const totalH = Math.max(opts.boxSize, measured.height);
+  if (opts.measureOnly) return totalH;
+
+  c.save();
+  c.fillStyle = VINTAGE_COLORS.ink;
+  c.fillRect(opts.x, opts.y, opts.boxSize, opts.boxSize);
+  c.restore();
+
+  const dcF = edFont(VINTAGE_SERIF, opts.capFontSize, 700, false);
+  const dcBox = edMeasureBox(c, firstChar, dcF);
+  edDrawLine(
+    c,
+    firstChar,
+    opts.x + opts.boxSize / 2,
+    Math.round(opts.y + (opts.boxSize - dcBox.height) / 2),
+    dcF,
+    'center',
+    VINTAGE_COLORS.paper
+  );
+
+  if (wrapped.length > 0) {
+    const indentX = opts.x + opts.boxSize + gap;
+    edSet(c, bodyF);
+    c.fillStyle = opts.color ?? VINTAGE_COLORS.ink;
+    c.textAlign = 'left';
+    c.textBaseline = 'alphabetic';
+    wrapped.forEach((row, idx) => {
+      const rx = idx < indentLines ? indentX : opts.x;
+      c.fillText(row, rx, opts.y + measured.ascent + idx * measured.step);
+    });
+  }
+  return totalH;
+}
+
+export interface VintageDottedTableRow {
+  label: string;
+  value: string;
+  valueColor?: string;
+}
+
+/** Framed aged-newsprint table box with uppercase burgundy header and dotted-leader upright rows. */
+export function drawVintageDottedTableBox(
+  c: Ink,
+  opts: {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    title: string;
+    rightTag?: string;
+    rows: ReadonlyArray<VintageDottedTableRow>;
+    bgColor?: string;
+    topBarWidth?: number;
+    bottomRuleWidth?: number;
+    padX?: number;
+    padY?: number;
+    headerSize?: number;
+    rowFontSize?: number;
+  }
+): void {
+  if (opts.h < 60 || opts.w < 120) return;
+  const bg = opts.bgColor ?? VINTAGE_COLORS.panelBg;
+  const topW = opts.topBarWidth ?? 2.5;
+  const botW = opts.bottomRuleWidth ?? 1.2;
+  const padX = opts.padX ?? 16;
+  const padY = opts.padY ?? 14;
+  const innerLeft = opts.x + padX;
+  const innerRight = opts.x + opts.w - padX;
+  const innerW = Math.max(60, innerRight - innerLeft);
+
+  c.save();
+  c.fillStyle = bg;
+  c.fillRect(opts.x, opts.y, opts.w, opts.h);
+  c.fillStyle = VINTAGE_COLORS.ink;
+  c.fillRect(opts.x, opts.y, opts.w, topW);
+  c.restore();
+  drawRule(c, opts.x, opts.y + opts.h, opts.x + opts.w, opts.y + opts.h, VINTAGE_COLORS.ink, botW);
+
+  const headerF = edFont(VINTAGE_SERIF, opts.headerSize ?? 12.5, 700, false, 0.08);
+  const headerY = opts.y + padY;
+  edDrawLine(c, opts.title.toUpperCase(), innerLeft, headerY, headerF, 'left', VINTAGE_COLORS.burgundy);
+  if (opts.rightTag) {
+    const tagF = edFont(VINTAGE_SERIF, Math.max(11, (opts.headerSize ?? 12.5) - 0.5), 600, false, 0.05);
+    edDrawLine(c, opts.rightTag.toUpperCase(), innerRight, headerY, tagF, 'right', VINTAGE_COLORS.muted);
+  }
+  const dividerY = headerY + 21;
+  drawRule(c, innerLeft, dividerY, innerRight, dividerY, VINTAGE_COLORS.panelRule, 0.9);
+
+  const bodyTop = dividerY + 6;
+  const bodyBottom = opts.y + opts.h - Math.max(8, padY - 4);
+  const availH = Math.max(20, bodyBottom - bodyTop);
+  const visible = opts.rows.filter((r) => r.label.trim() && r.value.trim());
+  if (!visible.length) return;
+
+  const maxRows = Math.max(1, Math.min(visible.length, Math.floor(availH / 24)));
+  const shown = visible.slice(0, maxRows);
+  const rowStep = Math.min(38, Math.max(24, Math.floor(availH / shown.length)));
+  const startY = bodyTop + Math.max(0, Math.round((availH - rowStep * shown.length) / 2));
+
+  const baseSize = opts.rowFontSize ?? (rowStep <= 28 ? 15.5 : 17.5);
+  const labelF = edFont(VINTAGE_SERIF, baseSize, 500, false);
+  const valueF = edFont(VINTAGE_SERIF, baseSize, 700, false);
+
+  shown.forEach((row, idx) => {
+    const rowCy = startY + idx * rowStep + Math.round(rowStep / 2);
+    const valDisp = edTruncate(c, row.value, Math.floor(innerW * 0.56), valueF);
+    const valW = Math.ceil(edWidth(c, valDisp, valueF));
+    const maxLblW = Math.max(48, innerW - valW - 14);
+    const lblDisp = edTruncate(c, row.label, maxLblW, labelF);
+    const lblW = Math.ceil(edWidth(c, lblDisp, labelF));
+
+    const lBox = edMeasureBox(c, lblDisp, labelF);
+    const vBox = edMeasureBox(c, valDisp, valueF);
+    edDrawLine(c, lblDisp, innerLeft, Math.round(rowCy - lBox.height / 2), labelF, 'left', VINTAGE_COLORS.muted);
+    edDrawLine(c, valDisp, innerRight, Math.round(rowCy - vBox.height / 2), valueF, 'right', row.valueColor ?? VINTAGE_COLORS.ink);
+    drawVintageDottedLeader(
+      c,
+      innerLeft + lblW + 8,
+      innerRight - valW - 8,
+      rowCy + Math.round(lBox.height * 0.16),
+      VINTAGE_COLORS.ruleLight
+    );
+  });
 }
 
 /** 100% Newsreader circular portrait avatar with optional double engraved ink ring. */

@@ -1,11 +1,11 @@
 import type { SessionShareCardData, ShareCardFormat } from './shareCard';
 import type { Cameo } from './shareCardOrnaments';
 import {
-  BROADSHEET_CONTENT_W,
-  BROADSHEET_PAD_X,
-  BROADSHEET_RIGHT,
   VINTAGE_COLORS,
+  VINTAGE_CONTENT_W,
   VINTAGE_FOOTER_TOP_Y,
+  VINTAGE_PAD_X,
+  VINTAGE_RIGHT,
   VINTAGE_SERIF,
   buildLayoutMetrics,
   computeMatchVitals,
@@ -16,6 +16,8 @@ import {
   drawVintageBroadsheetMasthead,
   drawVintageCircularAvatar,
   drawVintageDottedLeader,
+  drawVintageDottedTableBox,
+  drawVintageDropCapParagraph,
   drawVintageNewsprintPaper,
   drawVintageRunnerAvatar,
   edDrawLine,
@@ -24,15 +26,15 @@ import {
   edFont,
   edMeasureBox,
   edMeasureLines,
-  edSet,
   edTruncate,
   edWidth,
   edWrap,
   partitionSharePlayers,
   type AdaptiveLayoutMetrics,
   type BoxRect,
-  type EdFont,
+  type PartitionedPlayers,
   type RunnerAvatarMap,
+  type VintageDottedTableRow,
 } from './shareCardEditorial';
 
 // Primitives in print pixels; no dependency on viewport, theme or device pixel ratio.
@@ -295,73 +297,304 @@ export function die(c: Ink,x: number,y: number,r: number) {
   c.fillStyle=INK; for(const [a,b,angle] of [[0,-.48,0],[-.65,-.08,.52],[-.28,.55,.52],[.23,.33,-.52],[.46,.2,-.52],[.26,.7,-.52],[.49,.57,-.52]]){c.beginPath();c.ellipse(a,b,.105,.075,angle,0,2*Math.PI);c.fill();} c.restore();
 }
 
-function wrapDropCapText(
-  c: Ink,
-  text: string,
-  indentW: number,
-  fullW: number,
-  t: EdFont,
-  indentLines = 2
-): string[] {
-  const tokens = text.normalize('NFC').replace(/^\s+/, '').split(/\s+/).filter(Boolean);
-  if (!tokens.length) return [];
-  edSet(c, t);
-  const measure = (s: string) => c.measureText(s).width;
-  const rows: string[] = [];
-  let current = '';
+const clampVintage = (val: number, min: number, max: number): number => Math.max(min, Math.min(max, val));
 
-  const lineLimit = (lineIdx: number) => (lineIdx < indentLines ? indentW : fullW);
+interface MarginSummary {
+  rightBadge: string;
+  ledgerValue: string;
+  isTieBreaker: boolean;
+}
 
-  for (const token of tokens) {
-    const limit = lineLimit(rows.length);
-    if (!current) {
-      if (measure(token) <= limit) {
-        current = token;
-      } else {
-        let chunk = '';
-        for (const ch of Array.from(token)) {
-          const curLim = lineLimit(rows.length);
-          if (chunk && measure(chunk + ch) > curLim) {
-            rows.push(chunk);
-            chunk = '';
-          }
-          chunk += ch;
-        }
-        current = chunk;
-      }
-      continue;
-    }
-
-    const candidate = `${current} ${token}`;
-    if (measure(candidate) <= limit) {
-      current = candidate;
-    } else {
-      rows.push(current);
-      const nextLim = lineLimit(rows.length);
-      if (measure(token) <= nextLim) {
-        current = token;
-      } else {
-        let chunk = '';
-        for (const ch of Array.from(token)) {
-          const curLim = lineLimit(rows.length);
-          if (chunk && measure(chunk + ch) > curLim) {
-            rows.push(chunk);
-            chunk = '';
-          }
-          chunk += ch;
-        }
-        current = chunk;
-      }
-    }
+function resolveWinnerMargin(d: SessionShareCardData, part: PartitionedPlayers): MarginSummary {
+  if (d.mode === 'coop') {
+    return {
+      rightBadge: d.coopOutcome === 'won' ? 'TEAM WIN' : 'TEAM LOSS',
+      ledgerValue: d.coopOutcome === 'won' ? 'Won' : 'Lost',
+      isTieBreaker: false,
+    };
   }
-  if (current) rows.push(current);
-  return rows;
+  if (d.mode === 'win_only') {
+    return {
+      rightBadge: part.heroWinners.length > 1 ? 'TIED 1ST' : 'VICTORY',
+      ledgerValue: part.heroWinners.length > 1 ? 'Shared' : 'Win Only',
+      isTieBreaker: false,
+    };
+  }
+  const all = d.leaderboard ?? [];
+  const winners = all.filter((p) => p.isWinner);
+  const runners = all.filter((p) => !p.isWinner);
+  if (winners.length >= 2) {
+    return {
+      rightBadge: winners.length >= 3 ? `${winners.length}-WAY TIE` : 'TIED 1ST',
+      ledgerValue: 'Shared',
+      isTieBreaker: false,
+    };
+  }
+  const wScore = winners[0]?.score;
+  const rScore = runners[0]?.score;
+  if (typeof wScore === 'number' && Number.isFinite(wScore) && typeof rScore === 'number' && Number.isFinite(rScore)) {
+    const diff = Math.abs(wScore - rScore);
+    if (diff === 0) {
+      return { rightBadge: 'TIE-BREAKER', ledgerValue: 'Tie-break', isTieBreaker: true };
+    }
+    return {
+      rightBadge: d.lowestScoreWins ? `-${diff} LOW` : `+${diff} AHEAD`,
+      ledgerValue: d.lowestScoreWins ? `-${diff} pts` : `+${diff} pts`,
+      isTieBreaker: false,
+    };
+  }
+  return { rightBadge: 'VICTORY', ledgerValue: '—', isTieBreaker: false };
+}
+
+function drawVintageWinnerPanel(
+  c: Ink,
+  d: SessionShareCardData,
+  part: PartitionedPlayers,
+  margin: MarginSummary,
+  x: number,
+  y: number,
+  w: number,
+  h: number
+): void {
+  const rightEdge = x + w;
+  c.save();
+  c.fillStyle = VINTAGE_COLORS.panelBg;
+  c.fillRect(x, y, w, h);
+  c.fillStyle = VINTAGE_COLORS.ink;
+  c.fillRect(x, y, w, 3.5);
+  c.restore();
+  drawRule(c, x, y + h, rightEdge, y + h, VINTAGE_COLORS.ink, 1.5);
+
+  const centerY = Math.round(y + h / 2 + 1);
+
+  if (part.heroKind === 'single_winner' && part.heroWinners.length === 1) {
+    const winner = part.heroWinners[0];
+    const splitX = x + 310; // left 310px | right 208px
+    drawRule(c, splitX, y + 18, splitX, y + h - 16, VINTAGE_COLORS.panelRule, 1);
+
+    const wR = 44; // 88px diameter ((44 + 1.5)*2 = 91 >= 90 legacy check)
+    drawVintageCircularAvatar(c, winner.cameo, x + 16 + wR, centerY, wR, {
+      ringColor: VINTAGE_COLORS.ink,
+      ringWidth: 2,
+      bgColor: VINTAGE_COLORS.ledgerBg,
+      textColor: VINTAGE_COLORS.ink,
+    });
+    const tx = x + 16 + wR * 2 + 14;
+    const tw = Math.max(92, splitX - 12 - tx);
+    const badgeF = edFont(VINTAGE_SERIF, 13, 700, false, 0.10);
+    const nameF = edFit(c, winner.playerName, tw, edFont(VINTAGE_SERIF, 34, 700), 22);
+    const nameDisp = edTruncate(c, winner.playerName, tw, nameF);
+    // Subtitle NEVER repeats the margin and NEVER repeats "Play #"
+    const rawSub = margin.isTieBreaker
+      ? 'Tie-breaker Winner'
+      : d.locationName
+        ? `Champion · ${d.locationName}`
+        : 'Table Champion';
+    const subF = edFont(VINTAGE_SERIF, 15.5, 400, true);
+    const subDisp = edTruncate(c, rawSub, tw, subF);
+    const bBox = edMeasureBox(c, part.heroBadge, badgeF);
+    const nBox = edMeasureBox(c, nameDisp, nameF);
+    const sBox = edMeasureBox(c, subDisp, subF);
+    const blockH = bBox.height + 5 + nBox.height + 5 + sBox.height;
+    let wy = Math.round(centerY - blockH / 2);
+    edDrawLine(c, part.heroBadge, tx, wy, badgeF, 'left', VINTAGE_COLORS.burgundy);
+    wy += bBox.height + 5;
+    edDrawLine(c, nameDisp, tx, wy, nameF, 'left', VINTAGE_COLORS.ink);
+    wy += nBox.height + 5;
+    edDrawLine(c, subDisp, tx, wy, subF, 'left', VINTAGE_COLORS.muted);
+
+    const rPaneCx = Math.round((splitX + rightEdge) / 2);
+    const rPaneMaxW = rightEdge - splitX - 18;
+    const tagF = edFit(c, margin.rightBadge, rPaneMaxW, edFont(VINTAGE_SERIF, 13.5, 700, false, 0.08), 11);
+    const tagDisp = edTruncate(c, margin.rightBadge, rPaneMaxW, tagF);
+    const tagBox = edMeasureBox(c, tagDisp, tagF);
+
+    if (winner.scoreFormatted) {
+      const unitF = edFont(VINTAGE_SERIF, 17, 700, false, 0.05);
+      const unitW = edWidth(c, 'PTS', unitF);
+      const scoreF = edFit(c, winner.scoreFormatted, Math.max(52, rPaneMaxW - unitW - 6), edFont(VINTAGE_SERIF, 52, 800), 34);
+      const scoreBox = edMeasureBox(c, winner.scoreFormatted, scoreF);
+      const rH = scoreBox.height + 8 + tagBox.height;
+      const ry = Math.round(centerY - rH / 2);
+      drawScoreWithUnit(c, winner.scoreFormatted, 'PTS', rPaneCx, ry, scoreF, unitF, 'center', VINTAGE_COLORS.burgundy, VINTAGE_COLORS.burgundy, 6);
+      edDrawLine(c, tagDisp, rPaneCx, ry + scoreBox.height + 8, tagF, 'center', VINTAGE_COLORS.ink);
+    } else {
+      const winF = edFont(VINTAGE_SERIF, 30, 800, false, 0.04);
+      const winBox = edMeasureBox(c, 'VICTORY', winF);
+      const rH = winBox.height + 8 + tagBox.height;
+      const ry = Math.round(centerY - rH / 2);
+      edDrawLine(c, 'VICTORY', rPaneCx, ry, winF, 'center', VINTAGE_COLORS.burgundy);
+      edDrawLine(c, tagDisp, rPaneCx, ry + winBox.height + 8, tagF, 'center', VINTAGE_COLORS.ink);
+    }
+    return;
+  }
+
+  if (part.heroKind === 'co_winners' && part.heroWinners.length >= 2) {
+    const badgeF = edFont(VINTAGE_SERIF, 13, 700, false, 0.12);
+    edDrawLine(c, 'CO-WINNERS · SHARED 1ST', x + w / 2, y + 18, badgeF, 'center', VINTAGE_COLORS.burgundy);
+    drawRule(c, x + 20, y + 40, rightEdge - 20, y + 40, VINTAGE_COLORS.panelRule, 0.8);
+    const coR = 25;
+    const startCoY = y + 49;
+    const coGap = 12;
+    part.heroWinners.slice(0, 2).forEach((wn, idx) => {
+      const rowCy = startCoY + coR + idx * (coR * 2 + coGap);
+      drawVintageCircularAvatar(c, wn.cameo, x + 20 + coR, rowCy, coR, {
+        ringColor: VINTAGE_COLORS.ink,
+        ringWidth: 2,
+        bgColor: VINTAGE_COLORS.ledgerBg,
+        textColor: VINTAGE_COLORS.ink,
+      });
+      const tx = x + 20 + coR * 2 + 16;
+      const tw = rightEdge - 20 - tx - 120;
+      const nF = edFit(c, wn.playerName, Math.max(96, tw), edFont(VINTAGE_SERIF, 27, 700), 18);
+      const nDisp = edTruncate(c, wn.playerName, Math.max(96, tw), nF);
+      const nBox = edMeasureBox(c, nDisp, nF);
+      edDrawLine(c, nDisp, tx, Math.round(rowCy - nBox.height / 2), nF, 'left', VINTAGE_COLORS.ink);
+      if (wn.scoreFormatted) {
+        const uF = edFont(VINTAGE_SERIF, 15, 700, false, 0.05);
+        const sF = edFont(VINTAGE_SERIF, 30, 800);
+        const sBox = edMeasureBox(c, wn.scoreFormatted, sF);
+        drawScoreWithUnit(c, wn.scoreFormatted, 'PTS', rightEdge - 20, Math.round(rowCy - sBox.height / 2), sF, uF, 'right', VINTAGE_COLORS.burgundy, VINTAGE_COLORS.burgundy, 6);
+      } else {
+        const wF = edFont(VINTAGE_SERIF, 18, 700, false, 0.06);
+        const wBox = edMeasureBox(c, 'WIN', wF);
+        edDrawLine(c, 'WIN', rightEdge - 20, Math.round(rowCy - wBox.height / 2), wF, 'right', VINTAGE_COLORS.burgundy);
+      }
+    });
+    return;
+  }
+
+  const splitX = x + 318;
+  drawRule(c, splitX, y + 18, splitX, y + h - 16, VINTAGE_COLORS.panelRule, 1);
+  const bR = 36;
+  const cx = x + 18 + bR;
+  const accent = d.mode === 'coop' && d.coopOutcome === 'won' ? VINTAGE_COLORS.coopGreen : VINTAGE_COLORS.burgundy;
+  c.save();
+  c.beginPath();
+  c.ellipse(cx, centerY, bR, bR, 0, 0, Math.PI * 2);
+  c.fillStyle = VINTAGE_COLORS.ledgerBg;
+  c.fill();
+  c.strokeStyle = VINTAGE_COLORS.ink;
+  c.lineWidth = 2;
+  c.stroke();
+  const badgeGlyph = d.mode === 'coop' ? 'CO' : part.heroKind === 'multi_tie' ? '=' : '★';
+  const glyphF = edFont(VINTAGE_SERIF, badgeGlyph.length > 1 ? 23 : 30, 700);
+  const gBox = edMeasureBox(c, badgeGlyph, glyphF);
+  edDrawLine(c, badgeGlyph, cx, Math.round(centerY - gBox.height / 2), glyphF, 'center', accent);
+  c.restore();
+
+  const tx = x + 18 + bR * 2 + 16;
+  const tw = Math.max(96, splitX - 12 - tx);
+  const badgeF = edFont(VINTAGE_SERIF, 13, 700, false, 0.09);
+  const mainText =
+    d.mode === 'coop'
+      ? d.coopOutcome === 'won'
+        ? 'Team Victory'
+        : 'Team Defeat'
+      : part.heroWinners.length > 1
+        ? 'Co-Winners'
+        : part.heroLeadShort || 'SHARED WIN';
+  const mainF = edFit(c, mainText, tw, edFont(VINTAGE_SERIF, 30, 700), 20);
+  const mainDisp = edTruncate(c, mainText, tw, mainF);
+  const subRaw = d.locationName || d.playerCountFormatted || 'Table Session';
+  const subF = edFont(VINTAGE_SERIF, 15.5, 400, true);
+  const subDisp = edTruncate(c, subRaw, tw, subF);
+  const bBox = edMeasureBox(c, part.heroBadge, badgeF);
+  const mBox = edMeasureBox(c, mainDisp, mainF);
+  const sBox = edMeasureBox(c, subDisp, subF);
+  const blockH = bBox.height + 5 + mBox.height + 5 + sBox.height;
+  let wy = Math.round(centerY - blockH / 2);
+  edDrawLine(c, edTruncate(c, part.heroBadge, tw, badgeF), tx, wy, badgeF, 'left', accent);
+  wy += bBox.height + 5;
+  edDrawLine(c, mainDisp, tx, wy, mainF, 'left', VINTAGE_COLORS.ink);
+  wy += mBox.height + 5;
+  edDrawLine(c, subDisp, tx, wy, subF, 'left', VINTAGE_COLORS.muted);
+
+  const rPaneCx = Math.round((splitX + rightEdge) / 2);
+  const rPaneMaxW = rightEdge - splitX - 18;
+  const rightMain = part.heroScoreFormatted ? part.heroScoreFormatted : d.mode === 'coop' ? (d.coopOutcome === 'won' ? 'WON' : 'LOST') : 'TIE';
+  const rightSub = part.heroScoreFormatted ? 'PTS' : margin.rightBadge;
+  const rScoreF = edFit(c, rightMain, rPaneMaxW, edFont(VINTAGE_SERIF, part.heroScoreFormatted ? 46 : 30, 800), 22);
+  const rScoreBox = edMeasureBox(c, rightMain, rScoreF);
+  const rSubF = edFont(VINTAGE_SERIF, 13, 700, false, 0.08);
+  const rSubDisp = edTruncate(c, rightSub, rPaneMaxW, rSubF);
+  const rSubBox = edMeasureBox(c, rSubDisp, rSubF);
+  const rH = rScoreBox.height + 6 + rSubBox.height;
+  const ry = Math.round(centerY - rH / 2);
+  edDrawLine(c, rightMain, rPaneCx, ry, rScoreF, 'center', accent);
+  edDrawLine(c, rSubDisp, rPaneCx, ry + rScoreBox.height + 6, rSubF, 'center', VINTAGE_COLORS.ink);
+}
+
+function drawVintagePullQuote(
+  c: Ink,
+  lines: readonly string[],
+  quoteF: ReturnType<typeof edFont>,
+  x: number,
+  y: number,
+  w: number
+): number {
+  if (!lines.length) return 0;
+  const qM = edMeasureLines(c, lines, quoteF, 1.30);
+  const padY = 10;
+  const totalH = padY * 2 + qM.height;
+  drawRule(c, x, y, x + w, y, VINTAGE_COLORS.panelRule, 0.9);
+  drawRule(c, x, y + totalH, x + w, y + totalH, VINTAGE_COLORS.panelRule, 0.9);
+  c.save();
+  c.fillStyle = VINTAGE_COLORS.burgundy;
+  c.fillRect(x, y + padY, 3.5, Math.max(20, qM.height));
+  c.restore();
+  edDrawLines(c, lines, x + 16, y + padY, quoteF, 'left', VINTAGE_COLORS.subInk, 1.30);
+  return totalH;
+}
+
+function drawArchiveBookplate(c: Ink, d: SessionShareCardData, dx: number, dy: number, w: number, h: number): void {
+  c.save();
+  c.fillStyle = VINTAGE_COLORS.panelBg;
+  c.fillRect(dx, dy, w, h);
+  c.strokeStyle = VINTAGE_COLORS.ink;
+  c.lineWidth = 1.5;
+  c.strokeRect(dx, dy, w, h);
+  c.restore();
+
+  const cx = dx + w / 2;
+  const cy = dy + h / 2;
+  const pKickF = edFont(VINTAGE_SERIF, 13.5, 700, false, 0.12);
+  const pTitleF = edFit(c, d.gameTitle, w - 52, edFont(VINTAGE_SERIF, 34, 700), 22);
+  const pTitleRows = edWrap(c, d.gameTitle, w - 52, pTitleF, { balanced: true, maxLines: 2 });
+  const pTitleM = edMeasureLines(c, pTitleRows, pTitleF, 1.15);
+  const pMeta = [d.locationName, d.dateFormatted].filter(Boolean).join(' · ');
+  const pMetaF = edFont(VINTAGE_SERIF, 15.5, 400, true);
+  const innerH = 28 + pTitleM.height + (pMeta ? 30 : 0);
+  let py = Math.round(cy - innerH / 2);
+  edDrawLine(c, 'EDITION ARCHIVE', cx, py, pKickF, 'center', VINTAGE_COLORS.burgundy);
+  py += 28;
+  edDrawLines(c, pTitleRows, cx, py, pTitleF, 'center', VINTAGE_COLORS.ink, 1.15);
+  py += pTitleM.height + 12;
+  if (pMeta) {
+    drawRule(c, dx + 68, py - 4, dx + w - 68, py - 4, VINTAGE_COLORS.divider, 1);
+    edDrawLine(c, edTruncate(c, pMeta, w - 52, pMetaF), cx, py + 6, pMetaF, 'center', VINTAGE_COLORS.muted);
+  }
+}
+
+function resolveModeLabel(d: SessionShareCardData): string {
+  if (d.mode === 'coop') return d.coopOutcome === 'won' ? 'Co-op Victory' : 'Co-op Defeat';
+  if (d.mode === 'win_only') return 'Win / Loss';
+  return d.lowestScoreWins ? 'Low Score Wins' : 'High Score Wins';
+}
+
+function resolveTopShareLabel(d: SessionShareCardData): string | null {
+  if (d.mode !== 'points' || !d.leaderboard?.length) return null;
+  const winner = d.leaderboard.find((p) => p.isWinner);
+  if (!winner || winner.score <= 0) return null;
+  const totalPos = d.leaderboard.reduce((sum, p) => sum + (Number.isFinite(p.score) && p.score > 0 ? p.score : 0), 0);
+  if (totalPos <= 0) return null;
+  return `${Math.round((winner.score / totalPos) * 100)}% of pts`;
 }
 
 /**
  * Pure Canvas 2D Authentic Vintage Letterpress Broadsheet renderer for Session Share Card (1080x1350).
- * Uses IM Fell English SC for the masthead and Newsreader exclusively for all remaining typography.
- * Keeps legacy primitives exported above intact for backwards compatibility and unit tests.
+ * Top-anchored, flush-bottom 2-branch layout eliminating dead space for both sparse (1–3p / Co-op)
+ * and dense (4–8+p) tables. Uses IM Fell English SC + Newsreader exclusively.
  */
 export function drawModernBroadsheet(
   c: Ink,
@@ -389,20 +622,20 @@ export function drawModernBroadsheet(
     rightText: rightFolio,
   });
 
-  // 3. Tier 1 — Centered Editorial Header (Kicker, Headline, Italic Subhead, Crisp Rule — NO diamond)
-  let y = masthead.headerBottomY + 24; // 208
+  // 3. Tier 1 — Compact Centered Editorial Header (y = 184 .. bodyRuleY)
+  let y = masthead.headerBottomY + 20; // 204
   const kickerRaw = [d.gameTitle?.toUpperCase(), d.calloutBadge?.toUpperCase()].filter(Boolean).join(' · ');
   const kickerF = edFont(VINTAGE_SERIF, 14.5, 700, false, 0.08);
   const kickerDisplay = edTruncate(c, kickerRaw, 960, kickerF);
   const kickerH = edDrawLine(c, kickerDisplay, W / 2, y, kickerF, 'center', VINTAGE_COLORS.burgundy);
-  y += Math.max(18, kickerH) + 8;
+  y += Math.max(18, kickerH) + 6;
 
   const headlineTopY = y;
   const headlineText = (d.customHeadline || d.headline || d.gameTitle || '').trim().replace(/!{2,}$/, '!');
-  let headF = edFont(VINTAGE_SERIF, 62, 700, false, 0);
+  let headF = edFont(VINTAGE_SERIF, 64, 700, false, 0);
   let headRows: string[] = [];
   let fittedSingle = false;
-  for (let s = 62; s >= 56; s -= 1) {
+  for (let s = 64; s >= 58; s -= 1) {
     const candidate = edFont(VINTAGE_SERIF, s, 700, false, 0);
     if (edWidth(c, headlineText, candidate) <= 960) {
       headF = candidate;
@@ -412,7 +645,7 @@ export function drawModernBroadsheet(
     }
   }
   if (!fittedSingle) {
-    let headSize = 54;
+    let headSize = 56;
     headF = edFont(VINTAGE_SERIF, headSize, 700, false, 0);
     headRows = edWrap(c, headlineText, 960, headF, { balanced: true });
     while (headRows.length > 2 && headSize > 42) {
@@ -441,500 +674,246 @@ export function drawModernBroadsheet(
   }
 
   const headlineBottomY = y;
-  y += 16;
-  drawRule(c, BROADSHEET_PAD_X, y, BROADSHEET_RIGHT, y, VINTAGE_COLORS.ink, 1.5);
-  const bodyTopY = y + 2;
-
-  // 4. Tier 3 (Pass 1) — Full-width RUNNERS-UP anchored flush above footer (1226)
+  const bodyRuleY = y + 16;
+  drawRule(c, VINTAGE_PAD_X, bodyRuleY, VINTAGE_RIGHT, bodyRuleY, VINTAGE_COLORS.ink, 1.5);
+  // STRICTLY top-anchored body (NO vertical centering float!)
+  const colTopY = bodyRuleY + 18;
   const footerTopY = VINTAGE_FOOTER_TOP_Y; // 1244
-  const runnersBottomY = 1226;
+  const bodyBottomY = 1226;
+
   const part = partitionSharePlayers(d, cameos);
   const vitals = computeMatchVitals(d);
+  const margin = resolveWinnerMargin(d, part);
+  const isLargeTable = d.mode !== 'coop' && part.boardRows.length >= 3;
 
-  const isTwoCol = part.boardRows.length >= 5;
-  const maxBoardRows = isTwoCol ? (part.boardOverflow > 0 ? 6 : 8) : 4;
-  const visibleRows = part.boardRows.slice(0, maxBoardRows);
-  const totalOverflow = part.boardOverflow + Math.max(0, part.boardRows.length - visibleRows.length);
-  const gridRows = isTwoCol ? Math.ceil(visibleRows.length / 2) : Math.max(1, visibleRows.length);
-  const headerBandH = 44;
-  const baseRowH = isTwoCol ? 38 : visibleRows.length <= 2 ? 46 : 42;
-  const rawRunnersH = headerBandH + gridRows * baseRowH + (totalOverflow > 0 ? 24 : 0) + 12;
-  const runnersH = Math.max(120, Math.min(240, rawRunnersH));
-  const runnersTopY = runnersBottomY - runnersH;
+  const leftX = VINTAGE_PAD_X; // 48
+  const leftW = 430; // 48..478
+  const dividerX = 496;
+  const rightX = 514;
+  const rightW = VINTAGE_RIGHT - rightX; // 518 (514..1032)
 
-  // 5. Tier 2 (Pass 2) — Left Toned Cover (x = 52, w = 396) | Divider (468) | Right 4-Block Column (x = 490, w = 538)
-  const midTopY = bodyTopY + 14;
-  const midBottomY = runnersTopY - 20;
-  const availMidH = Math.max(320, midBottomY - midTopY);
-  const midCenterY = Math.round((midTopY + midBottomY) / 2);
-  const dividerX = 468;
-
-  // Measure Right Column (x = 490, w = 538) with FIXED tight inter-block gaps (22–24px)
-  const rightX = 490;
-  const rightW = BROADSHEET_RIGHT - rightX; // 538
-  const winBoxH = part.heroKind === 'co_winners' ? 166 : 140;
-  const ledgerH = 68;
-  const gapWinToDispatch = 24;
-  const gapDispatchToQuote = 22;
-  const gapToLedger = 24;
-
-  const dispatchText = (d.customDispatch || d.dispatch || '').trim();
-  const loreText = (d.footer || '').trim();
-
-  // Measure Pull Quote block (left burgundy bar, italic Newsreader)
-  let quoteLines: string[] = [];
-  let quoteF = edFont(VINTAGE_SERIF, 21, 400, true);
-  let quoteBlockH = 0;
-  if (loreText) {
-    const cleanQuote = `“${loreText.replace(/^[“"]+|[”"]+$/g, '')}”`;
-    for (const qSize of [21, 19.5, 18.5, 17]) {
-      const candidateF = edFont(VINTAGE_SERIF, qSize, 400, true);
-      const candidateRows = edWrap(c, cleanQuote, rightW - 20, candidateF, { balanced: true, maxLines: 3 });
-      const qM = edMeasureLines(c, candidateRows, candidateF, 1.30);
-      quoteF = candidateF;
-      quoteLines = candidateRows;
-      quoteBlockH = qM.height + 6;
-      if (winBoxH + gapWinToDispatch + 110 + gapDispatchToQuote + quoteBlockH + gapToLedger + ledgerH <= availMidH) {
-        break;
-      }
-    }
-    if (winBoxH + gapWinToDispatch + 84 + gapDispatchToQuote + quoteBlockH + gapToLedger + ledgerH > availMidH) {
-      quoteLines = [];
-      quoteBlockH = 0;
-    }
-  }
-
-  // Measure Dispatch with solid inverted woodcut Drop Cap (52x52px #221B15)
-  const dcBoxSize = 52;
-  const dcGap = 12;
-  const reservedH =
-    winBoxH +
-    gapWinToDispatch +
-    (quoteBlockH > 0 ? gapDispatchToQuote + quoteBlockH : 0) +
-    gapToLedger +
-    ledgerH;
-  const maxDispatchH = Math.max(76, availMidH - reservedH);
-  let bodyF = edFont(VINTAGE_SERIF, 22, 400);
-  let wrappedDispatch: string[] = [];
-  let dispatchM = { step: 30, ascent: 17, descent: 5, height: 0 };
-  let firstChar = '';
-  let indentLines = 2;
-
-  if (dispatchText.length > 0) {
-    const chars = Array.from(dispatchText);
-    firstChar = chars[0];
-    const restText = chars.slice(1).join('');
-    const indentW = Math.max(180, rightW - dcBoxSize - dcGap);
-    let bodySize = dispatchText.length > 210 ? 19.5 : 22;
-    for (; bodySize >= 16.5; bodySize -= 0.5) {
-      bodyF = edFont(VINTAGE_SERIF, bodySize, 400);
-      const approxStep = Math.ceil(bodySize * 1.42);
-      indentLines = Math.max(2, Math.ceil((dcBoxSize + 4) / approxStep));
-      wrappedDispatch = wrapDropCapText(c, restText, indentW, rightW, bodyF, indentLines);
-      dispatchM = edMeasureLines(c, wrappedDispatch, bodyF, 1.42);
-      if (Math.max(dcBoxSize, dispatchM.height) <= maxDispatchH) break;
-    }
-    const finalH = Math.max(dcBoxSize, dispatchM.height);
-    if (finalH > maxDispatchH && wrappedDispatch.length > 0) {
-      const maxFit = Math.max(1, Math.floor((maxDispatchH - dispatchM.descent) / Math.max(18, dispatchM.step)));
-      if (wrappedDispatch.length > maxFit) {
-        const clamped = wrappedDispatch.slice(0, maxFit);
-        const lastLim = maxFit <= indentLines ? indentW : rightW;
-        clamped[maxFit - 1] = edTruncate(c, wrappedDispatch.slice(maxFit - 1).join(' '), lastLim, bodyF);
-        wrappedDispatch = clamped;
-        dispatchM = edMeasureLines(c, wrappedDispatch, bodyF, 1.42);
-      }
-    }
-  }
-  const actualDispatchH = dispatchText.length > 0 ? Math.max(dcBoxSize, dispatchM.height) : 0;
-
-  const rightContentH =
-    winBoxH +
-    (actualDispatchH > 0 ? gapWinToDispatch + actualDispatchH : 0) +
-    (quoteBlockH > 0 ? (actualDispatchH > 0 ? gapDispatchToQuote : gapWinToDispatch) + quoteBlockH : 0) +
-    gapToLedger +
-    ledgerH;
-  const rightTopY = midTopY + Math.max(0, Math.round((availMidH - rightContentH) / 2));
-  const rightBottomY = rightTopY + rightContentH;
-
-  // Measure Left Column (x = 52, w = 396) — Toned Cover sized to natural aspect (zero title crop, zero matte)
-  const leftX = BROADSHEET_PAD_X;
-  const leftW = 396;
   const captionRaw = d.playNumber > 0 ? `Play #${d.playNumber} · ${d.gameTitle}` : d.gameTitle;
   const captionF = edFont(VINTAGE_SERIF, 16.5, 400, true, 0);
   const captionDisp = edTruncate(c, captionRaw, leftW, captionF);
   const captionBox = edMeasureBox(c, captionDisp, captionF);
-  const captionGap = 10;
-  const maxCoverH = Math.max(320, availMidH - 54);
+  const captionGap = 8;
 
-  let coverW = leftW;
-  let coverH = Math.min(maxCoverH, Math.max(340, Math.min(rightContentH, maxCoverH)));
-  if (image && image.naturalWidth > 0 && image.naturalHeight > 0) {
-    const imgAspect = image.naturalWidth / image.naturalHeight;
-    coverW = leftW;
-    coverH = Math.round(leftW / imgAspect);
-    if (coverH > maxCoverH) {
-      coverH = maxCoverH;
-      coverW = Math.max(300, Math.round(coverH * imgAspect));
+  const dispatchText = (d.customDispatch || d.dispatch || '').trim();
+  const loreText = (d.footer || '').trim();
+  const hasImage = Boolean(image && image.naturalWidth > 0 && image.naturalHeight > 0);
+  const imgAspect = hasImage && image ? image.naturalWidth / image.naturalHeight : 0.72;
+
+  let imageRect: BoxRect;
+  let frameRect: BoxRect;
+
+  if (isLargeTable) {
+    // =========================================================================
+    // BRANCH 1 — Dense Table (4–8+ players): Full-width RUNNERS-UP at bottom
+    // + flush 2-column spread from colTopY to midBottomY = runnersTopY - 18
+    // =========================================================================
+    const isTwoCol = part.boardRows.length >= 5;
+    const maxBoardRows = isTwoCol ? (part.boardOverflow > 0 ? 6 : 8) : 4;
+    const visibleRows = part.boardRows.slice(0, maxBoardRows);
+    const totalOverflow = part.boardOverflow + Math.max(0, part.boardRows.length - visibleRows.length);
+    const gridRows = isTwoCol ? Math.ceil(visibleRows.length / 2) : Math.max(1, visibleRows.length);
+    const headerBandH = 42;
+    const rowH = isTwoCol ? 40 : 46;
+    const runnersH = clampVintage(headerBandH + gridRows * rowH + (totalOverflow > 0 ? 24 : 0) + 10, 184, 265);
+    const runnersTopY = bodyBottomY - runnersH;
+    const midBottomY = runnersTopY - 18;
+    const midH = Math.max(360, midBottomY - colTopY);
+
+    drawRule(c, dividerX, colTopY, dividerX, midBottomY, VINTAGE_COLORS.divider, 1.2);
+
+    // Left Column (starts AT colTopY!)
+    const maxCoverHNoBox = Math.max(300, midH - 34);
+    let coverW = leftW;
+    let coverH: number;
+    if (hasImage && image) {
+      coverH =
+        imgAspect < 0.85
+          ? Math.min(maxCoverHNoBox, Math.round(leftW / imgAspect))
+          : clampVintage(Math.round(leftW / imgAspect), 320, Math.min(430, Math.max(320, midH - 120)));
+      imageRect = { x: leftX, y: colTopY, w: coverW, h: coverH };
+      drawNewsprintTonedImage(c, image, leftX, colTopY, coverW, coverH, {
+        focalY: 0.50,
+        borderWidth: 1.5,
+        borderColor: VINTAGE_COLORS.ink,
+      });
+    } else {
+      coverH = Math.min(maxCoverHNoBox, 420);
+      imageRect = { x: leftX, y: colTopY, w: coverW, h: coverH };
+      drawArchiveBookplate(c, d, leftX, colTopY, coverW, coverH);
     }
-    if (coverH < 320) {
-      coverH = 320;
-      coverW = leftW;
+    frameRect = imageRect;
+    const capY = colTopY + coverH + captionGap;
+    edDrawLine(c, captionDisp, leftX + leftW / 2, capY, captionF, 'center', VINTAGE_COLORS.muted);
+    const captionBottom = capY + captionBox.height;
+
+    const leftRem = midBottomY - captionBottom;
+    if (leftRem >= 90) {
+      const boxTop = captionBottom + 16;
+      const editionRows: VintageDottedTableRow[] = [
+        ...(d.locationName ? [{ label: 'Venue', value: d.locationName }] : []),
+        ...(d.durationFormatted ? [{ label: 'Duration', value: d.durationFormatted }] : []),
+        ...(d.playerCountFormatted ? [{ label: 'Players', value: d.playerCountFormatted }] : []),
+        { label: 'Mode', value: resolveModeLabel(d) },
+      ];
+      drawVintageDottedTableBox(c, {
+        x: leftX,
+        y: boxTop,
+        w: leftW,
+        h: midBottomY - boxTop,
+        title: 'EDITION DETAILS',
+        rows: editionRows,
+        bgColor: VINTAGE_COLORS.panelBg,
+        topBarWidth: 2,
+        bottomRuleWidth: 1.2,
+      });
     }
-  }
-  const leftBlockH = coverH + captionGap + captionBox.height;
-  const leftTopY = Math.max(midTopY, midCenterY - Math.round(leftBlockH / 2));
-  const leftBottomY = leftTopY + leftBlockH;
-  const dx = leftX + Math.round((leftW - coverW) / 2);
-  const dy = leftTopY;
-  const imageRect: BoxRect = { x: dx, y: dy, w: coverW, h: coverH };
-  const frameRect: BoxRect = imageRect;
 
-  // Draw vertical hairline divider spanning natural height of the two columns
-  const divTop = Math.min(leftTopY, rightTopY);
-  const divBottom = Math.max(leftBottomY, rightBottomY);
-  drawRule(c, dividerX, divTop, dividerX, divBottom, VINTAGE_COLORS.divider, 1.2);
+    // Right Column (FLUSH colTopY .. midBottomY)
+    const winBoxH = part.heroKind === 'co_winners' ? 166 : 146;
+    drawVintageWinnerPanel(c, d, part, margin, rightX, colTopY, rightW, winBoxH);
+    let rY = colTopY + winBoxH;
 
-  // Draw Left Cover Plate (newsprint-toned + crisp single 1.5px border) or Archive Bookplate
-  if (image && image.naturalWidth > 0 && image.naturalHeight > 0) {
-    drawNewsprintTonedImage(c, image, dx, dy, coverW, coverH, {
-      focalY: 0.50,
-      borderWidth: 1.5,
-      borderColor: VINTAGE_COLORS.ink,
-    });
-  } else {
+    // Reserve minimum height for Quote + 1-row Ledger (68px)
+    const quoteF = edFont(VINTAGE_SERIF, 21, 400, true);
+    let quoteLines: string[] = [];
+    let quoteH = 0;
+    if (loreText) {
+      const cleanQ = `“${loreText.replace(/^[“"]+|[”"]+$/g, '')}”`;
+      quoteLines = edWrap(c, cleanQ, rightW - 18, quoteF, { balanced: true, maxLines: 3 });
+      quoteH = edMeasureLines(c, quoteLines, quoteF, 1.30).height + 20;
+    }
+    const minLedgerH = 68;
+    const maxDispatchH = Math.max(78, midBottomY - rY - 20 - (quoteH > 0 ? 18 + quoteH : 0) - 20 - minLedgerH);
+    if (dispatchText) {
+      const dH = drawVintageDropCapParagraph(c, {
+        text: dispatchText,
+        x: rightX,
+        y: rY + 20,
+        w: rightW,
+        boxSize: 54,
+        capFontSize: 38,
+        bodySize: dispatchText.length > 200 ? 20 : 22.5,
+        bodyMinSize: 16.5,
+        bodyWeight: 400,
+        leadingRatio: 1.46,
+        maxHeight: maxDispatchH,
+      });
+      rY += 20 + dH;
+    }
+
+    if (quoteLines.length > 0 && midBottomY - (rY + 18 + quoteH + 20) >= minLedgerH) {
+      const qDrawnH = drawVintagePullQuote(c, quoteLines, quoteF, rightX, rY + 18, rightW);
+      rY += 18 + qDrawnH;
+    }
+
+    // Flush MATCH LEDGER box expanding cleanly to 2 rows (6 cells) whenever space >= 126px
+    const ledgerTopY = rY + 20;
+    const ledgerH = Math.max(minLedgerH, midBottomY - ledgerTopY);
     c.save();
     c.fillStyle = VINTAGE_COLORS.panelBg;
-    c.fillRect(dx, dy, coverW, coverH);
-    c.strokeStyle = VINTAGE_COLORS.ink;
-    c.lineWidth = 1.5;
-    c.strokeRect(dx, dy, coverW, coverH);
-    c.restore();
-
-    const cx = dx + coverW / 2;
-    const cy = dy + coverH / 2;
-    const pKickF = edFont(VINTAGE_SERIF, 13.5, 700, false, 0.12);
-    const pTitleF = edFit(c, d.gameTitle, coverW - 52, edFont(VINTAGE_SERIF, 34, 700), 22);
-    const pTitleRows = edWrap(c, d.gameTitle, coverW - 52, pTitleF, { balanced: true, maxLines: 2 });
-    const pTitleM = edMeasureLines(c, pTitleRows, pTitleF, 1.15);
-    const pMeta = [d.locationName, d.dateFormatted].filter(Boolean).join(' · ');
-    const pMetaF = edFont(VINTAGE_SERIF, 15.5, 400, true);
-    const innerH = 28 + pTitleM.height + (pMeta ? 30 : 0);
-    let py = Math.round(cy - innerH / 2);
-    edDrawLine(c, 'EDITION ARCHIVE', cx, py, pKickF, 'center', VINTAGE_COLORS.burgundy);
-    py += 28;
-    edDrawLines(c, pTitleRows, cx, py, pTitleF, 'center', VINTAGE_COLORS.ink, 1.15);
-    py += pTitleM.height + 12;
-    if (pMeta) {
-      drawRule(c, dx + 68, py - 4, dx + coverW - 68, py - 4, VINTAGE_COLORS.divider, 1);
-      edDrawLine(c, edTruncate(c, pMeta, coverW - 52, pMetaF), cx, py + 6, pMetaF, 'center', VINTAGE_COLORS.muted);
-    }
-  }
-  edDrawLine(c, captionDisp, leftX + leftW / 2, dy + coverH + captionGap, captionF, 'center', VINTAGE_COLORS.muted);
-
-  // --- Right Column Block 1: Two-Part Formatted WINNER Panel (#E6DAC2, 3.5px top / 1.5px bottom) ---
-  const winBoxY = rightTopY;
-  c.save();
-  c.fillStyle = VINTAGE_COLORS.panelBg;
-  c.fillRect(rightX, winBoxY, rightW, winBoxH);
-  c.fillStyle = VINTAGE_COLORS.ink;
-  c.fillRect(rightX, winBoxY, rightW, 3.5);
-  c.restore();
-  drawRule(c, rightX, winBoxY + winBoxH, BROADSHEET_RIGHT, winBoxY + winBoxH, VINTAGE_COLORS.ink, 1.5);
-
-  const winCenterY = Math.round(winBoxY + winBoxH / 2 + 1);
-
-  if (part.heroKind === 'single_winner' && part.heroWinners.length === 1) {
-    const winner = part.heroWinners[0];
-    const splitX = rightX + 324; // 814 (left 324px | right 214px)
-    drawRule(c, splitX, winBoxY + 18, splitX, winBoxY + winBoxH - 16, VINTAGE_COLORS.panelRule, 1);
-
-    // Left pane: 88px circular avatar + WINNER label + bold name + italic subtitle (no duplicate PLAY #)
-    const wR = 44; // 88px diameter ((44 + 1.5)*2 = 91 >= 90 legacy check)
-    const avCx = rightX + 18 + wR;
-    drawVintageCircularAvatar(c, winner.cameo, avCx, winCenterY, wR, {
-      ringColor: VINTAGE_COLORS.ink,
-      ringWidth: 2,
-      bgColor: VINTAGE_COLORS.ledgerBg,
-      textColor: VINTAGE_COLORS.ink,
-    });
-    const tx = rightX + 18 + wR * 2 + 16;
-    const tw = Math.max(100, splitX - 14 - tx);
-    const badgeF = edFont(VINTAGE_SERIF, 13, 700, false, 0.10);
-    const nameF = edFit(c, winner.playerName, tw, edFont(VINTAGE_SERIF, 36, 700), 22);
-    const nameDisp = edTruncate(c, winner.playerName, tw, nameF);
-    const rawSub = part.heroLeadText || (d.lowestScoreWins ? 'Lowest score wins' : d.playerCountFormatted || 'Table champion');
-    const subF = edFont(VINTAGE_SERIF, 16, 400, true);
-    const subDisp = edTruncate(c, rawSub, tw, subF);
-    const bBox = edMeasureBox(c, part.heroBadge, badgeF);
-    const nBox = edMeasureBox(c, nameDisp, nameF);
-    const sBox = edMeasureBox(c, subDisp, subF);
-    const blockH = bBox.height + 5 + nBox.height + 5 + sBox.height;
-    let wy = Math.round(winCenterY - blockH / 2);
-    edDrawLine(c, part.heroBadge, tx, wy, badgeF, 'left', VINTAGE_COLORS.burgundy);
-    wy += bBox.height + 5;
-    edDrawLine(c, nameDisp, tx, wy, nameF, 'left', VINTAGE_COLORS.ink);
-    wy += nBox.height + 5;
-    edDrawLine(c, subDisp, tx, wy, subF, 'left', VINTAGE_COLORS.muted);
-
-    // Right pane: Huge score + PTS + uppercase delta badge (centered in 214px)
-    const rPaneCx = Math.round((splitX + BROADSHEET_RIGHT) / 2);
-    const rPaneMaxW = BROADSHEET_RIGHT - splitX - 20;
-    const badgeText = (part.heroLeadShort || 'VICTORY').toUpperCase();
-    const tagF = edFit(c, badgeText, rPaneMaxW, edFont(VINTAGE_SERIF, 13.5, 700, false, 0.08), 11);
-    const tagDisp = edTruncate(c, badgeText, rPaneMaxW, tagF);
-    const tagBox = edMeasureBox(c, tagDisp, tagF);
-
-    if (winner.scoreFormatted) {
-      const unitF = edFont(VINTAGE_SERIF, 17, 700, false, 0.05);
-      const unitW = edWidth(c, 'PTS', unitF);
-      const scoreF = edFit(c, winner.scoreFormatted, Math.max(54, rPaneMaxW - unitW - 6), edFont(VINTAGE_SERIF, 54, 800), 34);
-      const scoreBox = edMeasureBox(c, winner.scoreFormatted, scoreF);
-      const rH = scoreBox.height + 8 + tagBox.height;
-      const ry = Math.round(winCenterY - rH / 2);
-      drawScoreWithUnit(c, winner.scoreFormatted, 'PTS', rPaneCx, ry, scoreF, unitF, 'center', VINTAGE_COLORS.burgundy, VINTAGE_COLORS.burgundy, 6);
-      edDrawLine(c, tagDisp, rPaneCx, ry + scoreBox.height + 8, tagF, 'center', VINTAGE_COLORS.ink);
-    } else {
-      const winF = edFont(VINTAGE_SERIF, 30, 800, false, 0.04);
-      const winBox = edMeasureBox(c, 'VICTORY', winF);
-      const rH = winBox.height + 8 + tagBox.height;
-      const ry = Math.round(winCenterY - rH / 2);
-      edDrawLine(c, 'VICTORY', rPaneCx, ry, winF, 'center', VINTAGE_COLORS.burgundy);
-      edDrawLine(c, tagDisp, rPaneCx, ry + winBox.height + 8, tagF, 'center', VINTAGE_COLORS.ink);
-    }
-  } else if (part.heroKind === 'co_winners' && part.heroWinners.length >= 2) {
-    const badgeF = edFont(VINTAGE_SERIF, 13, 700, false, 0.12);
-    edDrawLine(c, 'SHARED WIN', rightX + rightW / 2, winBoxY + 18, badgeF, 'center', VINTAGE_COLORS.burgundy);
-    drawRule(c, rightX + 20, winBoxY + 40, BROADSHEET_RIGHT - 20, winBoxY + 40, VINTAGE_COLORS.panelRule, 0.8);
-    const coR = 25;
-    const startCoY = winBoxY + 49;
-    const coGap = 12;
-    part.heroWinners.slice(0, 2).forEach((w, idx) => {
-      const rowCy = startCoY + coR + idx * (coR * 2 + coGap);
-      drawVintageCircularAvatar(c, w.cameo, rightX + 20 + coR, rowCy, coR, {
-        ringColor: VINTAGE_COLORS.ink,
-        ringWidth: 2,
-        bgColor: VINTAGE_COLORS.ledgerBg,
-        textColor: VINTAGE_COLORS.ink,
-      });
-      const tx = rightX + 20 + coR * 2 + 16;
-      const tw = BROADSHEET_RIGHT - 20 - tx - 120;
-      const nF = edFit(c, w.playerName, Math.max(100, tw), edFont(VINTAGE_SERIF, 27, 700), 18);
-      const nDisp = edTruncate(c, w.playerName, Math.max(100, tw), nF);
-      const nBox = edMeasureBox(c, nDisp, nF);
-      edDrawLine(c, nDisp, tx, Math.round(rowCy - nBox.height / 2), nF, 'left', VINTAGE_COLORS.ink);
-      if (w.scoreFormatted) {
-        const uF = edFont(VINTAGE_SERIF, 15, 700, false, 0.05);
-        const sF = edFont(VINTAGE_SERIF, 30, 800);
-        const sBox = edMeasureBox(c, w.scoreFormatted, sF);
-        drawScoreWithUnit(c, w.scoreFormatted, 'PTS', BROADSHEET_RIGHT - 20, Math.round(rowCy - sBox.height / 2), sF, uF, 'right', VINTAGE_COLORS.burgundy, VINTAGE_COLORS.burgundy, 6);
-      } else {
-        const wF = edFont(VINTAGE_SERIF, 18, 700, false, 0.06);
-        const wBox = edMeasureBox(c, 'WIN', wF);
-        edDrawLine(c, 'WIN', BROADSHEET_RIGHT - 20, Math.round(rowCy - wBox.height / 2), wF, 'right', VINTAGE_COLORS.burgundy);
-      }
-    });
-  } else {
-    const splitX = rightX + 332;
-    drawRule(c, splitX, winBoxY + 18, splitX, winBoxY + winBoxH - 16, VINTAGE_COLORS.panelRule, 1);
-    const bR = 36;
-    const cx = rightX + 20 + bR;
-    const accent = d.mode === 'coop' && d.coopOutcome === 'won' ? VINTAGE_COLORS.coopGreen : VINTAGE_COLORS.burgundy;
-    c.save();
-    c.beginPath();
-    c.ellipse(cx, winCenterY, bR, bR, 0, 0, Math.PI * 2);
-    c.fillStyle = VINTAGE_COLORS.ledgerBg;
-    c.fill();
-    c.strokeStyle = VINTAGE_COLORS.ink;
-    c.lineWidth = 2;
-    c.stroke();
-    const badgeGlyph = d.mode === 'coop' ? 'CO' : part.heroKind === 'multi_tie' ? '=' : '★';
-    const glyphF = edFont(VINTAGE_SERIF, badgeGlyph.length > 1 ? 23 : 30, 700);
-    const gBox = edMeasureBox(c, badgeGlyph, glyphF);
-    edDrawLine(c, badgeGlyph, cx, Math.round(winCenterY - gBox.height / 2), glyphF, 'center', accent);
-    c.restore();
-
-    const tx = rightX + 20 + bR * 2 + 18;
-    const tw = Math.max(100, splitX - 14 - tx);
-    const badgeF = edFont(VINTAGE_SERIF, 13, 700, false, 0.09);
-    const mainText =
-      d.mode === 'coop'
-        ? d.coopOutcome === 'won'
-          ? 'Team Victory'
-          : 'Team Defeat'
-        : part.heroLeadShort || 'SHARED WIN';
-    const mainF = edFit(c, mainText, tw, edFont(VINTAGE_SERIF, 30, 700), 20);
-    const mainDisp = edTruncate(c, mainText, tw, mainF);
-    const subF = edFont(VINTAGE_SERIF, 16, 400, true);
-    const subDisp = edTruncate(c, part.heroLeadText || d.playerCountFormatted, tw, subF);
-    const bBox = edMeasureBox(c, part.heroBadge, badgeF);
-    const mBox = edMeasureBox(c, mainDisp, mainF);
-    const sBox = subDisp ? edMeasureBox(c, subDisp, subF) : null;
-    const blockH = bBox.height + 5 + mBox.height + (sBox ? 5 + sBox.height : 0);
-    let wy = Math.round(winCenterY - blockH / 2);
-    edDrawLine(c, edTruncate(c, part.heroBadge, tw, badgeF), tx, wy, badgeF, 'left', accent);
-    wy += bBox.height + 5;
-    edDrawLine(c, mainDisp, tx, wy, mainF, 'left', VINTAGE_COLORS.ink);
-    if (sBox && subDisp) {
-      wy += mBox.height + 5;
-      edDrawLine(c, subDisp, tx, wy, subF, 'left', VINTAGE_COLORS.muted);
-    }
-
-    const rPaneCx = Math.round((splitX + BROADSHEET_RIGHT) / 2);
-    const rPaneMaxW = BROADSHEET_RIGHT - splitX - 20;
-    const rightMain = part.heroScoreFormatted ? part.heroScoreFormatted : d.mode === 'coop' ? (d.coopOutcome === 'won' ? 'WON' : 'LOST') : 'TIE';
-    const rightSub = part.heroScoreFormatted ? 'PTS' : (d.playerCountFormatted || 'TABLE').toUpperCase();
-    const rScoreF = edFit(c, rightMain, rPaneMaxW, edFont(VINTAGE_SERIF, part.heroScoreFormatted ? 46 : 30, 800), 22);
-    const rScoreBox = edMeasureBox(c, rightMain, rScoreF);
-    const rSubF = edFont(VINTAGE_SERIF, 13, 700, false, 0.08);
-    const rSubDisp = edTruncate(c, rightSub, rPaneMaxW, rSubF);
-    const rSubBox = edMeasureBox(c, rSubDisp, rSubF);
-    const rH = rScoreBox.height + 6 + rSubBox.height;
-    const ry = Math.round(winCenterY - rH / 2);
-    edDrawLine(c, rightMain, rPaneCx, ry, rScoreF, 'center', accent);
-    edDrawLine(c, rSubDisp, rPaneCx, ry + rScoreBox.height + 6, rSubF, 'center', VINTAGE_COLORS.ink);
-  }
-
-  let rightCursorY = winBoxY + winBoxH;
-
-  // --- Right Column Block 2: Inverted Woodcut Drop Cap (52x52px #221B15) + Upright Newsreader Dispatch ---
-  if (actualDispatchH > 0) {
-    const dispatchY = rightCursorY + gapWinToDispatch;
-    c.save();
+    c.fillRect(rightX, ledgerTopY, rightW, ledgerH);
     c.fillStyle = VINTAGE_COLORS.ink;
-    c.fillRect(rightX, dispatchY, dcBoxSize, dcBoxSize);
+    c.fillRect(rightX, ledgerTopY, rightW, 2);
     c.restore();
+    drawRule(c, rightX, ledgerTopY + ledgerH, VINTAGE_RIGHT, ledgerTopY + ledgerH, VINTAGE_COLORS.ink, 1.2);
 
-    const dcF = edFont(VINTAGE_SERIF, 38, 700);
-    const dcBox = edMeasureBox(c, firstChar, dcF);
-    edDrawLine(c, firstChar, rightX + dcBoxSize / 2, Math.round(dispatchY + (dcBoxSize - dcBox.height) / 2), dcF, 'center', VINTAGE_COLORS.paper);
-
-    if (wrappedDispatch.length > 0) {
-      const indentX = rightX + dcBoxSize + dcGap;
-      edSet(c, bodyF);
-      c.fillStyle = VINTAGE_COLORS.ink;
-      c.textAlign = 'left';
-      c.textBaseline = 'alphabetic';
-      wrappedDispatch.forEach((row, idx) => {
-        const rx = idx < indentLines ? indentX : rightX;
-        c.fillText(row, rx, dispatchY + dispatchM.ascent + idx * dispatchM.step);
-      });
-    }
-    rightCursorY = dispatchY + actualDispatchH;
-  }
-
-  // --- Right Column Block 3: Pull Quote with Left Burgundy Accent Bar (NO diamond rules) ---
-  if (quoteBlockH > 0 && quoteLines.length > 0) {
-    const quoteGap = actualDispatchH > 0 ? gapDispatchToQuote : gapWinToDispatch;
-    const quoteTopY = rightCursorY + quoteGap;
-    c.save();
-    c.fillStyle = VINTAGE_COLORS.burgundy;
-    c.fillRect(rightX, quoteTopY + 2, 3.5, Math.max(24, quoteBlockH - 4));
-    c.restore();
-    edDrawLines(c, quoteLines, rightX + 18, quoteTopY + 3, quoteF, 'left', VINTAGE_COLORS.subInk, 1.30);
-    rightCursorY = quoteTopY + quoteBlockH;
-  }
-
-  // --- Right Column Block 4: 3-Cell MATCH LEDGER Bar (h = 68px, #EAE0CC) ---
-  const ledgerY = rightCursorY + gapToLedger;
-  c.save();
-  c.fillStyle = VINTAGE_COLORS.ledgerBg;
-  c.fillRect(rightX, ledgerY, rightW, ledgerH);
-  c.restore();
-  drawRule(c, rightX, ledgerY, BROADSHEET_RIGHT, ledgerY, VINTAGE_COLORS.divider, 1);
-  drawRule(c, rightX, ledgerY + ledgerH, BROADSHEET_RIGHT, ledgerY + ledgerH, VINTAGE_COLORS.divider, 1);
-
-  const ledgerCells =
-    d.mode === 'points' && typeof vitals.tableAvg === 'number' && typeof vitals.spread === 'number'
-      ? [
-          { label: 'PLAY', value: d.playNumber > 0 ? `#${d.playNumber}` : '—' },
-          { label: 'TABLE AVG', value: `${vitals.tableAvg} pts` },
-          { label: 'SPREAD', value: `${vitals.spread} pts` },
-        ]
-      : d.mode === 'coop'
+    const row1Cells =
+      d.mode === 'points' && typeof vitals.tableAvg === 'number' && typeof vitals.spread === 'number'
         ? [
             { label: 'PLAY', value: d.playNumber > 0 ? `#${d.playNumber}` : '—' },
-            { label: 'MODE', value: d.coopOutcome === 'won' ? 'CO-OP WON' : 'CO-OP LOST' },
-            { label: 'PLAYERS', value: (d.playerCountFormatted || 'SQUAD').replace(/\s+players?$/i, '') },
+            { label: 'TABLE AVG', value: `${vitals.tableAvg} pts` },
+            { label: 'SPREAD', value: `${vitals.spread} pts` },
           ]
         : [
             { label: 'PLAY', value: d.playNumber > 0 ? `#${d.playNumber}` : '—' },
-            { label: 'MODE', value: 'WIN / LOSS' },
+            { label: 'MODE', value: d.mode === 'coop' ? (d.coopOutcome === 'won' ? 'CO-OP WON' : 'CO-OP LOST') : 'WIN / LOSS' },
             { label: 'PLAYERS', value: (d.playerCountFormatted || 'TABLE').replace(/\s+players?$/i, '') },
           ];
 
-  const cellW = rightW / 3;
-  const lLblF = edFont(VINTAGE_SERIF, 11.5, 700, false, 0.08);
-  ledgerCells.forEach((cell, idx) => {
-    const cx0 = rightX + idx * cellW;
-    const cellCx = Math.round(cx0 + cellW / 2);
-    if (idx > 0) {
-      drawRule(c, cx0, ledgerY + 12, cx0, ledgerY + ledgerH - 12, VINTAGE_COLORS.panelRule, 1);
+    const expandTwoRows = ledgerH >= 126;
+    const topShare = resolveTopShareLabel(d);
+    const row2Cells = [
+      { label: 'MARGIN', value: margin.ledgerValue },
+      topShare
+        ? { label: 'TOP SHARE', value: topShare }
+        : { label: 'PLAYERS', value: (d.playerCountFormatted || '—').replace(/\s+players?$/i, '') },
+      { label: d.durationFormatted ? 'DURATION' : 'VENUE', value: d.durationFormatted || d.locationName || '—' },
+    ];
+
+    const drawLedgerRow = (cells: Array<{ label: string; value: string }>, ry: number, rh: number) => {
+      const cellW = rightW / 3;
+      const lblF = edFont(VINTAGE_SERIF, 11.5, 700, false, 0.08);
+      cells.forEach((cell, idx) => {
+        const cx0 = rightX + idx * cellW;
+        const cellCx = Math.round(cx0 + cellW / 2);
+        if (idx > 0) drawRule(c, cx0, ry + 11, cx0, ry + rh - 11, VINTAGE_COLORS.panelRule, 1);
+        const maxW = Math.floor(cellW - 14);
+        const valF = edFit(c, cell.value, maxW, edFont(VINTAGE_SERIF, 22, 700), 14);
+        const valDisp = edTruncate(c, cell.value, maxW, valF);
+        const lbBox = edMeasureBox(c, cell.label, lblF);
+        const vbBox = edMeasureBox(c, valDisp, valF);
+        const ch = lbBox.height + 4 + vbBox.height;
+        const cy = Math.round(ry + (rh - ch) / 2);
+        edDrawLine(c, cell.label, cellCx, cy, lblF, 'center', VINTAGE_COLORS.burgundy);
+        edDrawLine(c, valDisp, cellCx, cy + lbBox.height + 4, valF, 'center', VINTAGE_COLORS.ink);
+      });
+    };
+
+    if (expandTwoRows) {
+      const rh = Math.floor(ledgerH / 2);
+      drawLedgerRow(row1Cells, ledgerTopY, rh);
+      drawRule(c, rightX + 14, ledgerTopY + rh, VINTAGE_RIGHT - 14, ledgerTopY + rh, VINTAGE_COLORS.panelRule, 0.9);
+      drawLedgerRow(row2Cells, ledgerTopY + rh, ledgerH - rh);
+    } else {
+      drawLedgerRow(row1Cells, ledgerTopY, ledgerH);
     }
-    const maxW = Math.floor(cellW - 16);
-    const valF = edFit(c, cell.value, maxW, edFont(VINTAGE_SERIF, 23, 700), 15);
-    const valDisp = edTruncate(c, cell.value, maxW, valF);
-    const lbBox = edMeasureBox(c, cell.label, lLblF);
-    const vbBox = edMeasureBox(c, valDisp, valF);
-    const ch = lbBox.height + 4 + vbBox.height;
-    const cy = Math.round(ledgerY + (ledgerH - ch) / 2);
-    edDrawLine(c, cell.label, cellCx, cy, lLblF, 'center', VINTAGE_COLORS.burgundy);
-    edDrawLine(c, valDisp, cellCx, cy + lbBox.height + 4, valF, 'center', VINTAGE_COLORS.ink);
-  });
 
-  // 6. Tier 3 — Full-width RUNNERS-UP with dot leaders (y = runnersTopY .. 1226)
-  c.save();
-  c.fillStyle = VINTAGE_COLORS.ink;
-  c.fillRect(BROADSHEET_PAD_X, runnersTopY, BROADSHEET_CONTENT_W, 2.5);
-  c.restore();
-  drawRule(c, BROADSHEET_PAD_X, runnersTopY + 5.5, BROADSHEET_RIGHT, runnersTopY + 5.5, VINTAGE_COLORS.ink, 1);
+    // Bottom Full-Width RUNNERS-UP Table (x = 48..1032, flush to 1226)
+    c.save();
+    c.fillStyle = VINTAGE_COLORS.ink;
+    c.fillRect(VINTAGE_PAD_X, runnersTopY, VINTAGE_CONTENT_W, 2.5);
+    c.restore();
+    drawRule(c, VINTAGE_PAD_X, runnersTopY + 5.5, VINTAGE_RIGHT, runnersTopY + 5.5, VINTAGE_COLORS.ink, 1);
 
-  const boardLabelF = edFont(VINTAGE_SERIF, 14, 700, false, 0.08);
-  edDrawLine(c, part.boardTitle, BROADSHEET_PAD_X, runnersTopY + 14, boardLabelF, 'left', VINTAGE_COLORS.burgundy);
-
-  const totalRunners = part.boardRows.length + part.boardOverflow;
-  if (totalRunners > 0 && d.mode !== 'coop') {
+    const boardLabelF = edFont(VINTAGE_SERIF, 14, 700, false, 0.08);
+    edDrawLine(c, part.boardTitle, VINTAGE_PAD_X, runnersTopY + 14, boardLabelF, 'left', VINTAGE_COLORS.burgundy);
+    const totalRunners = part.boardRows.length + part.boardOverflow;
     const cntText = `${totalRunners} CONTENDER${totalRunners === 1 ? '' : 'S'}`;
     const cntF = edFont(VINTAGE_SERIF, 12.5, 600, false, 0.06);
-    edDrawLine(c, cntText, BROADSHEET_RIGHT, runnersTopY + 15, cntF, 'right', VINTAGE_COLORS.muted);
-  }
+    edDrawLine(c, cntText, VINTAGE_RIGHT, runnersTopY + 15, cntF, 'right', VINTAGE_COLORS.muted);
+    drawRule(c, VINTAGE_PAD_X, runnersTopY + 36, VINTAGE_RIGHT, runnersTopY + 36, VINTAGE_COLORS.rowRule, 1);
 
-  drawRule(c, BROADSHEET_PAD_X, runnersTopY + 37, BROADSHEET_RIGHT, runnersTopY + 37, VINTAGE_COLORS.rowRule, 1);
-
-  const listAvailTop = runnersTopY + headerBandH;
-  const listAvailBottom = runnersBottomY - (totalOverflow > 0 ? 24 : 8);
-  const listAvailH = Math.max(40, listAvailBottom - listAvailTop);
-
-  if (visibleRows.length === 0) {
-    const emptyF = edFont(VINTAGE_SERIF, 18.5, 400, true);
-    const eBox = edMeasureBox(c, 'Solo table chronicle', emptyF);
-    edDrawLine(c, 'Solo table chronicle', W / 2, Math.round(listAvailTop + (listAvailH - eBox.height) / 2), emptyF, 'center', VINTAGE_COLORS.muted);
-  } else {
+    const listAvailTop = runnersTopY + headerBandH;
+    const listAvailBottom = bodyBottomY - (totalOverflow > 0 ? 24 : 8);
+    const listAvailH = Math.max(40, listAvailBottom - listAvailTop);
     const effectiveRowH = isTwoCol
-      ? Math.min(44, Math.max(32, Math.floor(listAvailH / gridRows)))
-      : Math.min(48, Math.max(38, Math.floor(listAvailH / gridRows)));
+      ? clampVintage(Math.floor(listAvailH / gridRows), 34, 46)
+      : clampVintage(Math.floor(listAvailH / gridRows), 38, 50);
     const listBlockH = effectiveRowH * gridRows;
     const listStartY = listAvailTop + Math.max(0, Math.round((listAvailH - listBlockH) / 2));
 
-    const avR = isTwoCol ? 11.5 : 14; // 28px single-col, 23px two-col
-    const rankF = edFont(VINTAGE_SERIF, isTwoCol ? 14 : 16, 600);
+    const avR = isTwoCol ? 11.5 : 14;
+    const rankF = edFont(VINTAGE_SERIF, isTwoCol ? 14.5 : 16, 600);
     const rankColW = Math.ceil(edWidth(c, '00', rankF));
     const nameF = edFont(VINTAGE_SERIF, isTwoCol ? 17.5 : 21, 600);
-    const scoreF = edFont(VINTAGE_SERIF, isTwoCol ? 17 : 21, 700);
-
+    const scoreF = edFont(VINTAGE_SERIF, isTwoCol ? 17.5 : 21, 700);
     const colGap = 36;
-    const colW = isTwoCol ? Math.floor((BROADSHEET_CONTENT_W - colGap) / 2) : BROADSHEET_CONTENT_W;
+    const colW = isTwoCol ? Math.floor((VINTAGE_CONTENT_W - colGap) / 2) : VINTAGE_CONTENT_W;
 
     if (isTwoCol && visibleRows.length > gridRows) {
-      const midRuleX = BROADSHEET_PAD_X + colW + Math.floor(colGap / 2);
+      const midRuleX = VINTAGE_PAD_X + colW + Math.floor(colGap / 2);
       drawRule(c, midRuleX, listStartY + 4, midRuleX, listStartY + listBlockH - 4, VINTAGE_COLORS.rowRule, 1);
     }
 
     visibleRows.forEach((row, idx) => {
       const colIdx = isTwoCol ? Math.floor(idx / gridRows) : 0;
       const rowInCol = isTwoCol ? idx % gridRows : idx;
-      const cx0 = BROADSHEET_PAD_X + colIdx * (colW + colGap);
-      const cxRight = colIdx === 0 && isTwoCol ? cx0 + colW : BROADSHEET_RIGHT;
+      const cx0 = VINTAGE_PAD_X + colIdx * (colW + colGap);
+      const cxRight = colIdx === 0 && isTwoCol ? cx0 + colW : VINTAGE_RIGHT;
       const rowTop = listStartY + rowInCol * effectiveRowH;
       const rowCy = rowTop + effectiveRowH / 2;
 
@@ -954,11 +933,7 @@ export function drawModernBroadsheet(
           ? `${row.scoreFormatted} (${row.deltaText})`
           : row.scoreFormatted
             ? row.scoreFormatted
-            : d.mode === 'coop'
-              ? d.coopOutcome === 'won'
-                ? 'WON'
-                : 'LOST'
-              : 'PLAYED';
+            : 'PLAYED';
       const rightW = Math.ceil(edWidth(c, rightText, scoreF));
       const sBox = edMeasureBox(c, rightText, scoreF);
       edDrawLine(c, rightText, cxRight, Math.round(rowCy - sBox.height / 2), scoreF, 'right', VINTAGE_COLORS.ink);
@@ -968,10 +943,8 @@ export function drawModernBroadsheet(
       const nameDisp = edTruncate(c, row.playerName, maxNameW, nameF);
       const nameW = Math.ceil(edWidth(c, nameDisp, nameF));
       const nBox = edMeasureBox(c, nameDisp, nameF);
-      const nameTop = Math.round(rowCy - nBox.height / 2);
-      edDrawLine(c, nameDisp, nameX, nameTop, nameF, 'left', VINTAGE_COLORS.ink);
+      edDrawLine(c, nameDisp, nameX, Math.round(rowCy - nBox.height / 2), nameF, 'left', VINTAGE_COLORS.ink);
 
-      // Authentic letterpress dot leader bridging player name to score
       drawVintageDottedLeader(c, nameX + nameW + 10, cxRight - rightW - 10, rowCy + Math.round(nBox.height * 0.18), VINTAGE_COLORS.ruleLight);
 
       const hasNextInCol =
@@ -982,14 +955,267 @@ export function drawModernBroadsheet(
         drawRule(c, cx0, rowTop + effectiveRowH, cxRight, rowTop + effectiveRowH, VINTAGE_COLORS.rowRuleSoft, 0.8);
       }
     });
+
+    if (totalOverflow > 0) {
+      const overF = edFont(VINTAGE_SERIF, 14.5, 500, true);
+      edDrawLine(c, `+${totalOverflow} more`, VINTAGE_PAD_X, bodyBottomY - 22, overF, 'left', VINTAGE_COLORS.burgundy);
+    }
+  } else {
+    // =========================================================================
+    // BRANCH 2 — Sparse Table (1–3 players or Co-op): Full 2-col spread
+    // FLUSH from colTopY straight down to bodyBottomY = 1226!
+    // =========================================================================
+    drawRule(c, dividerX, colTopY, dividerX, bodyBottomY, VINTAGE_COLORS.divider, 1.2);
+
+    // Left Column: Large Toned Cover + Caption + MATCH REPORT flush to 1226
+    const coverW = leftW;
+    const coverH = hasImage && image
+      ? clampVintage(Math.round(leftW / imgAspect), 360, 560)
+      : 440;
+    imageRect = { x: leftX, y: colTopY, w: coverW, h: coverH };
+    frameRect = imageRect;
+
+    if (hasImage && image) {
+      drawNewsprintTonedImage(c, image, leftX, colTopY, coverW, coverH, {
+        focalY: 0.50,
+        borderWidth: 1.5,
+        borderColor: VINTAGE_COLORS.ink,
+      });
+    } else {
+      drawArchiveBookplate(c, d, leftX, colTopY, coverW, coverH);
+    }
+    const capY = colTopY + coverH + captionGap;
+    edDrawLine(c, captionDisp, leftX + leftW / 2, capY, captionF, 'center', VINTAGE_COLORS.muted);
+    const reportTopY = capY + captionBox.height + 18;
+
+    const reportRows: VintageDottedTableRow[] = [
+      { label: 'Play Number', value: d.playNumber > 0 ? `#${d.playNumber}` : '—' },
+      ...(d.mode === 'points' && typeof vitals.tableAvg === 'number'
+        ? [{ label: 'Table Average', value: `${vitals.tableAvg} pts` }]
+        : []),
+      ...(d.mode === 'points' && typeof vitals.spread === 'number'
+        ? [{ label: 'Score Spread', value: `${vitals.spread} pts` }]
+        : []),
+      { label: d.mode === 'coop' ? 'Outcome' : 'Winning Margin', value: margin.ledgerValue },
+      ...(d.durationFormatted ? [{ label: 'Session Time', value: d.durationFormatted }] : []),
+      ...(d.locationName ? [{ label: 'Location', value: d.locationName }] : []),
+      ...(d.playerCountFormatted ? [{ label: 'Players', value: d.playerCountFormatted }] : []),
+    ];
+    drawVintageDottedTableBox(c, {
+      x: leftX,
+      y: reportTopY,
+      w: leftW,
+      h: Math.max(80, bodyBottomY - reportTopY),
+      title: 'MATCH REPORT',
+      rightTag: d.dateFormatted,
+      rows: reportRows,
+      bgColor: VINTAGE_COLORS.panelBg,
+      topBarWidth: 2.5,
+      bottomRuleWidth: 1.2,
+    });
+
+    // Right Column: WINNER + DISPATCH + PULL QUOTE + RUNNERS-UP/TABLE ROSTER + SCORE SHARE/TABLE BREAKDOWN
+    const winBoxH = part.heroKind === 'co_winners' ? 166 : 150;
+    drawVintageWinnerPanel(c, d, part, margin, rightX, colTopY, rightW, winBoxH);
+    let rY = colTopY + winBoxH;
+
+    // Reserve minimum height for standings & optional pull quote
+    const isCoopRoster = d.mode === 'coop';
+    const rosterRows = part.boardRows;
+    const isRosterTwoCol = isCoopRoster && rosterRows.length >= 5;
+    const shownRoster = rosterRows.slice(0, isRosterTwoCol ? 8 : Math.max(1, rosterRows.length));
+    const rosterGridRows = shownRoster.length === 0 ? 1 : isRosterTwoCol ? Math.ceil(shownRoster.length / 2) : shownRoster.length;
+    const rosterRowH = isRosterTwoCol ? 36 : 44;
+    const rosterBlockH = 34 + rosterGridRows * rosterRowH + 8;
+
+    const quoteF = edFont(VINTAGE_SERIF, 21, 400, true);
+    let quoteLines: string[] = [];
+    let quoteEstH = 0;
+    if (loreText) {
+      const cleanQ = `“${loreText.replace(/^[“"]+|[”"]+$/g, '')}”`;
+      quoteLines = edWrap(c, cleanQ, rightW - 18, quoteF, { balanced: true, maxLines: 3 });
+      quoteEstH = edMeasureLines(c, quoteLines, quoteF, 1.30).height + 20;
+    }
+
+    const minBreakdownH = 112;
+    const maxDispatchH = Math.max(
+      76,
+      bodyBottomY - rY - 20 - (quoteEstH > 0 ? 18 + quoteEstH : 0) - 20 - rosterBlockH - 18 - minBreakdownH
+    );
+    if (dispatchText) {
+      const dH = drawVintageDropCapParagraph(c, {
+        text: dispatchText,
+        x: rightX,
+        y: rY + 20,
+        w: rightW,
+        boxSize: 54,
+        capFontSize: 38,
+        bodySize: 23.5,
+        bodyMinSize: 17.5,
+        bodyWeight: 400,
+        leadingRatio: 1.48,
+        maxHeight: Math.max(110, maxDispatchH),
+      });
+      rY += 20 + dH;
+    }
+
+    if (quoteLines.length > 0 && bodyBottomY - (rY + 18 + quoteEstH + 20 + rosterBlockH) >= 0) {
+      const qDrawnH = drawVintagePullQuote(c, quoteLines, quoteF, rightX, rY + 18, rightW);
+      rY += 18 + qDrawnH;
+    }
+
+    // Inline RUNNERS-UP / TABLE ROSTER inside Right Column
+    const standingsTop = rY + 20;
+    drawRule(c, rightX, standingsTop, VINTAGE_RIGHT, standingsTop, VINTAGE_COLORS.ink, 2);
+    const stTitle = isCoopRoster ? 'TABLE ROSTER' : part.boardTitle;
+    const stLabelF = edFont(VINTAGE_SERIF, 13.5, 700, false, 0.08);
+    edDrawLine(c, stTitle, rightX, standingsTop + 9, stLabelF, 'left', VINTAGE_COLORS.burgundy);
+    drawRule(c, rightX, standingsTop + 30, VINTAGE_RIGHT, standingsTop + 30, VINTAGE_COLORS.rowRule, 0.9);
+
+    const listTop = standingsTop + 34;
+    if (shownRoster.length === 0) {
+      const emptyF = edFont(VINTAGE_SERIF, 18, 400, true);
+      edDrawLine(c, 'Solo table chronicle', rightX, listTop + 10, emptyF, 'left', VINTAGE_COLORS.muted);
+    } else {
+      const colGap = 24;
+      const colW = isRosterTwoCol ? Math.floor((rightW - colGap) / 2) : rightW;
+      const avR = isRosterTwoCol ? 11.5 : 15; // 30px diameter single-col
+      const rankF = edFont(VINTAGE_SERIF, isRosterTwoCol ? 13.5 : 15.5, 600);
+      const rankColW = Math.ceil(edWidth(c, '00', rankF));
+      const nF = edFont(VINTAGE_SERIF, isRosterTwoCol ? 17 : 20.5, 600);
+      const sF = edFont(VINTAGE_SERIF, isRosterTwoCol ? 15.5 : 19.5, 700);
+
+      shownRoster.forEach((row, idx) => {
+        const colIdx = isRosterTwoCol ? Math.floor(idx / rosterGridRows) : 0;
+        const rowInCol = isRosterTwoCol ? idx % rosterGridRows : idx;
+        const cx0 = rightX + colIdx * (colW + colGap);
+        const cxRight = colIdx === 0 && isRosterTwoCol ? cx0 + colW : VINTAGE_RIGHT;
+        const rowCy = listTop + rowInCol * rosterRowH + Math.round(rosterRowH / 2);
+
+        drawVintageRunnerAvatar(c, row, runnerAvatars.get(row.playerId ?? ''), cx0 + avR, rowCy, avR, {
+          ringColor: VINTAGE_COLORS.ink,
+          ringWidth: 1.5,
+          fallbackBg: VINTAGE_COLORS.muted,
+          textColor: VINTAGE_COLORS.paper,
+        });
+
+        const rankX = cx0 + avR * 2 + 12;
+        const rBox = edMeasureBox(c, row.rankText, rankF);
+        edDrawLine(c, row.rankText, rankX, Math.round(rowCy - rBox.height / 2), rankF, 'left', VINTAGE_COLORS.muted);
+
+        const rightText =
+          row.scoreFormatted && row.deltaText
+            ? `${row.scoreFormatted} (${row.deltaText})`
+            : row.scoreFormatted
+              ? row.scoreFormatted
+              : isCoopRoster
+                ? d.coopOutcome === 'won'
+                  ? 'WON'
+                  : 'LOST'
+                : 'PLAYED';
+        const rightWpx = Math.ceil(edWidth(c, rightText, sF));
+        const sBox = edMeasureBox(c, rightText, sF);
+        edDrawLine(
+          c,
+          rightText,
+          cxRight,
+          Math.round(rowCy - sBox.height / 2),
+          sF,
+          'right',
+          isCoopRoster && d.coopOutcome === 'won' ? VINTAGE_COLORS.coopGreen : VINTAGE_COLORS.ink
+        );
+
+        const nameX = rankX + rankColW + 10;
+        const maxNameW = Math.max(48, cxRight - rightWpx - 12 - nameX);
+        const nameDisp = edTruncate(c, row.playerName, maxNameW, nF);
+        const nameW = Math.ceil(edWidth(c, nameDisp, nF));
+        const nBox = edMeasureBox(c, nameDisp, nF);
+        edDrawLine(c, nameDisp, nameX, Math.round(rowCy - nBox.height / 2), nF, 'left', VINTAGE_COLORS.ink);
+
+        drawVintageDottedLeader(c, nameX + nameW + 8, cxRight - rightWpx - 8, rowCy + Math.round(nBox.height * 0.18), VINTAGE_COLORS.ruleLight);
+        if (rowInCol < rosterGridRows - 1 && idx + 1 < shownRoster.length && (!isRosterTwoCol || Math.floor((idx + 1) / rosterGridRows) === colIdx)) {
+          drawRule(c, cx0, listTop + (rowInCol + 1) * rosterRowH, cxRight, listTop + (rowInCol + 1) * rosterRowH, VINTAGE_COLORS.rowRuleSoft, 0.8);
+        }
+      });
+    }
+    const standingsBottom = listTop + rosterGridRows * rosterRowH + 8;
+
+    // Bottom Right: SCORE SHARE (vintage economic bars) or TABLE BREAKDOWN flush to 1226
+    const breakdownTop = standingsBottom + 18;
+    const breakdownH = bodyBottomY - breakdownTop;
+    if (breakdownH >= 105) {
+      const pointsPlayers = d.mode === 'points' ? (d.leaderboard ?? []) : [];
+      const totalPos = pointsPlayers.reduce((sum, p) => sum + (Number.isFinite(p.score) && p.score > 0 ? p.score : 0), 0);
+
+      if (pointsPlayers.length >= 2 && totalPos > 0) {
+        c.save();
+        c.fillStyle = VINTAGE_COLORS.ledgerBg;
+        c.fillRect(rightX, breakdownTop, rightW, breakdownH);
+        c.fillStyle = VINTAGE_COLORS.ink;
+        c.fillRect(rightX, breakdownTop, rightW, 2);
+        c.restore();
+        drawRule(c, rightX, breakdownTop + breakdownH, VINTAGE_RIGHT, breakdownTop + breakdownH, VINTAGE_COLORS.ink, 1.2);
+
+        const padX = 18;
+        const innerL = rightX + padX;
+        const innerR = VINTAGE_RIGHT - padX;
+        const innerW = innerR - innerL;
+        const hF = edFont(VINTAGE_SERIF, 12.5, 700, false, 0.08);
+        edDrawLine(c, 'SCORE SHARE', innerL, breakdownTop + 14, hF, 'left', VINTAGE_COLORS.burgundy);
+        const tagF = edFont(VINTAGE_SERIF, 12, 600, false, 0.05);
+        edDrawLine(c, 'POINTS DISTRIBUTION', innerR, breakdownTop + 14, tagF, 'right', VINTAGE_COLORS.muted);
+        drawRule(c, innerL, breakdownTop + 34, innerR, breakdownTop + 34, VINTAGE_COLORS.panelRule, 0.9);
+
+        const bars = pointsPlayers.slice(0, 3);
+        const barAreaTop = breakdownTop + 42;
+        const barAreaH = Math.max(48, breakdownH - 54);
+        const slotH = Math.floor(barAreaH / bars.length);
+        const bNameF = edFont(VINTAGE_SERIF, 17, 600, false);
+        const bValF = edFont(VINTAGE_SERIF, 16.5, 700, false);
+
+        bars.forEach((p, idx) => {
+          const posScore = Math.max(0, p.score);
+          const share = Math.round((posScore / totalPos) * 100);
+          const slotTop = barAreaTop + idx * slotH;
+          const labelY = slotTop + Math.max(2, Math.round((slotH - 34) / 2));
+          const valStr = `${p.scoreFormatted} pts (${share}%)`;
+          const valW = Math.ceil(edWidth(c, valStr, bValF));
+          const nDisp = edTruncate(c, p.playerName, Math.max(80, innerW - valW - 14), bNameF);
+          edDrawLine(c, nDisp, innerL, labelY, bNameF, 'left', VINTAGE_COLORS.ink);
+          edDrawLine(c, valStr, innerR, labelY, bValF, 'right', p.isWinner ? VINTAGE_COLORS.burgundy : VINTAGE_COLORS.ink);
+
+          const barY = labelY + 24;
+          const barH = 8;
+          c.save();
+          c.fillStyle = VINTAGE_COLORS.rowRuleSoft;
+          c.fillRect(innerL, barY, innerW, barH);
+          const fillW = Math.max(6, Math.round((posScore / totalPos) * innerW));
+          c.fillStyle = p.isWinner ? VINTAGE_COLORS.burgundy : VINTAGE_COLORS.ink;
+          c.fillRect(innerL, barY, fillW, barH);
+          c.restore();
+        });
+      } else {
+        drawVintageDottedTableBox(c, {
+          x: rightX,
+          y: breakdownTop,
+          w: rightW,
+          h: breakdownH,
+          title: 'TABLE BREAKDOWN',
+          rows: [
+            { label: 'Mode', value: resolveModeLabel(d) },
+            { label: 'Result', value: d.mode === 'coop' ? (d.coopOutcome === 'won' ? 'Victory' : 'Defeat') : part.heroLeadShort || 'Recorded' },
+            ...(d.durationFormatted ? [{ label: 'Session Time', value: d.durationFormatted }] : []),
+            ...(d.locationName ? [{ label: 'Location', value: d.locationName }] : []),
+          ],
+          bgColor: VINTAGE_COLORS.ledgerBg,
+          topBarWidth: 2,
+          bottomRuleWidth: 1.2,
+        });
+      }
+    }
   }
 
-  if (totalOverflow > 0) {
-    const overF = edFont(VINTAGE_SERIF, 14.5, 500, true);
-    edDrawLine(c, `+${totalOverflow} more`, BROADSHEET_PAD_X, runnersBottomY - 22, overF, 'left', VINTAGE_COLORS.burgundy);
-  }
-
-  // 7. Shared Vintage Soundtrack Footer
+  // 7. Shared Vintage Soundtrack Footer (anchored at y = 1244)
   const footer = drawVintageBroadsheetFooter(c, {
     showMusic: Boolean(d.musicTitle?.trim()),
     musicTitle: d.musicTitle,
@@ -1002,7 +1228,7 @@ export function drawModernBroadsheet(
     [
       { name: 'masthead', top: 32, bottom: masthead.headerBottomY, height: masthead.headerBottomY - 32 },
       { name: 'headline', top: headlineTopY, bottom: headlineBottomY, height: headlineBottomY - headlineTopY },
-      { name: 'body', top: bodyTopY, bottom: runnersBottomY, height: runnersBottomY - bodyTopY },
+      { name: 'body', top: colTopY, bottom: bodyBottomY, height: bodyBottomY - colTopY },
       { name: 'footer', top: footer.top, bottom: footer.bottom, height: footer.bottom - footer.top },
     ],
     {},
@@ -1011,7 +1237,7 @@ export function drawModernBroadsheet(
       mastheadWidth: masthead.mastheadWidth,
       mastheadFontSize: masthead.mastheadFontSize,
       headerBottomY: masthead.headerBottomY,
-      heroBottomY: runnersBottomY,
+      heroBottomY: bodyBottomY,
     }
   );
 }

@@ -3757,7 +3757,11 @@ test('Vintage Letterpress Broadsheet Session Newspaper satisfies 100% font purit
     assert.match(mast.font, /IM Fell English SC/, `${sc.name}: masthead must use IM Fell English SC`);
     assert.ok((metrics.headerBottomY ?? 0) >= 170 && (metrics.headerBottomY ?? 0) <= 200, `${sc.name}: headerBottomY=${metrics.headerBottomY} out of 170..200`);
     if (sc.expectRanks) {
-      const boardRanks = drawnTexts.filter((t) => t.y >= 980 && /^\d{2}$/.test(t.text)).map((t) => t.text);
+      const runnersHeader = drawnTexts.find((t) => t.text === 'RUNNERS-UP');
+      assert.ok(runnersHeader, `${sc.name}: expected RUNNERS-UP header`);
+      const boardRanks = drawnTexts
+        .filter((t) => t.x >= runnersHeader.x && t.y > runnersHeader.y && t.y < runnersHeader.y + 260 && /^\d{2}$/.test(t.text))
+        .map((t) => t.text);
       assert.deepEqual(boardRanks, sc.expectRanks, `${sc.name}: unexpected RUNNERS-UP ranks`);
       assert.equal(boardRanks.includes('01'), false, `${sc.name}: RUNNERS-UP must never print rank 01`);
       assert.ok(dotRadii.some((r) => Math.abs(r - 1.15) < 0.05), `${sc.name}: RUNNERS-UP must draw dotted leaders`);
@@ -3765,7 +3769,7 @@ test('Vintage Letterpress Broadsheet Session Newspaper satisfies 100% font purit
   }
 });
 
-test('Vintage Letterpress Broadsheet Session Newspaper renders 2-part Winner, 3-cell Match Ledger, tight right-col gaps <= 40px, toned cover LEFT, zero #EAE3D5/#EDE7DA', () => {
+test('Vintage Letterpress Broadsheet Session Newspaper enforces flush top-to-bottom 2-branch layout (sparse 2p + dense 5p/8p), no duplicate margin, and toned covers', () => {
   const mkSurface = () => {
     const boundsViolations: string[] = [];
     const fillColors: string[] = [];
@@ -3852,48 +3856,59 @@ test('Vintage Letterpress Broadsheet Session Newspaper renders 2-part Winner, 3-
       assert.equal(fillColors.includes('#EAE3D5'), false, `${cover.label}/${count}p: must NOT paint #EAE3D5 matte`);
       assert.equal(fillColors.includes('#EDE7DA'), false, `${cover.label}/${count}p: must NOT paint #EDE7DA box`);
       assert.ok(drawnTexts.filter((t) => /PLAY\s*#/i.test(t.text)).length <= 1, `${cover.label}/${count}p: must NOT duplicate PLAY #`);
-      assert.equal(drawnTexts.filter((t) => t.text === 'TABLE AVG').length, 1, `${cover.label}/${count}p: expected TABLE AVG cell`);
-      assert.equal(drawnTexts.filter((t) => t.text === 'SPREAD').length, 1, `${cover.label}/${count}p: expected SPREAD cell`);
-      assert.equal(drawnTexts.filter((t) => t.text === 'PLAY').length, 1, `${cover.label}/${count}p: expected PLAY cell`);
       assert.equal(drawnTexts.some((t) => t.text.includes('!!')), false, `${cover.label}/${count}p: headline must collapse trailing !!`);
       const headNode = drawnTexts.find((t) => t.text.includes('206!'));
       assert.ok(headNode, `${cover.label}/${count}p: headline should keep single !`);
       assert.equal(headNode.align, 'center', `${cover.label}/${count}p: headline must be centered`);
 
-      // Cover must sit on LEFT (x < 100) drawn via drawNewsprintTonedImage (9-arg drawImage), RUNNERS-UP flush near footer
-      assert.ok(metrics.coverAudit, `${cover.label}/${count}p: expected coverAudit`);
+      // Cover must start flush near body top (NO vertical centering float!)
+      const headlineSec = metrics.sections.find((s) => s.name === 'headline');
+      assert.ok(metrics.coverAudit && headlineSec, `${cover.label}/${count}p: expected coverAudit and headline section`);
       assert.ok(metrics.coverAudit.frameRect.x < 100, `${cover.label}/${count}p: cover must be on LEFT (x=${metrics.coverAudit.frameRect.x})`);
-      assert.ok(1244 - (metrics.heroBottomY ?? 0) <= 24, `${cover.label}/${count}p: runnersBottomY=${metrics.heroBottomY} too far above footer`);
+      const bodyRuleY = headlineSec.bottom + 16;
+      const topGap = metrics.coverAudit.frameRect.y - bodyRuleY;
+      assert.ok(topGap >= 14 && topGap <= 28, `${cover.label}/${count}p: body topGap=${topGap} must be flush (<= 28px)`);
+      assert.ok(1244 - (metrics.heroBottomY ?? 0) <= 24, `${cover.label}/${count}p: bodyBottomY=${metrics.heroBottomY} too far above footer`);
       assert.ok(drawImageCalls.length >= 1 && drawImageCalls[0].length === 9, `${cover.label}/${count}p: expected newsprint-toned 9-arg cover drawImage`);
-      assert.ok(dotRadii.some((r) => Math.abs(r - 1.15) < 0.05), `${cover.label}/${count}p: expected dotted leaders in RUNNERS-UP`);
+      assert.ok(dotRadii.some((r) => Math.abs(r - 1.15) < 0.05), `${cover.label}/${count}p: expected dotted leaders`);
 
-      // 2-part WINNER panel (#E6DAC2) + huge score right of x = 814
-      const winnerPanel = fillRects.find((r) => r.color === '#E6DAC2' && r.x >= 488 && r.w >= 500 && r.h >= 130);
+      // 2-part WINNER panel (#E6DAC2) with NO duplicate margin text
+      const winnerPanel = fillRects.find((r) => r.color === '#E6DAC2' && r.x >= 510 && r.w >= 500 && r.h >= 140);
       assert.ok(winnerPanel, `${cover.label}/${count}p: expected 2-part #E6DAC2 WINNER panel`);
       const winnerLabel = drawnTexts.find((t) => t.text === 'WINNER');
-      assert.ok(winnerLabel && winnerLabel.x >= 490 && winnerLabel.x < 814, `${cover.label}/${count}p: WINNER label must sit in left pane`);
-      const bigScore = drawnTexts.find((t) => t.text === '150' && t.x >= 814);
-      assert.ok(bigScore, `${cover.label}/${count}p: WINNER score must sit in right pane (>= 814)`);
+      assert.ok(winnerLabel && winnerLabel.x >= 514 && winnerLabel.x < 824, `${cover.label}/${count}p: WINNER label must sit in left pane`);
+      const bigScore = drawnTexts.find((t) => t.text === '150' && t.x >= 824);
+      assert.ok(bigScore, `${cover.label}/${count}p: WINNER score must sit in right pane (>= 824)`);
+      const winnerLeftMarginDup = drawnTexts.filter((t) => t.x >= 514 && t.x < 824 && t.y >= winnerPanel.y && t.y <= winnerPanel.y + winnerPanel.h && /pts ahead|pts lower/i.test(t.text));
+      assert.equal(winnerLeftMarginDup.length, 0, `${cover.label}/${count}p: WINNER left pane must NOT duplicate margin`);
 
-      // Check vertical gaps between right-column blocks (Winner -> Dispatch -> Quote -> Match Ledger) are <= 40px
-      const dropCap = fillRects.find((r) => r.color === '#221B15' && r.w === 52 && r.h === 52 && r.x >= 488);
-      const ledgerBar = fillRects.find((r) => r.color === '#EAE0CC' && r.x >= 488 && r.w >= 500 && r.h === 68);
-      assert.ok(dropCap, `${cover.label}/${count}p: expected solid #221B15 52x52 drop cap`);
-      assert.ok(ledgerBar, `${cover.label}/${count}p: expected 3-cell #EAE0CC MATCH LEDGER bar`);
-      const winnerToDispatchGap = dropCap.y - (winnerPanel.y + winnerPanel.h);
-      assert.ok(winnerToDispatchGap >= 0 && winnerToDispatchGap <= 40, `${cover.label}/${count}p: winner->dispatch gap=${winnerToDispatchGap} > 40`);
-      const rightContentTexts = drawnTexts.filter((t) => t.x >= 488 && t.y >= dropCap.y && t.y + t.h <= ledgerBar.y + 2);
-      if (rightContentTexts.length > 0) {
-        const maxRightBottom = Math.max(dropCap.y + dropCap.h, ...rightContentTexts.map((t) => t.y + t.h));
-        const toLedgerGap = ledgerBar.y - maxRightBottom;
-        assert.ok(toLedgerGap >= 0 && toLedgerGap <= 40, `${cover.label}/${count}p: block->ledger gap=${toLedgerGap} > 40`);
-      }
+      // Solid 54x54 Drop Cap check
+      const dropCap = fillRects.find((r) => r.color === '#221B15' && r.w === 54 && r.h === 54 && r.x >= 510);
+      assert.ok(dropCap, `${cover.label}/${count}p: expected solid #221B15 54x54 drop cap`);
+      assert.ok(dropCap.y - (winnerPanel.y + winnerPanel.h) <= 28, `${cover.label}/${count}p: winner->dispatch gap too large`);
 
-      if (count >= 6) {
-        // 5+ runners must split across 2 columns spanning full width x=52..1028
-        const rankNodes = drawnTexts.filter((t) => t.y >= 980 && /^\d{2}$/.test(t.text));
-        assert.ok(rankNodes.some((n) => n.x < 540), `${cover.label}/${count}p: expected left runner column`);
-        assert.ok(rankNodes.some((n) => n.x >= 540), `${cover.label}/${count}p: expected right runner column`);
+      if (count <= 3) {
+        // BRANCH 2 (Sparse Table): RUNNERS-UP inside right col, MATCH REPORT inside left col, SCORE SHARE flush to 1226
+        const runnersLabel = drawnTexts.find((t) => t.text === 'RUNNERS-UP');
+        assert.ok(runnersLabel && runnersLabel.x >= 514, `${cover.label}/${count}p: sparse RUNNERS-UP must sit inside right column`);
+        const matchReport = drawnTexts.find((t) => t.text === 'MATCH REPORT');
+        assert.ok(matchReport && matchReport.x < 200, `${cover.label}/${count}p: sparse left col must render MATCH REPORT`);
+        const reportBox = fillRects.find((r) => r.color === '#E6DAC2' && r.x < 100 && r.w >= 400);
+        assert.ok(reportBox && 1244 - (reportBox.y + reportBox.h) <= 40, `${cover.label}/${count}p: MATCH REPORT must finish flush near footer`);
+        const scoreShare = drawnTexts.find((t) => t.text === 'SCORE SHARE');
+        assert.ok(scoreShare && scoreShare.x >= 514, `${cover.label}/${count}p: sparse right col should render SCORE SHARE`);
+      } else {
+        // BRANCH 1 (Dense Table): Full-width RUNNERS-UP at bottom + MATCH LEDGER flush to runnersTopY
+        const runnersLabel = drawnTexts.find((t) => t.text === 'RUNNERS-UP');
+        assert.ok(runnersLabel && runnersLabel.x < 100, `${cover.label}/${count}p: dense RUNNERS-UP must be full-width left-anchored`);
+        assert.equal(drawnTexts.filter((t) => t.text === 'TABLE AVG').length, 1, `${cover.label}/${count}p: expected TABLE AVG cell`);
+        assert.equal(drawnTexts.filter((t) => t.text === 'SPREAD').length, 1, `${cover.label}/${count}p: expected SPREAD cell`);
+        assert.equal(drawnTexts.filter((t) => t.text === 'PLAY').length, 1, `${cover.label}/${count}p: expected PLAY cell`);
+        if (count >= 6) {
+          const rankNodes = drawnTexts.filter((t) => t.y >= 960 && /^\d{2}$/.test(t.text));
+          assert.ok(rankNodes.some((n) => n.x < 540), `${cover.label}/${count}p: expected left runner column`);
+          assert.ok(rankNodes.some((n) => n.x >= 540), `${cover.label}/${count}p: expected right runner column`);
+        }
       }
     }
   }

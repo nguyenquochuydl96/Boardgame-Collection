@@ -1344,8 +1344,8 @@ test('Vintage Letterpress Broadsheet Day Digest uses IM Fell English SC + uprigh
   const dune2Img = { naturalWidth: 1000, naturalHeight: 1000 } as unknown as HTMLImageElement;
   const forestImg = { naturalWidth: 680, naturalHeight: 960 } as unknown as HTMLImageElement;
 
-  // 1. 5-game / 3-cover day (1:1, 1:1, 0.72): Justified Row Packing keeps bottom tile aspect deviation < 10%,
-  //    commentary & lineup scores upright (NOT italic), and WINNERS TALLY #E6DAC2 box <= 40px below lineup
+  // 1. 5-game / 3-cover day (1:1, 1:1, 0.72): flush top/bottom, Drop Cap upright commentary, upright lineup,
+  //    Justified Row Packing < 10% distortion, WINNERS TALLY + GAME BREAKDOWN flush to 1226
   const data5 = buildDayDigestData('2026-12-19', mkDay(5), { players: PLAYERS, style: 'newspaper' });
   assert.ok(data5);
   const c5 = mkCapturingCtx();
@@ -1364,14 +1364,23 @@ test('Vintage Letterpress Broadsheet Day Digest uses IM Fell English SC + uprigh
   assert.ok((m5.headerBottomY ?? 0) >= 170 && (m5.headerBottomY ?? 0) <= 200, `headerBottomY=${m5.headerBottomY}`);
   assert.ok(m5.bottomY <= 1340);
 
-  // Commentary and lineup titles/scores must be UPRIGHT (no italic!)
+  // Body must start flush right below ribbon (colTopY - ribbonBottom <= 26) and finish flush near footer
+  const ribbonSec = m5.sections.find((s) => s.name === 'ribbon');
+  const bodySec = m5.sections.find((s) => s.name === 'body');
+  assert.ok(ribbonSec && bodySec, 'expected ribbon and body sections');
+  assert.ok(bodySec.top - ribbonSec.bottom <= 26, `expected colTopY - ribbonBottom <= 26, got ${bodySec.top - ribbonSec.bottom}`);
+  assert.ok(1244 - bodySec.bottom <= 40, `expected body bottom flush near footer (bottom=${bodySec.bottom})`);
+
+  // Solid 48x48 Drop Cap + upright Commentary & Lineup scores (no italic!)
+  const dropCap5 = c5.fillRects.find((r) => r.color === '#221B15' && r.w === 48 && r.h === 48 && r.x < 100);
+  assert.ok(dropCap5, '5-game day must render 48x48 solid #221B15 Drop Cap for commentary');
   const lineupHeader = c5.texts.find((t) => t.text === 'TABLE LINEUP');
   assert.ok(lineupHeader, 'expected TABLE LINEUP header');
-  const commentaryTexts = c5.texts.filter((t) => t.x < 570 && t.y >= 400 && t.y < lineupHeader.y - 4);
+  const commentaryTexts = c5.texts.filter((t) => t.x < 560 && t.y >= 400 && t.y < lineupHeader.y - 4);
   assert.ok(commentaryTexts.length > 0, 'expected commentary lines');
   assert.equal(commentaryTexts.some((t) => /\bitalic\b/i.test(t.font)), false, 'commentary must NOT be italic');
 
-  const lineupRowTexts = c5.texts.filter((t) => t.x < 570 && t.y > lineupHeader.y + 10 && t.y < lineupHeader.y + 280 && /^(0[1-5]|Game |Hằng|Huy)/.test(t.text));
+  const lineupRowTexts = c5.texts.filter((t) => t.x < 560 && t.y > lineupHeader.y + 10 && t.y < lineupHeader.y + 260 && /^(0[1-5]|Game |Hằng|Huy)/.test(t.text));
   assert.ok(lineupRowTexts.length >= 10, 'expected 5 lineup rows');
   assert.equal(lineupRowTexts.some((t) => /\bitalic\b/i.test(t.font)), false, 'lineup index/title/result must NOT be italic');
 
@@ -1391,22 +1400,48 @@ test('Vintage Letterpress Broadsheet Day Digest uses IM Fell English SC + uprigh
     assert.equal(call.argsLen, 9, 'every cover tile must render via drawNewsprintTonedImage (9-arg crop)');
   }
 
-  // WINNERS TALLY honor box (#E6DAC2) placed tightly (<= 40px) directly below last lineup row
+  // WINNERS TALLY + GAME BREAKDOWN flush in left column
   const tallyHeader = c5.texts.find((t) => t.text === 'WINNERS TALLY');
   assert.ok(tallyHeader, '5-game day must render WINNERS TALLY inside left column');
-  const tallyBox = c5.fillRects.find((r) => r.color === '#E6DAC2' && r.x < 100 && r.w >= 500);
+  const tallyBox = c5.fillRects.find((r) => r.color === '#E6DAC2' && r.x < 100 && r.w >= 490);
   assert.ok(tallyBox, 'WINNERS TALLY must use #E6DAC2 honor box');
   assert.ok(c5.dotRadii.some((r) => Math.abs(r - 1.15) < 0.05), 'WINNERS TALLY must draw dotted leaders');
   const tallyRowTexts = c5.texts.filter((t) => t.y >= tallyHeader.y && t.y < tallyBox.y + tallyBox.h);
   const maxTallyX = Math.max(...tallyRowTexts.map((t) => t.x + t.w));
-  assert.ok(maxTallyX <= 576, `left-column WINNERS TALLY exceeded column width (maxX=${Math.round(maxTallyX)})`);
+  assert.ok(maxTallyX <= 560, `left-column WINNERS TALLY exceeded column width (maxX=${Math.round(maxTallyX)})`);
   const lastLineupBottom = Math.max(...lineupRowTexts.map((t) => t.y + t.h));
-  const gapToTally = tallyHeader.y - lastLineupBottom;
-  assert.ok(gapToTally >= 0 && gapToTally <= 72, `expected tight gap from lineup to WINNERS TALLY, got ${Math.round(gapToTally)}px`);
   const boxGap = tallyBox.y - lastLineupBottom;
   assert.ok(boxGap >= 0 && boxGap <= 48, `expected WINNERS TALLY box within <= 48px of last lineup row, got ${Math.round(boxGap)}px`);
+  const bdHeader5 = c5.texts.find((t) => t.text === 'GAME BREAKDOWN');
+  assert.ok(bdHeader5 && bdHeader5.x < 100, '5-game day must render GAME BREAKDOWN below WINNERS TALLY');
+  const bdBox5 = c5.fillRects.find((r) => r.color === '#EAE0CC' && r.x < 100 && r.w >= 490);
+  assert.ok(bdBox5 && 1244 - (bdBox5.y + bdBox5.h) <= 40, 'GAME BREAKDOWN must finish flush near footer');
 
-  // 2. 9-game day (no note): anti-"+1 more" (9/0) and NO WINNERS TALLY
+  // 1b. Sparse 2-game / 1-title day: WINNERS TALLY + GAME BREAKDOWN (SESSION SUMMARY) + ON THE RECORD
+  const twoSameTitle = [
+    makeSession('s1', 'g-same', 'Ark Nova', '2026-12-19', [
+      { playerId: 'p1', playerName: 'Hằng', score: 112, isWinner: true },
+      { playerId: 'p2', playerName: 'Huy', score: 109, isWinner: false },
+    ], { durationMinutes: 90, location: 'Lafam Café', createdAt: '2026-12-19T10:00:00Z' }),
+    makeSession('s2', 'g-same', 'Ark Nova', '2026-12-19', [
+      { playerId: 'p2', playerName: 'Huy', score: 98, isWinner: true },
+      { playerId: 'p1', playerName: 'Hằng', score: 94, isWinner: false },
+    ], { durationMinutes: 85, location: 'Lafam Café', createdAt: '2026-12-19T12:00:00Z' }),
+  ];
+  const data2 = buildDayDigestData('2026-12-19', twoSameTitle, { players: PLAYERS, style: 'newspaper' });
+  assert.ok(data2);
+  const c2 = mkCapturingCtx();
+  const m2 = drawDayDigest(c2.ctx, data2, { tablePhoto: null, covers: [{ gameName: 'Ark Nova', image: dune1Img }] });
+  assert.deepEqual(c2.violations, [], '2-game/1-title violations');
+  assert.ok(m2.bottomY <= 1340);
+  assert.ok(c2.texts.some((t) => t.text === 'WINNERS TALLY'), '2-game day must render WINNERS TALLY');
+  assert.ok(c2.texts.some((t) => t.text === 'GAME BREAKDOWN'), '2-game day must render GAME BREAKDOWN');
+  assert.ok(c2.texts.some((t) => t.text === 'SESSION SUMMARY'), '1-title day must tag GAME BREAKDOWN as SESSION SUMMARY');
+  assert.ok(c2.texts.some((t) => t.text === 'ON THE RECORD'), '1-cover day must render ON THE RECORD box on right column');
+  const recBox2 = c2.fillRects.find((r) => r.color === '#E6DAC2' && r.x >= 580 && r.w >= 430);
+  assert.ok(recBox2 && 1244 - (recBox2.y + recBox2.h) <= 40, 'ON THE RECORD box must finish flush near footer');
+
+  // 2. 9-game day (no note): anti-"+1 more" (9/0) and NO WINNERS TALLY / GAME BREAKDOWN
   const data9 = buildDayDigestData('2026-12-19', mkDay(9), { players: PLAYERS, style: 'newspaper' });
   assert.ok(data9);
   const c9 = mkCapturingCtx();
@@ -1417,6 +1452,7 @@ test('Vintage Letterpress Broadsheet Day Digest uses IM Fell English SC + uprigh
   assert.equal(m9.displayedLineupCount, 9);
   assert.equal(m9.displayedOverflowCount, 0);
   assert.equal(c9.texts.some((t) => t.text === 'WINNERS TALLY'), false, '9-game day must NOT render WINNERS TALLY');
+  assert.equal(c9.texts.some((t) => t.text === 'GAME BREAKDOWN'), false, '9-game day must NOT render GAME BREAKDOWN');
 
   // 3. 12-game / 4-cover day: 8/4, no WINNERS TALLY, flush gallery, bottomY <= 1340
   const data12 = buildDayDigestData('2026-12-19', mkDay(12), { players: PLAYERS, style: 'newspaper' });
