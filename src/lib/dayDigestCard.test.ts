@@ -1279,18 +1279,19 @@ test('Modern Broadsheet Day Digest Newspaper satisfies strict geometry, anti-+1-
   }
 });
 
-test('Modern Broadsheet Day Digest fixes 3-cover aspect ratio, renders WINNERS TALLY on 5-game days, hides it on 9/12-game days, and safe-fits extreme covers', () => {
+test('Modern Broadsheet Day Digest removes #EAE3D5 matte, locks golden-ratio 3/4-cover grids, places squarest cover on top, and draws full-width WINNERS TALLY', () => {
   const mkCapturingCtx = () => {
     const violations: string[] = [];
-    const texts: string[] = [];
-    const drawImageCalls: Array<{ argsLen: number; sw: number; sh: number; dw: number; dh: number; dx: number; dy: number }> = [];
+    const texts: Array<{ text: string; x: number; y: number }> = [];
+    const fillColors: string[] = [];
+    const drawImageCalls: Array<{ img: unknown; argsLen: number; sw: number; sh: number; dw: number; dh: number; dx: number; dy: number }> = [];
     const ctx = {
       font: '', letterSpacing: '', fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1,
       textAlign: 'left' as CanvasTextAlign, textBaseline: 'alphabetic' as CanvasTextBaseline,
       save() {}, restore() {}, translate() {}, scale() {},
       beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, bezierCurveTo() {}, arc() {}, fill() {}, stroke() {}, clip() {},
       ellipse() {},
-      fillRect() {},
+      fillRect() { fillColors.push(String(this.fillStyle).toUpperCase()); },
       strokeRect(x: number, y: number, w: number, h: number) {
         if (x < -1 || y < -1 || x + w > W + 1 || y + h > H + 1) {
           violations.push(`strokeRect(${Math.round(x)},${Math.round(y)},${Math.round(w)}x${Math.round(h)})`);
@@ -1301,26 +1302,26 @@ test('Modern Broadsheet Day Digest fixes 3-cover aspect ratio, renders WINNERS T
         return { width: Array.from(text).length * size * 0.48, actualBoundingBoxAscent: size * 0.72, actualBoundingBoxDescent: size * 0.20 };
       },
       fillText(text: string, x: number, baseline: number) {
-        texts.push(text);
         const m = this.measureText(text);
         const left = x - (this.textAlign === 'center' ? m.width / 2 : this.textAlign === 'right' ? m.width : 0);
         const top = baseline - m.actualBoundingBoxAscent;
         const h = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
+        texts.push({ text, x: left, y: top });
         if (left < -1 || top < -1 || left + m.width > W + 1 || top + h > H + 1) {
           violations.push(`text(${text.slice(0, 16)})`);
         }
       },
       drawImage(...args: unknown[]) {
         if (args.length === 9) {
-          const [, , , sw, sh, dx, dy, dw, dh] = args as [unknown, number, number, number, number, number, number, number, number];
-          drawImageCalls.push({ argsLen: 9, sw, sh, dw, dh, dx, dy });
+          const [img, , , sw, sh, dx, dy, dw, dh] = args as [unknown, number, number, number, number, number, number, number, number];
+          drawImageCalls.push({ img, argsLen: 9, sw, sh, dw, dh, dx, dy });
         } else {
-          const [, dx, dy, dw, dh] = args as [unknown, number, number, number, number];
-          drawImageCalls.push({ argsLen: 5, sw: 0, sh: 0, dw, dh, dx, dy });
+          const [img, dx, dy, dw, dh] = args as [unknown, number, number, number, number];
+          drawImageCalls.push({ img, argsLen: 5, sw: 0, sh: 0, dw, dh, dx, dy });
         }
       },
     };
-    return { ctx: ctx as unknown as Ink, violations, texts, drawImageCalls };
+    return { ctx: ctx as unknown as Ink, violations, texts, fillColors, drawImageCalls };
   };
 
   const mkDay = (count: number) =>
@@ -1331,70 +1332,66 @@ test('Modern Broadsheet Day Digest fixes 3-cover aspect ratio, renders WINNERS T
       ], { durationMinutes: 55, location: 'Lafam Café', createdAt: `2026-12-19T${String(10 + i).padStart(2, '0')}:00:00Z` })
     );
 
-  // 1. 5-game / 3-cover day: WINNERS TALLY visible + bottom 2 cover tiles aspect >= 0.68
+  const flip7Img = { naturalWidth: 700, naturalHeight: 1000 } as unknown as HTMLImageElement;
+  const critterImg = { naturalWidth: 720, naturalHeight: 1000 } as unknown as HTMLImageElement;
+  const duneImg = { naturalWidth: 1000, naturalHeight: 1000 } as unknown as HTMLImageElement;
+  const forestImg = { naturalWidth: 680, naturalHeight: 960 } as unknown as HTMLImageElement;
+
+  // 1. 5-game / 3-cover day (square passed LAST): must auto-place squarest Dune on top, no #EAE3D5 matte, tiles in [0.78, 1.15], full-width WINNERS TALLY
   const data5 = buildDayDigestData('2026-12-19', mkDay(5), { players: PLAYERS, style: 'newspaper' });
   assert.ok(data5);
   const c5 = mkCapturingCtx();
-  const cover3 = [
-    { gameName: 'Dune', image: { naturalWidth: 1000, naturalHeight: 1000 } as unknown as HTMLImageElement },
-    { gameName: 'Flip 7', image: { naturalWidth: 700, naturalHeight: 1000 } as unknown as HTMLImageElement },
-    { gameName: 'Critter Kitchen', image: { naturalWidth: 720, naturalHeight: 1000 } as unknown as HTMLImageElement },
+  const cover3Unsorted = [
+    { gameName: 'Flip 7', image: flip7Img },
+    { gameName: 'Critter Kitchen', image: critterImg },
+    { gameName: 'Dune', image: duneImg },
   ];
-  const m5 = drawDayDigest(c5.ctx, data5, { tablePhoto: null, covers: cover3 });
+  const m5 = drawDayDigest(c5.ctx, data5, { tablePhoto: null, covers: cover3Unsorted });
   assert.deepEqual(c5.violations, [], '5-game/3-cover violations');
+  assert.equal(c5.fillColors.includes('#EAE3D5'), false, 'must NOT paint #EAE3D5 matte');
   assert.ok(m5.bottomY <= 1340);
-  assert.ok(c5.texts.includes('WINNERS TALLY'), '5-game day must render WINNERS TALLY');
   assert.equal(c5.drawImageCalls.length, 3);
-  for (const bottomTile of c5.drawImageCalls.slice(1)) {
-    const aspect = bottomTile.dw / bottomTile.dh;
-    assert.ok(aspect >= 0.68, `bottom cover tile aspect ${aspect.toFixed(3)} < 0.68`);
+  assert.equal(c5.drawImageCalls[0].img, duneImg, '3-cover grid must place squarest cover (Dune) on top wide tile');
+  assert.equal(c5.drawImageCalls[1].dw, c5.drawImageCalls[2].dw, 'bottom 2 tiles must have equal width');
+  assert.equal(c5.drawImageCalls[1].dh, c5.drawImageCalls[2].dh, 'bottom 2 tiles must have equal height');
+  for (const call of c5.drawImageCalls) {
+    assert.equal(call.argsLen, 9, 'every cover tile must render full-bleed cover crop (no contain)');
+    const aspect = call.dw / call.dh;
+    assert.ok(aspect >= 0.78 && aspect <= 1.15, `3-cover tile aspect ${aspect.toFixed(3)} out of [0.78, 1.15]`);
   }
+  const tallyHeader = c5.texts.find((t) => t.text === 'WINNERS TALLY');
+  assert.ok(tallyHeader, '5-game day must render WINNERS TALLY');
+  const tallyRowTexts = c5.texts.filter((t) => t.y > tallyHeader.y);
+  assert.ok(tallyRowTexts.some((t) => t.x < 200), 'full-width WINNERS TALLY must start on left half');
+  assert.ok(tallyRowTexts.some((t) => t.x > 600), 'full-width WINNERS TALLY must span into right half');
 
   // 2. 9-game day (no note): anti-"+1 more" (9/0) and NO WINNERS TALLY
   const data9 = buildDayDigestData('2026-12-19', mkDay(9), { players: PLAYERS, style: 'newspaper' });
   assert.ok(data9);
   const c9 = mkCapturingCtx();
-  const m9 = drawDayDigest(c9.ctx, data9, { tablePhoto: null, covers: cover3 });
+  const m9 = drawDayDigest(c9.ctx, data9, { tablePhoto: null, covers: cover3Unsorted });
   assert.deepEqual(c9.violations, [], '9-game violations');
+  assert.equal(c9.fillColors.includes('#EAE3D5'), false);
   assert.ok(m9.bottomY <= 1340);
   assert.equal(m9.displayedLineupCount, 9);
   assert.equal(m9.displayedOverflowCount, 0);
-  assert.equal(c9.texts.includes('WINNERS TALLY'), false, '9-game day must NOT render WINNERS TALLY');
+  assert.equal(c9.texts.some((t) => t.text === 'WINNERS TALLY'), false, '9-game day must NOT render WINNERS TALLY');
 
-  // 3. 12-game / 4-cover day: 8/4, no WINNERS TALLY, bottomY <= 1340
+  // 3. 12-game / 4-cover day: 8/4, no WINNERS TALLY, every tile aspect in [0.78, 1.15], bottomY <= 1340
   const data12 = buildDayDigestData('2026-12-19', mkDay(12), { players: PLAYERS, style: 'newspaper' });
   assert.ok(data12);
   const c12 = mkCapturingCtx();
-  const cover4 = [
-    ...cover3,
-    { gameName: 'Forest Shuffle', image: { naturalWidth: 680, naturalHeight: 960 } as unknown as HTMLImageElement },
-  ];
+  const cover4 = [...cover3Unsorted, { gameName: 'Forest Shuffle', image: forestImg }];
   const m12 = drawDayDigest(c12.ctx, data12, { tablePhoto: null, covers: cover4 });
   assert.deepEqual(c12.violations, [], '12-game/4-cover violations');
+  assert.equal(c12.fillColors.includes('#EAE3D5'), false);
   assert.ok(m12.bottomY <= 1340);
   assert.equal(m12.displayedLineupCount, 8);
   assert.equal(m12.displayedOverflowCount, 4);
-  assert.equal(c12.texts.includes('WINNERS TALLY'), false, '12-game day must NOT render WINNERS TALLY');
-
-  // 4. Safe-Fit contain fallback for extreme mismatch (600x1000 portrait in 2-cover square tile & 1200x800 landscape in 3-cover top tile)
-  const cFit2 = mkCapturingCtx();
-  const extremePair = [
-    { gameName: 'Skinny Tall', image: { naturalWidth: 600, naturalHeight: 1000 } as unknown as HTMLImageElement },
-    { gameName: 'Normal Square', image: { naturalWidth: 1000, naturalHeight: 1000 } as unknown as HTMLImageElement },
-  ];
-  drawDayDigest(cFit2.ctx, data5, { tablePhoto: null, covers: extremePair });
-  assert.equal(cFit2.drawImageCalls[0].argsLen, 5, '600x1000 portrait in 2-cover stacked tile must fall back to 5-arg contain');
-  const fitAspect2 = cFit2.drawImageCalls[0].dw / cFit2.drawImageCalls[0].dh;
-  assert.ok(Math.abs(fitAspect2 - 0.6) < 0.02, `expected 0.6 contain aspect, got ${fitAspect2.toFixed(3)}`);
-
-  const cFit3 = mkCapturingCtx();
-  const extremeWideTop = [
-    { gameName: 'Wide Banner', image: { naturalWidth: 1200, naturalHeight: 800 } as unknown as HTMLImageElement },
-    { gameName: 'Normal 1', image: { naturalWidth: 720, naturalHeight: 1000 } as unknown as HTMLImageElement },
-    { gameName: 'Normal 2', image: { naturalWidth: 720, naturalHeight: 1000 } as unknown as HTMLImageElement },
-  ];
-  drawDayDigest(cFit3.ctx, data5, { tablePhoto: null, covers: extremeWideTop });
-  assert.equal(cFit3.drawImageCalls[0].argsLen, 5, '1200x800 wide cover in 3-cover top tile must fall back to 5-arg contain');
-  const fitAspect3 = cFit3.drawImageCalls[0].dw / cFit3.drawImageCalls[0].dh;
-  assert.ok(Math.abs(fitAspect3 - 1.5) < 0.02, `expected 1.5 contain aspect, got ${fitAspect3.toFixed(3)}`);
+  assert.equal(c12.texts.some((t) => t.text === 'WINNERS TALLY'), false, '12-game day must NOT render WINNERS TALLY');
+  for (const call of c12.drawImageCalls) {
+    assert.equal(call.argsLen, 9);
+    const aspect = call.dw / call.dh;
+    assert.ok(aspect >= 0.78 && aspect <= 1.15, `4-cover tile aspect ${aspect.toFixed(3)} out of [0.78, 1.15]`);
+  }
 });

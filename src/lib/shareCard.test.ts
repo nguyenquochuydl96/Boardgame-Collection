@@ -3755,16 +3755,17 @@ test('Modern Broadsheet Session Newspaper satisfies strict geometry, zero-monosp
     assert.ok(masthead, `${sc.name}: must render single-line THE TABLE CHRONICLE masthead`);
     assert.ok(masthead.x >= 246 && masthead.x + masthead.w <= 834, `${sc.name}: masthead overlaps ear boxes (${Math.round(masthead.x)}..${Math.round(masthead.x + masthead.w)})`);
     if (sc.expectRanks) {
-      const boardRanks = drawnTexts.filter((t) => t.x >= 456 && t.y >= 950 && /^\d{2}$/.test(t.text)).map((t) => t.text);
+      const boardRanks = drawnTexts.filter((t) => t.x >= 420 && t.y >= 480 && /^\d{2}$/.test(t.text)).map((t) => t.text);
       assert.deepEqual(boardRanks, sc.expectRanks, `${sc.name}: unexpected RUNNERS-UP ranks`);
       assert.equal(boardRanks.includes('01'), false, `${sc.name}: RUNNERS-UP must never print rank 01`);
     }
   }
 });
 
-test('Modern Broadsheet Session Newspaper Safe-Fit preserves cover text across portrait/square/landscape and uses 2-col box-score for 5+ runners', () => {
+test('Modern Broadsheet Session Newspaper eliminates #EAE3D5 matte, matches exact cover aspect (0.70/1.00/1.25), removes duplicate PLAY #, and collapses !!', () => {
   const mkSurface = () => {
     const boundsViolations: string[] = [];
+    const fillColors: string[] = [];
     const drawImageCalls: unknown[][] = [];
     const drawnTexts: Array<{ text: string; x: number; y: number; w: number }> = [];
     const checkRect = (kind: string, x: number, y: number, w: number, h: number) => {
@@ -3783,7 +3784,10 @@ test('Modern Broadsheet Session Newspaper Safe-Fit preserves cover text across p
       scale(fx: number, fy: number) { sx *= fx; sy *= fy; },
       beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, bezierCurveTo() {}, arc() {}, fill() {}, stroke() {}, clip() {},
       strokeRect(x: number, y: number, w: number, h: number) { checkRect('strokeRect', tx + x * sx, ty + y * sy, w * sx, h * sy); },
-      fillRect(x: number, y: number, w: number, h: number) { checkRect('fillRect', tx + x * sx, ty + y * sy, w * sx, h * sy); },
+      fillRect(x: number, y: number, w: number, h: number) {
+        fillColors.push(String(this.fillStyle).toUpperCase());
+        checkRect('fillRect', tx + x * sx, ty + y * sy, w * sx, h * sy);
+      },
       measureText(text: string) {
         const size = Number(this.font.match(/([\d.]+)px/)?.[1] ?? 20);
         return { width: Array.from(text).length * size * 0.48, actualBoundingBoxAscent: size * 0.72, actualBoundingBoxDescent: size * 0.20 };
@@ -3805,54 +3809,57 @@ test('Modern Broadsheet Session Newspaper Safe-Fit preserves cover text across p
         checkRect(`text(${text.slice(0, 16)})`, left, top, w, (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) * sy);
       },
     };
-    return { ctx: surface as unknown as CanvasRenderingContext2D, boundsViolations, drawImageCalls, drawnTexts };
+    return { ctx: surface as unknown as CanvasRenderingContext2D, boundsViolations, fillColors, drawImageCalls, drawnTexts };
   };
 
   const covers = [
-    { label: 'portrait 700x1000', img: { naturalWidth: 700, naturalHeight: 1000 } as HTMLImageElement },
-    { label: 'square 1000x1000', img: { naturalWidth: 1000, naturalHeight: 1000 } as HTMLImageElement },
-    { label: 'landscape 1200x800', img: { naturalWidth: 1200, naturalHeight: 800 } as HTMLImageElement },
+    { label: 'portrait 0.70', aspect: 0.70, img: { naturalWidth: 700, naturalHeight: 1000 } as HTMLImageElement },
+    { label: 'square 1.00', aspect: 1.00, img: { naturalWidth: 1000, naturalHeight: 1000 } as HTMLImageElement },
+    { label: 'landscape 1.25', aspect: 1.25, img: { naturalWidth: 1250, naturalHeight: 1000 } as HTMLImageElement },
   ];
   const playerCounts = [2, 5, 8];
 
   for (const cover of covers) {
     for (const count of playerCounts) {
-      const { ctx, boundsViolations, drawImageCalls, drawnTexts } = mkSurface();
-      const card = buildSessionShareCardData({
-        ...arkShortNames,
-        id: `sf-${cover.label}-${count}`,
-        winnerIds: ['p0'],
-        players: Array.from({ length: count }, (_, i) => ({
-          playerId: `p${i}`,
-          playerName: `Player ${i + 1}`,
-          score: 150 - i * 7,
-          isWinner: i === 0,
-        })),
-      }, { format: 'broadsheet' });
+      const { ctx, boundsViolations, fillColors, drawImageCalls, drawnTexts } = mkSurface();
+      const card = {
+        ...buildSessionShareCardData({
+          ...arkShortNames,
+          id: `sf-${cover.label}-${count}`,
+          winnerIds: ['p0'],
+          players: Array.from({ length: count }, (_, i) => ({
+            playerId: `p${i}`,
+            playerName: `Player ${i + 1}`,
+            score: 150 - i * 7,
+            isWinner: i === 0,
+          })),
+        }, { format: 'broadsheet' }),
+        customHeadline: 'Heo wins with 206!!',
+      };
       const metrics = drawBroadsheet(ctx, card, cover.img, false, H - 82, []);
       assert.deepEqual(boundsViolations, [], `${cover.label}/${count}p: bounds violations`);
       assert.ok(metrics.bottomY <= 1340, `${cover.label}/${count}p: bottomY=${metrics.bottomY} > 1340`);
-      assert.ok(drawnTexts.some((t) => t.text === 'MATCH BRIEF'), `${cover.label}/${count}p: must render MATCH BRIEF`);
+      assert.equal(fillColors.includes('#EAE3D5'), false, `${cover.label}/${count}p: must NOT paint #EAE3D5 matte border`);
+      assert.equal(drawnTexts.filter((t) => t.text === 'MATCH BRIEF').length, 1, `${cover.label}/${count}p: must render MATCH BRIEF once`);
+      assert.ok(drawnTexts.filter((t) => /PLAY\s*#/i.test(t.text)).length <= 1, `${cover.label}/${count}p: must NOT duplicate PLAY #`);
+      assert.equal(drawnTexts.some((t) => t.text.includes('AVG ') && t.x > 400), false, `${cover.label}/${count}p: right column must NOT repeat AVG`);
+      assert.equal(drawnTexts.some((t) => t.text.includes('!!')), false, `${cover.label}/${count}p: headline must collapse trailing !!`);
+      assert.ok(drawnTexts.some((t) => t.text.includes('206!')), `${cover.label}/${count}p: headline should keep single !`);
 
-      // First drawImage call is always the game cover plate
-      const call = drawImageCalls[0];
-      assert.ok(call, `${cover.label}/${count}p: expected cover drawImage call`);
-      if (call.length === 9) {
-        const [, , , sw, sh, , , dw, dh] = call as [unknown, number, number, number, number, number, number, number, number];
-        const cropRatio = Math.max(cover.img.naturalWidth / sw, cover.img.naturalHeight / sh);
-        assert.ok(cropRatio <= 1.20, `${cover.label}/${count}p: cover cropRatio=${cropRatio.toFixed(3)} exceeds safe threshold`);
-        assert.ok(Math.abs(sw / sh - dw / dh) < 0.02, `${cover.label}/${count}p: cover distorted`);
-      } else {
-        const [, , , dw, dh] = call as [unknown, number, number, number, number];
-        const imgAspect = cover.img.naturalWidth / cover.img.naturalHeight;
-        assert.ok(Math.abs(dw / dh - imgAspect) < 0.02, `${cover.label}/${count}p: contain cover distorted`);
-      }
+      // Cover frame must tightly match true image aspect ratio (zero matte padding)
+      assert.ok(metrics.coverAudit, `${cover.label}/${count}p: expected coverAudit`);
+      const frameAspect = metrics.coverAudit.frameRect.w / metrics.coverAudit.frameRect.h;
+      assert.ok(
+        Math.abs(frameAspect - cover.aspect) < 0.03,
+        `${cover.label}/${count}p: frameAspect=${frameAspect.toFixed(3)} != ${cover.aspect}`
+      );
+      assert.ok(drawImageCalls.length >= 1 && drawImageCalls[0].length === 9, `${cover.label}/${count}p: expected full-bleed 9-arg cover drawImage`);
 
-      if (count >= 6) {
-        // 5+ runners must split across 2 columns inside x=456..1028
-        const rankNodes = drawnTexts.filter((t) => t.x >= 456 && t.y >= 950 && /^\d{2}$/.test(t.text));
-        assert.ok(rankNodes.some((n) => n.x < 700), `${cover.label}/${count}p: expected left runner column`);
-        assert.ok(rankNodes.some((n) => n.x >= 750), `${cover.label}/${count}p: expected right runner column`);
+      if (count >= 7) {
+        // 6+ runners must split across 2 columns inside right column
+        const rankNodes = drawnTexts.filter((t) => t.x >= 420 && t.y >= 480 && /^\d{2}$/.test(t.text));
+        assert.ok(rankNodes.some((n) => n.x < 720), `${cover.label}/${count}p: expected left runner column`);
+        assert.ok(rankNodes.some((n) => n.x >= 720), `${cover.label}/${count}p: expected right runner column`);
       }
     }
   }

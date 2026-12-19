@@ -10,8 +10,8 @@ import {
   BROADSHEET_SANS,
   BROADSHEET_SERIF,
   drawBroadsheetMasthead,
-  drawBroadsheetSafeImage,
   drawBroadsheetSoundtrackFooter,
+  drawFullBleedCover,
   drawRule,
   edDrawLine,
   edDrawLines,
@@ -42,16 +42,15 @@ function drawCoverCell(
   c: Ink,
   img: HTMLImageElement,
   rect: BoxRect,
-  borderWidth: number,
-  forceCover = false
+  focalY: number,
+  borderWidth: number
 ): void {
-  drawBroadsheetSafeImage(c, img, rect, {
-    maxCoverMismatch: 1.22,
-    focalY: forceCover ? 0.5 : 0.48,
-    borderWidth,
-    containPad: 10,
-    forceCover,
-  });
+  drawFullBleedCover(c, img, rect, focalY);
+  c.save();
+  c.strokeStyle = BROADSHEET_COLORS.ruleDark;
+  c.lineWidth = borderWidth;
+  c.strokeRect(rect.x, rect.y, rect.w, rect.h);
+  c.restore();
 }
 
 /**
@@ -219,9 +218,8 @@ export function drawDayDigest(
   const bodyTopY = ribbonBottom + 20;
   const bodyBottomY = footerTopY - 22;
   const dividerX = 612;
-  drawRule(c, dividerX, bodyTopY, dividerX, bodyBottomY, BROADSHEET_COLORS.ruleMid, 1.2);
 
-  // Left Column (x = 52, w = 540): Commentary + TABLE LINEUP + optional WINNERS TALLY + note
+  // Left Column (x = 52, w = 540): Commentary + TABLE LINEUP (+ optional customClosingNote)
   const leftX = BROADSHEET_PAD_X;
   const leftW = 540;
   const leftRight = leftX + leftW; // 592
@@ -239,13 +237,13 @@ export function drawDayDigest(
 
   const commText = (d.commentary || '').trim();
   if (commText) {
-    let commF = edFont(BROADSHEET_SANS, isAiry ? 24 : 22, 600);
+    let commF = edFont(BROADSHEET_SANS, isAiry ? 23 : 22, 600);
     let commRows = edWrap(c, commText, leftW, commF, { balanced: true });
     if (commRows.length > 3) {
       commF = edFont(BROADSHEET_SANS, isAiry ? 21 : 20, 600);
       commRows = edWrap(c, commText, leftW, commF, { maxLines: 3 });
     }
-    const commH = edDrawLines(c, commRows, leftX, ly, commF, 'left', BROADSHEET_COLORS.ink, isAiry ? 1.40 : 1.34);
+    const commH = edDrawLines(c, commRows, leftX, ly, commF, 'left', BROADSHEET_COLORS.ink, isAiry ? 1.38 : 1.34);
     ly += commH + 22;
   }
 
@@ -259,19 +257,19 @@ export function drawDayDigest(
     const quoted = `“${cleanNote}”`;
     noteRows = edWrap(c, quoted, leftW, noteF, { maxLines: 3 });
     const nM = edMeasureLines(c, noteRows, noteF, 1.32);
-    noteReserveH = 14 + nM.height;
+    noteReserveH = 18 + nM.height;
   }
   const overflowReserveH = overflow >= 2 ? 26 : 0;
 
   const listBottomCeiling = bodyBottomY - noteReserveH - overflowReserveH;
   const availListH = Math.max(120, listBottomCeiling - ly);
   const rowH = isAiry
-    ? Math.max(48, Math.min(58, Math.floor(availListH / Math.max(1, displayCount))))
-    : Math.max(36, Math.min(58, Math.floor(availListH / Math.max(1, displayCount))));
+    ? Math.max(46, Math.min(54, Math.floor(availListH / Math.max(1, displayCount))))
+    : Math.max(36, Math.min(54, Math.floor(availListH / Math.max(1, displayCount))));
 
   const idxF = edFont(BROADSHEET_SANS, isAiry ? 15.5 : 15, 700);
-  const titleF = edFont(BROADSHEET_SANS, isAiry ? 20 : rowH <= 40 ? 16.5 : 17.5, 700);
-  const resultF = edFont(BROADSHEET_SANS, isAiry ? 16.5 : 15.5, 600);
+  const titleF = edFont(BROADSHEET_SANS, isAiry ? 19.5 : rowH <= 40 ? 16.5 : 17.5, 700);
+  const resultF = edFont(BROADSHEET_SANS, isAiry ? 16 : 15.5, 600);
 
   sourceLineup.slice(0, displayCount).forEach((item, idx) => {
     const rowTop = ly + idx * rowH;
@@ -303,150 +301,101 @@ export function drawDayDigest(
     }
   });
 
-  let afterListY = ly + displayCount * rowH;
+  let leftContentBottomY = ly + displayCount * rowH;
   if (overflow >= 2) {
     const overF = edFont(BROADSHEET_SANS, 14.5, 700, true);
     const overText = `+${overflow} more games logged`;
-    afterListY += 6;
-    edDrawLine(c, overText, leftX, afterListY, overF, 'left', BROADSHEET_COLORS.brick);
-    afterListY += 20;
-  }
-
-  // Automatic WINNERS TALLY when remaining left-column space >= 135px on 2–5 game days
-  const noteTopY = hasNote ? bodyBottomY - noteReserveH : bodyBottomY;
-  const remainingSpace = noteTopY - afterListY;
-  if (displayCount <= 5 && remainingSpace >= 135) {
-    const winCounts = new Map<string, number>();
-    for (const item of sourceLineup) {
-      const wLabel = item.winnerLabel?.trim();
-      if (!wLabel) continue;
-      if (item.isCoop && /lost|defeat/i.test(wLabel)) continue;
-      winCounts.set(wLabel, (winCounts.get(wLabel) ?? 0) + 1);
-    }
-    const entries = Array.from(winCounts.entries())
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-      .slice(0, 4);
-
-    const tallyTop = afterListY + 20;
-    const tallyBottom = noteTopY - 8;
-    const availTallyH = Math.max(96, tallyBottom - tallyTop);
-    drawRule(c, leftX, tallyTop, leftRight, tallyTop, BROADSHEET_COLORS.ruleLight, 1.2);
-    const tLabelF = edFont(BROADSHEET_SANS, 13, 700, false, 0.08);
-    edDrawLine(c, 'WINNERS TALLY', leftX, tallyTop + 12, tLabelF, 'left', BROADSHEET_COLORS.brick);
-    const tagText = entries.length === 1 ? 'CLEAN SWEEP' : `${sourceLineup.length} GAMES LOGGED`;
-    const tTagF = edFont(BROADSHEET_SANS, 12, 600, false, 0.04);
-    edDrawLine(c, tagText, leftRight, tallyTop + 13, tTagF, 'right', BROADSHEET_COLORS.muted);
-
-    const tListStart = tallyTop + 38;
-    if (entries.length === 0) {
-      const emptyTallyF = edFont(BROADSHEET_SANS, 15.5, 600);
-      edDrawLine(
-        c,
-        `CO-OP SESSION · ${d.totalGames} PLAY${d.totalGames === 1 ? '' : 'S'}`,
-        leftX,
-        tListStart + 10,
-        emptyTallyF,
-        'left',
-        BROADSHEET_COLORS.muted
-      );
-    } else {
-      const maxWins = Math.max(1, entries[0][1]);
-      const tRowStep = Math.max(28, Math.min(36, Math.floor((availTallyH - 42) / entries.length)));
-      const tNameF = edFont(BROADSHEET_SANS, 16.5, 700);
-      const tStatF = edFont(BROADSHEET_SANS, 14.5, 600);
-      const barW = 128;
-
-      entries.forEach(([winner, wins], idx) => {
-        const rTop = tListStart + idx * tRowStep;
-        const rCy = rTop + tRowStep / 2;
-        const pct = Math.round((wins / Math.max(1, sourceLineup.length)) * 100);
-        const statStr = `${wins} win${wins === 1 ? '' : 's'} · ${pct}%`;
-        const statW = Math.ceil(edWidth(c, statStr, tStatF));
-        const stBox = edMeasureBox(c, statStr, tStatF);
-        edDrawLine(c, statStr, leftRight, Math.round(rCy - stBox.height / 2), tStatF, 'right', BROADSHEET_COLORS.muted);
-
-        const barRight = leftRight - statW - 14;
-        const barLeft = barRight - barW;
-        const barH = 4;
-        const barY = Math.round(rCy - barH / 2);
-        c.save();
-        c.fillStyle = BROADSHEET_COLORS.rowRule;
-        c.fillRect(barLeft, barY, barW, barH);
-        const fillW = Math.max(6, Math.round((wins / maxWins) * barW));
-        c.fillStyle = idx === 0 ? BROADSHEET_COLORS.brick : BROADSHEET_COLORS.ink;
-        c.fillRect(barLeft, barY, fillW, barH);
-        c.restore();
-
-        const maxNameW = Math.max(80, barLeft - 14 - leftX);
-        const nameDisp = edTruncate(c, winner, maxNameW, tNameF);
-        const nBox = edMeasureBox(c, nameDisp, tNameF);
-        edDrawLine(c, nameDisp, leftX, Math.round(rCy - nBox.height / 2), tNameF, 'left', BROADSHEET_COLORS.ink);
-      });
-
-      if (entries.length === 1 && tListStart + tRowStep + 28 <= tallyBottom) {
-        const sweepF = edFont(BROADSHEET_SANS, 13.5, 600, true);
-        edDrawLine(
-          c,
-          `100% win share · ${d.uniqueGamesCount} title${d.uniqueGamesCount === 1 ? '' : 's'}`,
-          leftX,
-          tListStart + tRowStep + 8,
-          sweepF,
-          'left',
-          BROADSHEET_COLORS.muted
-        );
-      }
-    }
+    leftContentBottomY += 6;
+    edDrawLine(c, overText, leftX, leftContentBottomY, overF, 'left', BROADSHEET_COLORS.brick);
+    leftContentBottomY += 20;
   }
 
   if (noteRows.length > 0) {
     const nM = edMeasureLines(c, noteRows, noteF, 1.32);
-    const noteY = Math.min(bodyBottomY - nM.height, Math.max(afterListY + 12, bodyBottomY - nM.height));
+    const noteY = Math.min(bodyBottomY - nM.height, leftContentBottomY + 18);
     if (noteY + nM.height <= bodyBottomY + 1) {
       drawRule(c, leftX, noteY - 8, leftX + 72, noteY - 8, BROADSHEET_COLORS.ruleShort, 1.2);
       edDrawLines(c, noteRows, leftX, noteY, noteF, 'left', BROADSHEET_COLORS.muted, 1.32);
+      leftContentBottomY = noteY + nM.height;
     }
   }
 
-  // Right Column (x = 632, w = 396): ON THE TABLE visual panel
+  // Right Column (x = 632, w = 396): Golden-ratio ON THE TABLE covers (0px beige matte!)
   const rightX = 632;
   const rightW = BROADSHEET_RIGHT - rightX; // 396
   edDrawLine(c, 'ON THE TABLE', rightX, bodyTopY, sectionLabelF, 'left', BROADSHEET_COLORS.brick);
-  const visRect: BoxRect = {
-    x: rightX,
-    y: bodyTopY + 26,
-    w: rightW,
-    h: Math.max(260, bodyBottomY - (bodyTopY + 26)),
-  };
+  const galTopY = bodyTopY + 26;
+  const maxGalH = Math.max(240, bodyBottomY - galTopY);
 
   const visual = resolveDayVisualKind(d, assets);
   const gap = 12;
+  const halfW = Math.floor((rightW - gap) / 2); // 192
+  let visRect: BoxRect = { x: rightX, y: galTopY, w: rightW, h: Math.min(maxGalH, 476) };
+
   if (visual.kind === 'photo' && visual.tablePhoto) {
-    drawCoverCell(c, visual.tablePhoto, visRect, 2, true);
+    const photoH = Math.min(600, Math.min(maxGalH, Math.max(460, Math.max(520, leftContentBottomY - galTopY))));
+    visRect = { x: rightX, y: galTopY, w: rightW, h: photoH };
+    drawCoverCell(c, visual.tablePhoto, visRect, 0.5, 2);
   } else if (visual.loadedCovers.length >= 4) {
-    const cw = Math.floor((visRect.w - gap) / 2);
-    const ch = Math.floor((visRect.h - gap) / 2);
+    const cellH = Math.min(232, Math.floor((maxGalH - gap) / 2));
+    const galH = cellH * 2 + gap;
+    visRect = { x: rightX, y: galTopY, w: rightW, h: galH };
     const cells: BoxRect[] = [
-      { x: visRect.x, y: visRect.y, w: cw, h: ch },
-      { x: visRect.x + cw + gap, y: visRect.y, w: visRect.w - cw - gap, h: ch },
-      { x: visRect.x, y: visRect.y + ch + gap, w: cw, h: visRect.h - ch - gap },
-      { x: visRect.x + cw + gap, y: visRect.y + ch + gap, w: visRect.w - cw - gap, h: visRect.h - ch - gap },
+      { x: rightX, y: galTopY, w: halfW, h: cellH },
+      { x: rightX + halfW + gap, y: galTopY, w: rightW - halfW - gap, h: cellH },
+      { x: rightX, y: galTopY + cellH + gap, w: halfW, h: cellH },
+      { x: rightX + halfW + gap, y: galTopY + cellH + gap, w: rightW - halfW - gap, h: cellH },
     ];
-    cells.forEach((cell, idx) => drawCoverCell(c, visual.loadedCovers[idx].image, cell, 1.5, false));
+    cells.forEach((cell, idx) => drawCoverCell(c, visual.loadedCovers[idx].image, cell, 0.48, 1.5));
   } else if (visual.loadedCovers.length === 3) {
-    const halfW = Math.floor((visRect.w - gap) / 2); // 192
-    const bottomTileH = Math.max(235, Math.min(268, Math.round(halfW / 0.73)));
-    const topTileH = Math.max(160, visRect.h - gap - bottomTileH);
-    drawCoverCell(c, visual.loadedCovers[0].image, { x: visRect.x, y: visRect.y, w: visRect.w, h: topTileH }, 1.5, false);
-    drawCoverCell(c, visual.loadedCovers[1].image, { x: visRect.x, y: visRect.y + topTileH + gap, w: halfW, h: bottomTileH }, 1.5, false);
-    drawCoverCell(c, visual.loadedCovers[2].image, { x: visRect.x + halfW + gap, y: visRect.y + topTileH + gap, w: visRect.w - halfW - gap, h: bottomTileH }, 1.5, false);
+    // Smart sort: pick squarest/widest cover (largest imgAspect) for top wide tile
+    const three = visual.loadedCovers.slice(0, 3);
+    let topIdx = 0;
+    let bestAspect = -1;
+    three.forEach((item, idx) => {
+      const asp = item.image.naturalWidth / Math.max(1, item.image.naturalHeight);
+      if (asp > bestAspect) {
+        bestAspect = asp;
+        topIdx = idx;
+      }
+    });
+    const ordered = [three[topIdx], ...three.filter((_, idx) => idx !== topIdx)];
+    const botH = 232;
+    const topH = Math.min(356, Math.max(345, maxGalH - gap - botH));
+    const galH = topH + gap + botH;
+    visRect = { x: rightX, y: galTopY, w: rightW, h: galH };
+    drawCoverCell(c, ordered[0].image, { x: rightX, y: galTopY, w: rightW, h: topH }, 0.48, 1.5);
+    drawCoverCell(c, ordered[1].image, { x: rightX, y: galTopY + topH + gap, w: halfW, h: botH }, 0.48, 1.5);
+    drawCoverCell(c, ordered[2].image, { x: rightX + halfW + gap, y: galTopY + topH + gap, w: rightW - halfW - gap, h: botH }, 0.48, 1.5);
   } else if (visual.loadedCovers.length === 2) {
-    const ch = Math.floor((visRect.h - gap) / 2);
-    drawCoverCell(c, visual.loadedCovers[0].image, { x: visRect.x, y: visRect.y, w: visRect.w, h: ch }, 1.5, false);
-    drawCoverCell(c, visual.loadedCovers[1].image, { x: visRect.x, y: visRect.y + ch + gap, w: visRect.w, h: visRect.h - ch - gap }, 1.5, false);
+    const bothPortrait = visual.loadedCovers.every(
+      (item) => item.image.naturalWidth / Math.max(1, item.image.naturalHeight) < 0.88
+    );
+    if (bothPortrait) {
+      const cellH = Math.min(240, maxGalH);
+      visRect = { x: rightX, y: galTopY, w: rightW, h: cellH };
+      drawCoverCell(c, visual.loadedCovers[0].image, { x: rightX, y: galTopY, w: halfW, h: cellH }, 0.48, 1.5);
+      drawCoverCell(c, visual.loadedCovers[1].image, { x: rightX + halfW + gap, y: galTopY, w: rightW - halfW - gap, h: cellH }, 0.48, 1.5);
+    } else {
+      const stackW = 320;
+      const sx = rightX + Math.round((rightW - stackW) / 2);
+      const cellH = Math.min(290, Math.floor((maxGalH - gap) / 2));
+      visRect = { x: sx, y: galTopY, w: stackW, h: cellH * 2 + gap };
+      drawCoverCell(c, visual.loadedCovers[0].image, { x: sx, y: galTopY, w: stackW, h: cellH }, 0.48, 1.5);
+      drawCoverCell(c, visual.loadedCovers[1].image, { x: sx, y: galTopY + cellH + gap, w: stackW, h: cellH }, 0.48, 1.5);
+    }
   } else if (visual.loadedCovers.length === 1) {
-    drawCoverCell(c, visual.loadedCovers[0].image, visRect, 2, false);
+    const img = visual.loadedCovers[0].image;
+    const asp = img.naturalWidth / Math.max(1, img.naturalHeight);
+    const w = asp < 0.86 ? 360 : rightW;
+    const h = Math.min(maxGalH, Math.max(360, Math.min(520, Math.round(w / asp))));
+    const sx = rightX + Math.round((rightW - w) / 2);
+    visRect = { x: sx, y: galTopY, w, h };
+    drawCoverCell(c, img, visRect, 0.5, 2);
   } else {
     // Offline fallback index plaque
+    const offH = Math.min(maxGalH, Math.min(520, Math.max(320, leftContentBottomY - galTopY)));
+    visRect = { x: rightX, y: galTopY, w: rightW, h: offH };
     c.save();
     c.fillStyle = BROADSHEET_COLORS.plateBg;
     c.fillRect(visRect.x, visRect.y, visRect.w, visRect.h);
@@ -486,6 +435,90 @@ export function drawDayDigest(
     });
   }
 
+  const rightGalleryBottomY = visRect.y + visRect.h;
+  const mainBodyBottomY = Math.max(leftContentBottomY, rightGalleryBottomY);
+  const availTallyRoom = bodyBottomY - mainBodyBottomY;
+  let finalBodyBottomY = Math.min(bodyBottomY, mainBodyBottomY);
+
+  // Full-width bottom WINNERS TALLY strip (only for <= 5 game days with >= 130px remaining room)
+  if (displayCount <= 5 && availTallyRoom >= 130) {
+    const tallyTopY = mainBodyBottomY + 22;
+    drawRule(c, dividerX, bodyTopY, dividerX, tallyTopY, BROADSHEET_COLORS.ruleMid, 1.2);
+    drawRule(c, BROADSHEET_PAD_X, tallyTopY, BROADSHEET_RIGHT, tallyTopY, BROADSHEET_COLORS.ruleDark, 1.5);
+
+    const tLabelF = edFont(BROADSHEET_SANS, 13, 700, false, 0.08);
+    edDrawLine(c, 'WINNERS TALLY', BROADSHEET_PAD_X, tallyTopY + 14, tLabelF, 'left', BROADSHEET_COLORS.brick);
+    const tTagF = edFont(BROADSHEET_SANS, 12.5, 600, false, 0.04);
+    edDrawLine(c, `${d.totalGames} GAMES LOGGED`, BROADSHEET_RIGHT, tallyTopY + 14, tTagF, 'right', BROADSHEET_COLORS.muted);
+
+    const winCounts = new Map<string, number>();
+    for (const item of sourceLineup) {
+      const wLabel = item.winnerLabel?.trim();
+      if (!wLabel) continue;
+      if (item.isCoop && /lost|defeat/i.test(wLabel)) continue;
+      winCounts.set(wLabel, (winCounts.get(wLabel) ?? 0) + 1);
+    }
+    const entries = Array.from(winCounts.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, 4);
+
+    const cardsTopY = tallyTopY + 46;
+    if (entries.length === 0) {
+      const emptyF = edFont(BROADSHEET_SANS, 16, 600);
+      edDrawLine(
+        c,
+        `CO-OP SESSION · ${d.totalGames} PLAY${d.totalGames === 1 ? '' : 'S'}`,
+        BROADSHEET_PAD_X,
+        cardsTopY + 10,
+        emptyF,
+        'left',
+        BROADSHEET_COLORS.muted
+      );
+      finalBodyBottomY = Math.min(bodyBottomY, cardsTopY + 44);
+    } else {
+      const cols = entries.length;
+      const cellOuterW = BROADSHEET_CONTENT_W / cols;
+      const cardH = 54;
+      entries.forEach(([winner, wins], idx) => {
+        const rawLeft = BROADSHEET_PAD_X + Math.round(idx * cellOuterW);
+        const rawRight = idx === cols - 1 ? BROADSHEET_RIGHT : BROADSHEET_PAD_X + Math.round((idx + 1) * cellOuterW);
+        if (idx > 0) {
+          drawRule(c, rawLeft, cardsTopY, rawLeft, cardsTopY + cardH, '#D4CCBC', 1);
+        }
+        const padL = idx === 0 ? 0 : 18;
+        const padR = idx === cols - 1 ? 0 : 18;
+        const x0 = rawLeft + padL;
+        const x1 = rawRight - padR;
+        const innerW = Math.max(80, x1 - x0);
+
+        const pct = Math.round((wins / Math.max(1, sourceLineup.length)) * 100);
+        const statStr = `${wins} win${wins === 1 ? '' : 's'} · ${pct}%`;
+        const statF = edFit(c, statStr, Math.floor(innerW * 0.48), edFont(BROADSHEET_SANS, 15, 600), 12);
+        const statW = Math.ceil(edWidth(c, statStr, statF));
+        const maxNameW = Math.max(50, innerW - statW - 10);
+        const nameF = edFit(c, winner, maxNameW, edFont(BROADSHEET_SANS, 20, 700), 14.5);
+        const nameDisp = edTruncate(c, winner, maxNameW, nameF);
+
+        const nameH = edDrawLine(c, nameDisp, x0, cardsTopY + 2, nameF, 'left', BROADSHEET_COLORS.ink);
+        const stBox = edMeasureBox(c, statStr, statF);
+        edDrawLine(c, statStr, x1, cardsTopY + 2 + Math.max(0, Math.round((nameH - stBox.height) / 2)), statF, 'right', BROADSHEET_COLORS.muted);
+
+        const barY = cardsTopY + nameH + 14;
+        const barH = 6;
+        c.save();
+        c.fillStyle = '#E2DACB';
+        c.fillRect(x0, barY, innerW, barH);
+        const fillW = Math.max(8, Math.round((wins / Math.max(1, sourceLineup.length)) * innerW));
+        c.fillStyle = idx === 0 ? BROADSHEET_COLORS.brick : BROADSHEET_COLORS.ink;
+        c.fillRect(x0, barY, fillW, barH);
+        c.restore();
+      });
+      finalBodyBottomY = Math.min(bodyBottomY, cardsTopY + cardH + 4);
+    }
+  } else {
+    drawRule(c, dividerX, bodyTopY, dividerX, finalBodyBottomY, BROADSHEET_COLORS.ruleMid, 1.2);
+  }
+
   // 6. Shared Soundtrack Footer
   const footer = drawBroadsheetSoundtrackFooter(c, {
     showMusic: Boolean(d.showMusic && d.musicTitle?.trim()),
@@ -502,7 +535,7 @@ export function drawDayDigest(
       { name: 'masthead', top: 40, bottom: masthead.headerBottomY, height: masthead.headerBottomY - 40 },
       { name: 'headline', top: masthead.headerBottomY + 20, bottom: headlineBottomY, height: headlineBottomY - (masthead.headerBottomY + 20) },
       { name: 'ribbon', top: ribbonY, bottom: ribbonBottom, height: ribbonH },
-      { name: 'body', top: bodyTopY, bottom: bodyBottomY, height: bodyBottomY - bodyTopY },
+      { name: 'body', top: bodyTopY, bottom: finalBodyBottomY, height: finalBodyBottomY - bodyTopY },
       { name: 'footer', top: footer.top, bottom: footer.bottom, height: footer.bottom - footer.top },
     ],
     {},
