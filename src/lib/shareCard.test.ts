@@ -3502,11 +3502,12 @@ test('standard & duel pools stay free of off-theme bluff/chase tracks and Forest
   }
 });
 
-test('Modern Broadsheet Session Newspaper satisfies strict geometry, zero-monospace, tie-breaker ranks, and edge-case invariants', () => {
+test('Vintage Letterpress Broadsheet Session Newspaper satisfies 100% font purity, tie-breaker ranks, dotted leaders, and edge-case invariants', () => {
   const mkSurface = () => {
     const boundsViolations: string[] = [];
     const usedFonts: string[] = [];
-    const drawnTexts: Array<{ text: string; x: number; y: number; w: number; font: string }> = [];
+    const drawnTexts: Array<{ text: string; x: number; y: number; w: number; align: CanvasTextAlign; font: string }> = [];
+    const dotRadii: number[] = [];
     const checkRect = (kind: string, x: number, y: number, w: number, h: number) => {
       if (x < -1 || y < -1 || x + w > W + 1 || y + h > H + 1) {
         boundsViolations.push(`${kind}(${Math.round(x)},${Math.round(y)},${Math.round(w)}x${Math.round(h)})`);
@@ -3521,7 +3522,8 @@ test('Modern Broadsheet Session Newspaper satisfies strict geometry, zero-monosp
       restore() { [tx, ty, sx, sy] = stack.pop() ?? [0, 0, 1, 1]; },
       translate(dx: number, dy: number) { tx += dx * sx; ty += dy * sy; },
       scale(fx: number, fy: number) { sx *= fx; sy *= fy; },
-      beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, bezierCurveTo() {}, arc() {}, fill() {}, stroke() {}, clip() {},
+      beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, bezierCurveTo() {}, fill() {}, stroke() {}, clip() {},
+      arc(_x: number, _y: number, r: number) { dotRadii.push(r); },
       strokeRect(x: number, y: number, w: number, h: number) { checkRect('strokeRect', tx + x * sx, ty + y * sy, w * sx, h * sy); },
       fillRect(x: number, y: number, w: number, h: number) { checkRect('fillRect', tx + x * sx, ty + y * sy, w * sx, h * sy); },
       measureText(text: string) {
@@ -3542,11 +3544,11 @@ test('Modern Broadsheet Session Newspaper satisfies strict geometry, zero-monosp
         const left = tx + x * sx - (this.textAlign === 'center' ? w / 2 : this.textAlign === 'right' ? w : 0);
         const top = ty + (baseline - m.actualBoundingBoxAscent) * sy;
         const h = (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) * sy;
-        drawnTexts.push({ text, x: left, y: top, w, font: this.font });
+        drawnTexts.push({ text, x: left, y: top, w, align: this.textAlign, font: this.font });
         checkRect(`text(${text.slice(0, 16)})`, left, top, w, h);
       },
     };
-    return { ctx: surface as unknown as CanvasRenderingContext2D, boundsViolations, usedFonts, drawnTexts };
+    return { ctx: surface as unknown as CanvasRenderingContext2D, boundsViolations, usedFonts, drawnTexts, dotRadii };
   };
 
   const portraitCover = { naturalWidth: 680, naturalHeight: 960 } as HTMLImageElement;
@@ -3736,7 +3738,7 @@ test('Modern Broadsheet Session Newspaper satisfies strict geometry, zero-monosp
   ];
 
   for (const sc of scenarios) {
-    const { ctx, boundsViolations, usedFonts, drawnTexts } = mkSurface();
+    const { ctx, boundsViolations, usedFonts, drawnTexts, dotRadii } = mkSurface();
     const cameos = getShareCardHonourees(sc.card).map((p) => ({
       playerId: p.playerId,
       monogram: p.monogram,
@@ -3746,31 +3748,30 @@ test('Modern Broadsheet Session Newspaper satisfies strict geometry, zero-monosp
     const metrics = drawBroadsheet(ctx, sc.card, sc.image, Boolean(sc.photo), H - 82, cameos);
     assert.deepEqual(boundsViolations, [], `${sc.name}: bounds violations`);
     assert.ok(metrics.bottomY <= 1340, `${sc.name}: bottomY=${metrics.bottomY} > 1340`);
-    assert.equal(
-      usedFonts.some((f) => /JetBrains Mono|monospace/i.test(f)),
-      false,
-      `${sc.name}: Modern Broadsheet must not use monospace fonts`
-    );
-    const mast1 = drawnTexts.find((t) => t.text === 'THE TABLE');
-    const mast2 = drawnTexts.find((t) => t.text === 'CHRONICLE');
-    assert.ok(mast1 && mast2, `${sc.name}: must render 2-line THE TABLE / CHRONICLE masthead`);
-    assert.ok(mast1.x >= 252 && mast1.x + mast1.w <= 828, `${sc.name}: masthead line 1 overlaps ear boxes`);
-    assert.ok(mast2.x >= 252 && mast2.x + mast2.w <= 828, `${sc.name}: masthead line 2 overlaps ear boxes`);
-    assert.ok((metrics.headerBottomY ?? 0) >= 200 && (metrics.headerBottomY ?? 0) <= 225, `${sc.name}: headerBottomY=${metrics.headerBottomY} out of 200..225`);
+    const forbidden = usedFonts.filter((f) => /Plus Jakarta Sans|Be Vietnam Pro|Montserrat|Playfair Display|JetBrains Mono|monospace|sans-serif/i.test(f));
+    assert.deepEqual(forbidden, [], `${sc.name}: Vintage Newspaper must use 0% sans/mono/Playfair fonts`);
+    const nonVintage = usedFonts.filter((f) => !/UnifrakturMaguntia|EB Garamond/i.test(f));
+    assert.deepEqual(nonVintage, [], `${sc.name}: every font run must be UnifrakturMaguntia or EB Garamond`);
+    const mast = drawnTexts.find((t) => t.text === 'The Table Chronicle');
+    assert.ok(mast, `${sc.name}: must render single-line 'The Table Chronicle' Gothic masthead`);
+    assert.match(mast.font, /UnifrakturMaguntia/, `${sc.name}: masthead must use UnifrakturMaguntia`);
+    assert.ok((metrics.headerBottomY ?? 0) >= 170 && (metrics.headerBottomY ?? 0) <= 200, `${sc.name}: headerBottomY=${metrics.headerBottomY} out of 170..200`);
     if (sc.expectRanks) {
-      const boardRanks = drawnTexts.filter((t) => t.x >= 442 && t.y >= 950 && /^\d{2}$/.test(t.text)).map((t) => t.text);
+      const boardRanks = drawnTexts.filter((t) => t.y >= 970 && /^\d{2}$/.test(t.text)).map((t) => t.text);
       assert.deepEqual(boardRanks, sc.expectRanks, `${sc.name}: unexpected RUNNERS-UP ranks`);
       assert.equal(boardRanks.includes('01'), false, `${sc.name}: RUNNERS-UP must never print rank 01`);
+      assert.ok(dotRadii.some((r) => Math.abs(r - 1.15) < 0.05), `${sc.name}: RUNNERS-UP must draw dotted leaders`);
     }
   }
 });
 
-test('Modern Broadsheet Session Newspaper matches mockup (Story LEFT | Cover RIGHT, flush Box-Score, zero #EDE7DA/#EAE3D5 boxes, no duplicate PLAY #)', () => {
+test('Vintage Letterpress Broadsheet Session Newspaper keeps Cover LEFT, Winner/Dispatch/Quote RIGHT, centered headline, zero #EAE3D5/#EDE7DA, single AVG/SPREAD', () => {
   const mkSurface = () => {
     const boundsViolations: string[] = [];
     const fillColors: string[] = [];
     const drawImageCalls: unknown[][] = [];
-    const drawnTexts: Array<{ text: string; x: number; y: number; w: number }> = [];
+    const dotRadii: number[] = [];
+    const drawnTexts: Array<{ text: string; x: number; y: number; w: number; align: CanvasTextAlign; font: string }> = [];
     const checkRect = (kind: string, x: number, y: number, w: number, h: number) => {
       if (x < -1 || y < -1 || x + w > W + 1 || y + h > H + 1) {
         boundsViolations.push(`${kind}(${Math.round(x)},${Math.round(y)},${Math.round(w)}x${Math.round(h)})`);
@@ -3785,7 +3786,8 @@ test('Modern Broadsheet Session Newspaper matches mockup (Story LEFT | Cover RIG
       restore() { [tx, ty, sx, sy] = stack.pop() ?? [0, 0, 1, 1]; },
       translate(dx: number, dy: number) { tx += dx * sx; ty += dy * sy; },
       scale(fx: number, fy: number) { sx *= fx; sy *= fy; },
-      beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, bezierCurveTo() {}, arc() {}, fill() {}, stroke() {}, clip() {},
+      beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, bezierCurveTo() {}, fill() {}, stroke() {}, clip() {},
+      arc(_x: number, _y: number, r: number) { dotRadii.push(r); },
       strokeRect(x: number, y: number, w: number, h: number) { checkRect('strokeRect', tx + x * sx, ty + y * sy, w * sx, h * sy); },
       fillRect(x: number, y: number, w: number, h: number) {
         fillColors.push(String(this.fillStyle).toUpperCase());
@@ -3808,11 +3810,11 @@ test('Modern Broadsheet Session Newspaper matches mockup (Story LEFT | Cover RIG
         const w = m.width * sx;
         const left = tx + x * sx - (this.textAlign === 'center' ? w / 2 : this.textAlign === 'right' ? w : 0);
         const top = ty + (baseline - m.actualBoundingBoxAscent) * sy;
-        drawnTexts.push({ text, x: left, y: top, w });
+        drawnTexts.push({ text, x: left, y: top, w, align: this.textAlign, font: this.font });
         checkRect(`text(${text.slice(0, 16)})`, left, top, w, (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) * sy);
       },
     };
-    return { ctx: surface as unknown as CanvasRenderingContext2D, boundsViolations, fillColors, drawImageCalls, drawnTexts };
+    return { ctx: surface as unknown as CanvasRenderingContext2D, boundsViolations, fillColors, drawImageCalls, drawnTexts, dotRadii };
   };
 
   const covers = [
@@ -3824,7 +3826,7 @@ test('Modern Broadsheet Session Newspaper matches mockup (Story LEFT | Cover RIG
 
   for (const cover of covers) {
     for (const count of playerCounts) {
-      const { ctx, boundsViolations, fillColors, drawImageCalls, drawnTexts } = mkSurface();
+      const { ctx, boundsViolations, fillColors, drawImageCalls, drawnTexts, dotRadii } = mkSurface();
       const card = {
         ...buildSessionShareCardData({
           ...arkShortNames,
@@ -3842,25 +3844,32 @@ test('Modern Broadsheet Session Newspaper matches mockup (Story LEFT | Cover RIG
       const metrics = drawBroadsheet(ctx, card, cover.img, false, H - 82, []);
       assert.deepEqual(boundsViolations, [], `${cover.label}/${count}p: bounds violations`);
       assert.ok(metrics.bottomY <= 1340, `${cover.label}/${count}p: bottomY=${metrics.bottomY} > 1340`);
-      assert.ok((metrics.headerBottomY ?? 0) >= 200 && (metrics.headerBottomY ?? 0) <= 225, `${cover.label}/${count}p: headerBottomY=${metrics.headerBottomY}`);
+      assert.ok((metrics.headerBottomY ?? 0) >= 170 && (metrics.headerBottomY ?? 0) <= 200, `${cover.label}/${count}p: headerBottomY=${metrics.headerBottomY}`);
       assert.equal(fillColors.includes('#EAE3D5'), false, `${cover.label}/${count}p: must NOT paint #EAE3D5 matte`);
       assert.equal(fillColors.includes('#EDE7DA'), false, `${cover.label}/${count}p: must NOT paint #EDE7DA box`);
-      assert.ok(drawnTexts.filter((t) => /PLAY\s*#/i.test(t.text)).length <= 1, `${cover.label}/${count}p: must NOT duplicate PLAY #`);
-      assert.equal(drawnTexts.some((t) => t.text.includes('AVG ') && t.x > 400), false, `${cover.label}/${count}p: right column must NOT repeat AVG`);
+      assert.equal(drawnTexts.filter((t) => t.text.includes('AVG ')).length, 1, `${cover.label}/${count}p: must print AVG exactly once`);
+      assert.equal(drawnTexts.filter((t) => t.text.includes('SPREAD ')).length, 1, `${cover.label}/${count}p: must print SPREAD exactly once`);
       assert.equal(drawnTexts.some((t) => t.text.includes('!!')), false, `${cover.label}/${count}p: headline must collapse trailing !!`);
-      assert.ok(drawnTexts.some((t) => t.text.includes('206!')), `${cover.label}/${count}p: headline should keep single !`);
+      const headNode = drawnTexts.find((t) => t.text.includes('206!'));
+      assert.ok(headNode, `${cover.label}/${count}p: headline should keep single !`);
+      assert.equal(headNode.align, 'center', `${cover.label}/${count}p: headline must be centered`);
 
-      // Cover must sit on RIGHT side (photoX > storyX) and Box-Score must sit flush above footerTopY=1236
+      // Cover must sit on LEFT (x < 100), exact aspect (5-arg drawImage), and RUNNERS-UP flush above footerTopY=1244
       assert.ok(metrics.coverAudit, `${cover.label}/${count}p: expected coverAudit`);
-      assert.ok(metrics.coverAudit.frameRect.x > 400, `${cover.label}/${count}p: cover must be on RIGHT (x=${metrics.coverAudit.frameRect.x})`);
-      assert.ok(1236 - (metrics.heroBottomY ?? 0) <= 28, `${cover.label}/${count}p: boxScoreBottomY=${metrics.heroBottomY} too far above footer`);
-      assert.ok(drawImageCalls.length >= 1 && drawImageCalls[0].length === 9, `${cover.label}/${count}p: expected full-bleed 9-arg cover drawImage`);
+      assert.ok(metrics.coverAudit.frameRect.x < 100, `${cover.label}/${count}p: cover must be on LEFT (x=${metrics.coverAudit.frameRect.x})`);
+      assert.ok(1244 - (metrics.heroBottomY ?? 0) <= 24, `${cover.label}/${count}p: runnersBottomY=${metrics.heroBottomY} too far above footer`);
+      assert.ok(drawImageCalls.length >= 1 && drawImageCalls[0].length === 5, `${cover.label}/${count}p: expected exact-aspect 5-arg cover drawImage`);
+      assert.ok(dotRadii.some((r) => Math.abs(r - 1.15) < 0.05), `${cover.label}/${count}p: expected dotted leaders in RUNNERS-UP`);
+
+      // Winner badge must sit on RIGHT column (x >= 506)
+      const winnerLabel = drawnTexts.find((t) => t.text === 'WINNER');
+      assert.ok(winnerLabel && winnerLabel.x >= 506, `${cover.label}/${count}p: WINNER certificate must be on RIGHT`);
 
       if (count >= 6) {
-        // 5+ runners must split across 2 columns inside x=442..1028
-        const rankNodes = drawnTexts.filter((t) => t.x >= 442 && t.y >= 950 && /^\d{2}$/.test(t.text));
-        assert.ok(rankNodes.some((n) => n.x < 720), `${cover.label}/${count}p: expected left runner column`);
-        assert.ok(rankNodes.some((n) => n.x >= 720), `${cover.label}/${count}p: expected right runner column`);
+        // 5+ runners must split across 2 columns spanning full width x=52..1028
+        const rankNodes = drawnTexts.filter((t) => t.y >= 970 && /^\d{2}$/.test(t.text));
+        assert.ok(rankNodes.some((n) => n.x < 540), `${cover.label}/${count}p: expected left runner column`);
+        assert.ok(rankNodes.some((n) => n.x >= 540), `${cover.label}/${count}p: expected right runner column`);
       }
     }
   }

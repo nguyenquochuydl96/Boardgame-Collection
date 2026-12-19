@@ -1760,6 +1760,13 @@ export async function readyEditorialFonts(): Promise<void> {
       '400 22px "JetBrains Mono"',
       '600 24px "JetBrains Mono"',
       '700 30px "JetBrains Mono"',
+      '400 76px "UnifrakturMaguntia"',
+      '400 24px "EB Garamond"',
+      '600 24px "EB Garamond"',
+      '700 40px "EB Garamond"',
+      '800 60px "EB Garamond"',
+      'italic 400 24px "EB Garamond"',
+      'italic 600 24px "EB Garamond"',
     ];
     await Promise.all(specs.map((spec) => document.fonts.load(spec, sample)));
   };
@@ -1779,4 +1786,600 @@ export async function readyEditorialFonts(): Promise<void> {
     });
 
   return editorialFontsPromise;
+}
+
+export const VINTAGE_GOTHIC = '"UnifrakturMaguntia", Georgia, serif';
+export const VINTAGE_SERIF = '"EB Garamond", Georgia, serif';
+const VINTAGE_EMOJI_FONT = '"EB Garamond", "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", serif';
+
+export const VINTAGE_COLORS = {
+  paper: '#EFE6D2',
+  paperCorner: '#E2D3B4',
+  dropCapBg: '#E7DCC4',
+  ink: '#221B15',
+  inkSoft: '#2B231C',
+  caption: '#4A4035',
+  muted: '#5C5144',
+  ornament: '#7B6E5C',
+  ruleMid: '#9E927E',
+  ruleLight: '#B8AC96',
+  rowRule: '#D4C9B4',
+  rowRuleSoft: '#DFD5C0',
+  burgundy: '#8C261E',
+  coopGreen: '#1E5238',
+} as const;
+
+export const VINTAGE_FOOTER_TOP_Y = 1244;
+
+/** Warm aged letterpress newsprint background with optional radial vignette and deterministic LCG paper grain. */
+export function drawVintageNewsprintPaper(c: Ink, w = ED_W, h = ED_H): void {
+  c.save();
+  c.fillStyle = VINTAGE_COLORS.paper;
+  c.fillRect(0, 0, w, h);
+
+  if (typeof c.createRadialGradient === 'function') {
+    const grad = c.createRadialGradient(
+      w / 2,
+      h / 2,
+      Math.min(w, h) * 0.32,
+      w / 2,
+      h / 2,
+      Math.max(w, h) * 0.72
+    );
+    if (grad && typeof grad.addColorStop === 'function') {
+      grad.addColorStop(0, 'rgba(155, 128, 86, 0)');
+      grad.addColorStop(1, 'rgba(155, 128, 86, 0.14)');
+      c.fillStyle = grad;
+      c.fillRect(0, 0, w, h);
+    }
+  }
+
+  let seed = 1912;
+  const rnd = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  c.fillStyle = VINTAGE_COLORS.ink;
+  c.globalAlpha = 0.032;
+  for (let i = 0; i < 1400; i += 1) {
+    const sx = rnd() * (w - 2);
+    const sy = rnd() * (h - 2);
+    const sw = 0.6 + rnd() * 0.9;
+    const sh = 0.6 + rnd() * 0.9;
+    c.fillRect(sx, sy, sw, sh);
+  }
+
+  c.strokeStyle = VINTAGE_COLORS.ink;
+  c.lineWidth = 0.65;
+  c.globalAlpha = 0.032;
+  for (let i = 0; i < 120; i += 1) {
+    const fx = rnd() * (w - 8);
+    const fy = rnd() * (h - 4);
+    const len = 2.5 + rnd() * 4.5;
+    c.beginPath();
+    c.moveTo(fx, fy);
+    c.lineTo(Math.min(w - 1, fx + len), Math.min(h - 1, fy + (rnd() - 0.5) * 2.5));
+    c.stroke();
+  }
+  c.restore();
+}
+
+function drawVintageFlourish(c: Ink, anchorX: number, midY: number, dir: -1 | 1, maxReach: number): void {
+  if (maxReach < 18) return;
+  const r = 4.2;
+  const rayLong = Math.min(46, Math.max(12, maxReach - 14));
+  const rayShort = Math.round(rayLong * 0.62);
+  const dx = anchorX;
+
+  c.save();
+  c.fillStyle = VINTAGE_COLORS.ornament;
+  c.strokeStyle = VINTAGE_COLORS.ornament;
+
+  // Inner diamond right beside the masthead title
+  c.beginPath();
+  c.moveTo(dx, midY - r);
+  c.lineTo(dx + dir * r, midY);
+  c.lineTo(dx, midY + r);
+  c.lineTo(dx - dir * r, midY);
+  c.closePath();
+  c.fill();
+
+  // Twin horizontal rays tapering outward
+  const startX = dx + dir * (r + 5);
+  c.lineWidth = 1.4;
+  c.beginPath();
+  c.moveTo(startX, midY - 2.6);
+  c.lineTo(startX + dir * rayLong, midY - 2.6);
+  c.stroke();
+
+  c.lineWidth = 1;
+  c.beginPath();
+  c.moveTo(startX, midY + 2.6);
+  c.lineTo(startX + dir * rayShort, midY + 2.6);
+  c.stroke();
+
+  // Tiny terminal dot outside the long ray
+  const dotX = startX + dir * (rayLong + 6);
+  if (Math.abs(dotX - dx) <= maxReach) {
+    c.beginPath();
+    c.ellipse(dotX, midY - 2.6, 1.8, 1.8, 0, 0, Math.PI * 2);
+    c.fill();
+  }
+  c.restore();
+}
+
+/** Single-line Gothic masthead ('The Table Chronicle') with flourishes + folio strip + double rules. */
+export function drawVintageBroadsheetMasthead(
+  c: Ink,
+  options: {
+    leftText: string;
+    centerText: string;
+    rightText: string;
+  }
+): { headerBottomY: number; mastheadFontSize: number; mastheadWidth: number } {
+  const title = 'The Table Chronicle';
+  const maxTitleW = 760;
+
+  let mastSize = 76;
+  let mastF = edFont(VINTAGE_GOTHIC, mastSize, 400, false, 0);
+  let mastW = edWidth(c, title, mastF);
+  while (mastW > maxTitleW && mastSize > 54) {
+    mastSize -= 1;
+    mastF = edFont(VINTAGE_GOTHIC, mastSize, 400, false, 0);
+    mastW = edWidth(c, title, mastF);
+  }
+
+  c.save();
+  edSet(c, mastF);
+  const m = c.measureText(title);
+  const ascent =
+    Number.isFinite(m.actualBoundingBoxAscent) && m.actualBoundingBoxAscent > 0
+      ? m.actualBoundingBoxAscent
+      : mastSize * 0.72;
+  const descent =
+    Number.isFinite(m.actualBoundingBoxDescent) && m.actualBoundingBoxDescent >= 0
+      ? m.actualBoundingBoxDescent
+      : mastSize * 0.18;
+  const inkH = ascent + descent;
+  const topY = Math.round(44 + Math.max(0, (72 - inkH) / 2));
+  const baselineY = topY + ascent;
+  const mastMidY = Math.round(topY + inkH / 2);
+
+  c.fillStyle = VINTAGE_COLORS.ink;
+  c.textAlign = 'center';
+  c.textBaseline = 'alphabetic';
+  c.fillText(title, ED_W / 2, baselineY);
+  c.restore();
+
+  // Symmetrical vector flourishes 24px outside left & right edges, clamped inside [52..1028]
+  const titleLeft = ED_W / 2 - mastW / 2;
+  const titleRight = ED_W / 2 + mastW / 2;
+  const leftAnchor = Math.max(BROADSHEET_PAD_X + 6, titleLeft - 24);
+  const rightAnchor = Math.min(BROADSHEET_RIGHT - 6, titleRight + 24);
+  drawVintageFlourish(c, leftAnchor, mastMidY, -1, Math.max(0, leftAnchor - BROADSHEET_PAD_X));
+  drawVintageFlourish(c, rightAnchor, mastMidY, 1, Math.max(0, BROADSHEET_RIGHT - rightAnchor));
+
+  // Upper double rule at y = 128 (thick 3.5px + gap 3.5px + thin 1.2px)
+  c.save();
+  c.fillStyle = VINTAGE_COLORS.ink;
+  c.fillRect(BROADSHEET_PAD_X, 128, BROADSHEET_CONTENT_W, 3.5);
+  c.restore();
+  drawRule(c, BROADSHEET_PAD_X, 135.6, BROADSHEET_RIGHT, 135.6, VINTAGE_COLORS.ink, 1.2);
+
+  // Folio strip y = 138..172 (3 columns in EB Garamond SemiBold uppercase, strictly non-overlapping)
+  const centerStr = options.centerText.trim().toUpperCase();
+  const leftStr = options.leftText.trim().toUpperCase();
+  const rightStr = options.rightText.trim().toUpperCase();
+
+  const folioMidY = 155;
+  const sideMaxW = 320;
+  const centerMaxW = 296;
+  let folioSize = 15.5;
+  let folioF = edFont(VINTAGE_SERIF, folioSize, 600, false, 0.06);
+  const fitsAll = (f: EdFont) =>
+    edWidth(c, leftStr, f) <= sideMaxW &&
+    edWidth(c, centerStr, f) <= centerMaxW &&
+    edWidth(c, rightStr, f) <= sideMaxW;
+
+  while (!fitsAll(folioF) && folioSize > 11.5) {
+    folioSize -= 0.5;
+    folioF = edFont(VINTAGE_SERIF, folioSize, 600, false, 0.06);
+  }
+
+  const lDisp = edTruncate(c, leftStr, sideMaxW, folioF);
+  const cDisp = edTruncate(c, centerStr, centerMaxW, folioF);
+  const rDisp = edTruncate(c, rightStr, sideMaxW, folioF);
+  const fBox = edMeasureBox(c, cDisp || lDisp || rDisp || 'A', folioF);
+  const fTop = Math.round(folioMidY - fBox.height / 2);
+
+  if (lDisp) edDrawLine(c, lDisp, BROADSHEET_PAD_X, fTop, folioF, 'left', VINTAGE_COLORS.muted);
+  if (cDisp) edDrawLine(c, cDisp, ED_W / 2, fTop, folioF, 'center', VINTAGE_COLORS.ink);
+  if (rDisp) edDrawLine(c, rDisp, BROADSHEET_RIGHT, fTop, folioF, 'right', VINTAGE_COLORS.muted);
+
+  // Lower double rule at y = 174 (thin 1.2px + gap 3.5px + thick 3px)
+  drawRule(c, BROADSHEET_PAD_X, 174.6, BROADSHEET_RIGHT, 174.6, VINTAGE_COLORS.ink, 1.2);
+  c.save();
+  c.fillStyle = VINTAGE_COLORS.ink;
+  c.fillRect(BROADSHEET_PAD_X, 178.7, BROADSHEET_CONTENT_W, 3);
+  c.restore();
+
+  return {
+    headerBottomY: 186,
+    mastheadFontSize: mastSize,
+    mastheadWidth: Math.round(mastW),
+  };
+}
+
+/** Letterpress dot leader (r = 1.15 every 6px). Skips cleanly when span < 28px. */
+export function drawVintageDottedLeader(
+  c: Ink,
+  startX: number,
+  endX: number,
+  baselineY: number,
+  color: string = VINTAGE_COLORS.ruleLight
+): void {
+  if (endX - startX < 28) return;
+  const r = 1.15;
+  c.save();
+  c.fillStyle = color;
+  c.beginPath();
+  for (let x = startX + 3; x <= endX - 3; x += 6) {
+    c.moveTo(x + r, baselineY);
+    c.arc(x, baselineY, r, 0, Math.PI * 2);
+  }
+  c.fill();
+  c.restore();
+}
+
+/** Horizontal rule (single or double) interrupted by a centered solid diamond (r = 4). */
+export function drawVintageOrnamentalRule(
+  c: Ink,
+  x1: number,
+  x2: number,
+  y: number,
+  double = false,
+  color: string = VINTAGE_COLORS.ink
+): void {
+  const cx = (x1 + x2) / 2;
+  const gapHalf = 11;
+  const r = 4;
+
+  c.save();
+  c.strokeStyle = color;
+  if (cx - gapHalf > x1) {
+    c.lineWidth = 1.2;
+    c.beginPath();
+    c.moveTo(x1, y);
+    c.lineTo(cx - gapHalf, y);
+    c.stroke();
+    if (double) {
+      c.lineWidth = 0.8;
+      c.beginPath();
+      c.moveTo(x1, y + 3.5);
+      c.lineTo(cx - gapHalf, y + 3.5);
+      c.stroke();
+    }
+  }
+  if (x2 > cx + gapHalf) {
+    c.lineWidth = 1.2;
+    c.beginPath();
+    c.moveTo(cx + gapHalf, y);
+    c.lineTo(x2, y);
+    c.stroke();
+    if (double) {
+      c.lineWidth = 0.8;
+      c.beginPath();
+      c.moveTo(cx + gapHalf, y + 3.5);
+      c.lineTo(x2, y + 3.5);
+      c.stroke();
+    }
+  }
+
+  const dy = double ? y + 1.75 : y;
+  c.fillStyle = color;
+  c.beginPath();
+  c.moveTo(cx, dy - r);
+  c.lineTo(cx + r, dy);
+  c.lineTo(cx, dy + r);
+  c.lineTo(cx - r, dy);
+  c.closePath();
+  c.fill();
+  c.restore();
+}
+
+function traceNotchedRectPath(c: Ink, x: number, y: number, w: number, h: number, notch: number): void {
+  const n = Math.max(0, Math.min(notch, w / 4, h / 4));
+  c.beginPath();
+  c.moveTo(x + n, y);
+  c.lineTo(x + w - n, y);
+  c.lineTo(x + w, y + n);
+  c.lineTo(x + w, y + h - n);
+  c.lineTo(x + w - n, y + h);
+  c.lineTo(x + n, y + h);
+  c.lineTo(x, y + h - n);
+  c.lineTo(x, y + n);
+  c.closePath();
+}
+
+/** Chamfered/notched double-rule certificate frame with NO background fill. */
+export function drawVintageNotchedFrame(
+  c: Ink,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  notch = 10,
+  color: string = VINTAGE_COLORS.ink
+): void {
+  c.save();
+  c.strokeStyle = color;
+  c.lineWidth = 2;
+  traceNotchedRectPath(c, x, y, w, h, notch);
+  c.stroke();
+
+  c.lineWidth = 1;
+  traceNotchedRectPath(c, x + 5, y + 5, w - 10, h - 10, Math.max(4, notch - 3));
+  c.stroke();
+  c.restore();
+}
+
+/** Vintage EB Garamond footer with inverted double rule + burgundy/ink vinyl disc. */
+export function drawVintageBroadsheetFooter(
+  c: Ink,
+  options: {
+    showMusic: boolean;
+    musicTitle?: string;
+    musicArtist?: string;
+    colophonFallback: string;
+    footerTopY?: number;
+  }
+): { top: number; bottom: number } {
+  const footerTopY = options.footerTopY ?? VINTAGE_FOOTER_TOP_Y;
+
+  // Inverted double rule: thin 1.2px + gap 3.5px + thick 3px
+  drawRule(c, BROADSHEET_PAD_X, footerTopY, BROADSHEET_RIGHT, footerTopY, VINTAGE_COLORS.ink, 1.2);
+  c.save();
+  c.fillStyle = VINTAGE_COLORS.ink;
+  c.fillRect(BROADSHEET_PAD_X, footerTopY + 4.1, BROADSHEET_CONTENT_W, 3);
+  c.restore();
+
+  const hasMusic = Boolean(options.showMusic && options.musicTitle?.trim());
+  if (hasMusic && options.musicTitle) {
+    const discR = 18;
+    const discCx = BROADSHEET_RIGHT - discR;
+    const discCy = footerTopY + 46;
+    drawVinylDisc(c, discCx, discCy, discR, VINTAGE_COLORS.ink, VINTAGE_COLORS.burgundy);
+
+    const maxTextW = discCx - discR - 22 - BROADSHEET_PAD_X;
+    const labelF = edFont(VINTAGE_SERIF, 13.5, 700, false, 0.08);
+    edDrawLine(c, 'SOUNDTRACK', BROADSHEET_PAD_X, footerTopY + 18, labelF, 'left', VINTAGE_COLORS.burgundy);
+
+    const artist = options.musicArtist?.trim();
+    const rawTrack = artist ? `“${options.musicTitle.trim()}” — ${artist}` : `“${options.musicTitle.trim()}”`;
+    const trackF = edFit(c, rawTrack, maxTextW, edFont(VINTAGE_SERIF, 21, 600), 15);
+    const displayTrack = edTruncate(c, rawTrack, maxTextW, trackF);
+    const trackH = edDrawLine(c, displayTrack, BROADSHEET_PAD_X, footerTopY + 40, trackF, 'left', VINTAGE_COLORS.ink);
+
+    return {
+      top: footerTopY,
+      bottom: Math.max(discCy + discR, footerTopY + 40 + trackH),
+    };
+  }
+
+  const colophon = options.colophonFallback.trim();
+  const colF = edFit(c, colophon, BROADSHEET_CONTENT_W, edFont(VINTAGE_SERIF, 16, 500, true), 12);
+  const displayCol = edTruncate(c, colophon, BROADSHEET_CONTENT_W, colF);
+  const colBox = edMeasureBox(c, displayCol, colF);
+  const colY = footerTopY + 30;
+  edDrawLine(c, displayCol, ED_W / 2, colY, colF, 'center', VINTAGE_COLORS.muted);
+  return {
+    top: footerTopY,
+    bottom: colY + colBox.height,
+  };
+}
+
+/** 100% EB Garamond circular portrait avatar with optional double engraved ink ring. */
+export function drawVintageCircularAvatar(
+  c: Ink,
+  cameo: Cameo,
+  cx: number,
+  cy: number,
+  radius: number,
+  options: {
+    ringColor: string;
+    ringWidth?: number;
+    innerRingColor?: string;
+    bgColor: string;
+    textColor: string;
+  }
+): void {
+  const ringW = options.ringWidth ?? 2;
+  const innerR = Math.max(4, radius - ringW - (options.innerRingColor ? 3.5 : 1.5));
+  c.save();
+
+  c.beginPath();
+  c.ellipse(cx, cy, radius, radius, 0, 0, Math.PI * 2);
+  c.fillStyle = options.bgColor;
+  c.fill();
+
+  c.save();
+  c.beginPath();
+  c.ellipse(cx, cy, innerR, innerR, 0, 0, Math.PI * 2);
+  c.clip();
+
+  if (cameo.image && cameo.image.naturalWidth > 0 && cameo.image.naturalHeight > 0) {
+    const { naturalWidth: iw, naturalHeight: ih } = cameo.image;
+    const d = innerR * 2;
+    const scale = Math.max(d / iw, d / ih);
+    const sw = d / scale;
+    const sh = d / scale;
+    c.drawImage(cameo.image, (iw - sw) / 2, (ih - sh) / 2, sw, sh, cx - innerR, cy - innerR, d, d);
+  } else {
+    const glyph = cameo.avatarEmoji || cameo.monogram || '?';
+    if (cameo.avatarEmoji) {
+      c.font = `${Math.round(innerR * 1.05)}px ${VINTAGE_EMOJI_FONT}`;
+      if ('letterSpacing' in c) c.letterSpacing = '0px';
+    } else {
+      const f = edFit(c, glyph, innerR * 1.45, edFont(VINTAGE_SERIF, Math.round(innerR * 0.96), 700), 10);
+      edSet(c, f);
+    }
+    c.fillStyle = options.textColor;
+    c.textAlign = 'center';
+    c.textBaseline = 'alphabetic';
+    const m = c.measureText(glyph);
+    const baseline = cy + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
+    c.fillText(glyph, cx, baseline);
+  }
+  c.restore();
+
+  c.beginPath();
+  c.ellipse(cx, cy, radius, radius, 0, 0, Math.PI * 2);
+  c.strokeStyle = options.ringColor;
+  c.lineWidth = ringW;
+  c.stroke();
+
+  if (options.innerRingColor) {
+    c.beginPath();
+    c.ellipse(cx, cy, Math.max(4, radius - ringW - 2), Math.max(4, radius - ringW - 2), 0, 0, Math.PI * 2);
+    c.strokeStyle = options.innerRingColor;
+    c.lineWidth = 1;
+    c.stroke();
+  }
+  c.restore();
+}
+
+/** 100% EB Garamond compact runner avatar for letterpress RUNNERS-UP rows. */
+export function drawVintageRunnerAvatar(
+  c: Ink,
+  row: Pick<BoardRowDisplay, 'playerName' | 'color' | 'monogram' | 'avatarEmoji'>,
+  avatarImg: HTMLImageElement | null | undefined,
+  cx: number,
+  cy: number,
+  radius: number,
+  options: {
+    ringColor: string;
+    ringWidth?: number;
+    fallbackBg?: string;
+    textColor?: string;
+  }
+): void {
+  const ringW = options.ringWidth ?? 1.5;
+  const innerR = Math.max(3, radius - ringW - 1);
+  c.save();
+
+  const fillBg = row.color?.trim() || options.fallbackBg || VINTAGE_COLORS.muted;
+  c.beginPath();
+  c.ellipse(cx, cy, radius, radius, 0, 0, Math.PI * 2);
+  c.fillStyle = fillBg;
+  c.fill();
+
+  c.save();
+  c.beginPath();
+  c.ellipse(cx, cy, innerR, innerR, 0, 0, Math.PI * 2);
+  c.clip();
+
+  if (avatarImg && avatarImg.naturalWidth > 0 && avatarImg.naturalHeight > 0) {
+    const { naturalWidth: iw, naturalHeight: ih } = avatarImg;
+    const d = innerR * 2;
+    const scale = Math.max(d / iw, d / ih);
+    const sw = d / scale;
+    const sh = d / scale;
+    c.drawImage(avatarImg, (iw - sw) / 2, (ih - sh) / 2, sw, sh, cx - innerR, cy - innerR, d, d);
+  } else {
+    const fallbackChar = row.playerName.trim().charAt(0).toUpperCase() || '?';
+    const glyph = row.monogram || row.avatarEmoji || fallbackChar;
+    if (!row.monogram && row.avatarEmoji) {
+      c.font = `${Math.round(innerR * 1.05)}px ${VINTAGE_EMOJI_FONT}`;
+      if ('letterSpacing' in c) c.letterSpacing = '0px';
+    } else {
+      const f = edFit(c, glyph, innerR * 1.45, edFont(VINTAGE_SERIF, Math.round(innerR * 0.98), 700), 9);
+      edSet(c, f);
+    }
+    c.fillStyle = options.textColor ?? VINTAGE_COLORS.paper;
+    c.textAlign = 'center';
+    c.textBaseline = 'alphabetic';
+    const m = c.measureText(glyph);
+    const baseline = cy + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
+    c.fillText(glyph, cx, baseline);
+  }
+  c.restore();
+
+  c.beginPath();
+  c.ellipse(cx, cy, radius, radius, 0, 0, Math.PI * 2);
+  c.strokeStyle = options.ringColor;
+  c.lineWidth = ringW;
+  c.stroke();
+  c.restore();
+}
+
+/** 100% EB Garamond MVP avatar or emblem group for Vintage Play-Day Digest Awards Ribbon. */
+export function drawVintageMvpAvatarGroup(
+  c: Ink,
+  cameos: ReadonlyArray<{ color?: string; cameo: Cameo }>,
+  cx: number,
+  cy: number,
+  radius: number,
+  options: {
+    ringColor: string;
+    ringWidth?: number;
+    bgColor: string;
+    textColor: string;
+    badgeBg: string;
+    badgeText: string;
+    emblemLabel: string;
+  }
+): number {
+  if (cameos.length === 1) {
+    drawVintageCircularAvatar(c, cameos[0].cameo, cx, cy, radius, {
+      ringColor: options.ringColor,
+      ringWidth: options.ringWidth ?? 2,
+      innerRingColor: VINTAGE_COLORS.paper,
+      bgColor: cameos[0].color || options.bgColor,
+      textColor: options.textColor,
+    });
+    return radius * 2;
+  }
+
+  if (cameos.length === 2) {
+    const r = Math.max(18, Math.round(radius * 0.68));
+    const offset = Math.round(r * 0.86);
+    drawVintageCircularAvatar(c, cameos[0].cameo, cx - offset, cy, r, {
+      ringColor: options.ringColor,
+      ringWidth: options.ringWidth ?? 2,
+      innerRingColor: VINTAGE_COLORS.paper,
+      bgColor: cameos[0].color || options.bgColor,
+      textColor: options.textColor,
+    });
+    drawVintageCircularAvatar(c, cameos[1].cameo, cx + offset, cy, r, {
+      ringColor: options.ringColor,
+      ringWidth: options.ringWidth ?? 2,
+      innerRingColor: VINTAGE_COLORS.paper,
+      bgColor: cameos[1].color || options.bgColor,
+      textColor: options.textColor,
+    });
+    return (r + offset) * 2;
+  }
+
+  c.save();
+  c.beginPath();
+  c.ellipse(cx, cy, radius, radius, 0, 0, Math.PI * 2);
+  c.fillStyle = options.badgeBg;
+  c.fill();
+  c.strokeStyle = options.ringColor;
+  c.lineWidth = options.ringWidth ?? 2;
+  c.stroke();
+
+  c.beginPath();
+  c.ellipse(cx, cy, Math.max(4, radius - 4), Math.max(4, radius - 4), 0, 0, Math.PI * 2);
+  c.strokeStyle = VINTAGE_COLORS.ruleMid;
+  c.lineWidth = 1;
+  c.stroke();
+
+  const label = options.emblemLabel;
+  const f = edFit(c, label, radius * 1.45, edFont(VINTAGE_SERIF, Math.round(radius * 0.56), 700), 10);
+  const box = edMeasureBox(c, label, f);
+  edDrawLine(c, label, cx, Math.round(cy - box.height / 2), f, 'center', options.badgeText);
+  c.restore();
+  return radius * 2;
 }

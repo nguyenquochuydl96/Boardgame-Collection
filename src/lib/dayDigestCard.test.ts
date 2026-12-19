@@ -1163,7 +1163,7 @@ test('dayDigest Euro/Nature day prioritizes override/theme tracks at trackSeed=0
   assert.equal(seen12.size, 12);
 });
 
-test('Modern Broadsheet Day Digest Newspaper satisfies strict geometry, anti-+1-more rule, zero-monospace, and all edge cases', () => {
+test('Vintage Letterpress Broadsheet Day Digest Newspaper satisfies 100% font purity, anti-+1-more rule, and all edge cases', () => {
   const coverPortrait = { naturalWidth: 680, naturalHeight: 960 } as unknown as HTMLImageElement;
   const coverSquare = { naturalWidth: 800, naturalHeight: 800 } as unknown as HTMLImageElement;
   const photoWide = { naturalWidth: 1600, naturalHeight: 1100 } as unknown as HTMLImageElement;
@@ -1267,11 +1267,11 @@ test('Modern Broadsheet Day Digest Newspaper satisfies strict geometry, anti-+1-
     assert.deepEqual(mock.violations, [], `${sc.name}: violations`);
     assert.equal(metrics.style, 'newspaper');
     assert.ok(metrics.bottomY <= 1340, `${sc.name}: bottomY=${metrics.bottomY} > 1340`);
-    assert.equal(
-      mock.usedFonts.some((f) => /JetBrains Mono|monospace/i.test(f)),
-      false,
-      `${sc.name}: Modern Broadsheet must not use monospace fonts`
-    );
+    const forbidden = mock.usedFonts.filter((f) => /Plus Jakarta Sans|Be Vietnam Pro|Montserrat|Playfair Display|JetBrains Mono|monospace|sans-serif/i.test(f));
+    assert.deepEqual(forbidden, [], `${sc.name}: Vintage Day Digest must use 0% sans/mono/Playfair fonts`);
+    const nonVintage = mock.usedFonts.filter((f) => !/UnifrakturMaguntia|EB Garamond/i.test(f));
+    assert.deepEqual(nonVintage, [], `${sc.name}: every font run must be UnifrakturMaguntia or EB Garamond`);
+    assert.ok((metrics.headerBottomY ?? 0) >= 170 && (metrics.headerBottomY ?? 0) <= 200, `${sc.name}: headerBottomY=${metrics.headerBottomY} out of 170..200`);
     if (sc.expectDisplay) {
       assert.equal(metrics.displayedLineupCount, sc.expectDisplay[0], `${sc.name}: displayedLineupCount`);
       assert.equal(metrics.displayedOverflowCount, sc.expectDisplay[1], `${sc.name}: displayedOverflowCount`);
@@ -1279,17 +1279,19 @@ test('Modern Broadsheet Day Digest Newspaper satisfies strict geometry, anti-+1-
   }
 });
 
-test('Modern Broadsheet Day Digest matches mockup proportions (2-line masthead, flush gallery to y=1214, zero #EAE3D5 matte, left-col WINNERS TALLY)', () => {
+test('Vintage Letterpress Broadsheet Day Digest renders single-line Gothic masthead, dotted-leader WINNERS TALLY, flush gallery, zero #EAE3D5/#E2DACB', () => {
   const mkCapturingCtx = () => {
     const violations: string[] = [];
-    const texts: Array<{ text: string; x: number; y: number; w: number }> = [];
+    const texts: Array<{ text: string; x: number; y: number; w: number; font: string }> = [];
     const fillColors: string[] = [];
+    const dotRadii: number[] = [];
     const drawImageCalls: Array<{ img: unknown; argsLen: number; sw: number; sh: number; dw: number; dh: number; dx: number; dy: number }> = [];
     const ctx = {
       font: '', letterSpacing: '', fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1,
       textAlign: 'left' as CanvasTextAlign, textBaseline: 'alphabetic' as CanvasTextBaseline,
       save() {}, restore() {}, translate() {}, scale() {},
-      beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, bezierCurveTo() {}, arc() {}, fill() {}, stroke() {}, clip() {},
+      beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, bezierCurveTo() {}, fill() {}, stroke() {}, clip() {},
+      arc(_x: number, _y: number, r: number) { dotRadii.push(r); },
       ellipse() {},
       fillRect() { fillColors.push(String(this.fillStyle).toUpperCase()); },
       strokeRect(x: number, y: number, w: number, h: number) {
@@ -1306,7 +1308,7 @@ test('Modern Broadsheet Day Digest matches mockup proportions (2-line masthead, 
         const left = x - (this.textAlign === 'center' ? m.width / 2 : this.textAlign === 'right' ? m.width : 0);
         const top = baseline - m.actualBoundingBoxAscent;
         const h = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
-        texts.push({ text, x: left, y: top, w: m.width });
+        texts.push({ text, x: left, y: top, w: m.width, font: this.font });
         if (left < -1 || top < -1 || left + m.width > W + 1 || top + h > H + 1) {
           violations.push(`text(${text.slice(0, 16)})`);
         }
@@ -1321,7 +1323,7 @@ test('Modern Broadsheet Day Digest matches mockup proportions (2-line masthead, 
         }
       },
     };
-    return { ctx: ctx as unknown as Ink, violations, texts, fillColors, drawImageCalls };
+    return { ctx: ctx as unknown as Ink, violations, texts, fillColors, dotRadii, drawImageCalls };
   };
 
   const mkDay = (count: number) =>
@@ -1337,7 +1339,7 @@ test('Modern Broadsheet Day Digest matches mockup proportions (2-line masthead, 
   const duneImg = { naturalWidth: 1000, naturalHeight: 1000 } as unknown as HTMLImageElement;
   const forestImg = { naturalWidth: 680, naturalHeight: 960 } as unknown as HTMLImageElement;
 
-  // 1. 5-game / 3-cover day: squarest Dune on top, equal bottom tiles, gallery flush above footerTopY=1236, WINNERS TALLY inside left column
+  // 1. 5-game / 3-cover day: single-line Gothic masthead, squarest Dune on top, equal bottom tiles, gallery flush near footerTopY=1244, dotted-leader WINNERS TALLY inside left column
   const data5 = buildDayDigestData('2026-12-19', mkDay(5), { players: PLAYERS, style: 'newspaper' });
   assert.ok(data5);
   const c5 = mkCapturingCtx();
@@ -1349,10 +1351,14 @@ test('Modern Broadsheet Day Digest matches mockup proportions (2-line masthead, 
   const m5 = drawDayDigest(c5.ctx, data5, { tablePhoto: null, covers: cover3Unsorted });
   assert.deepEqual(c5.violations, [], '5-game/3-cover violations');
   assert.equal(c5.fillColors.includes('#EAE3D5'), false, 'must NOT paint #EAE3D5 matte');
-  assert.ok((m5.headerBottomY ?? 0) >= 200 && (m5.headerBottomY ?? 0) <= 225, `headerBottomY=${m5.headerBottomY}`);
+  assert.equal(c5.fillColors.includes('#E2DACB'), false, 'must NOT paint #E2DACB progress bar fill');
+  const mast5 = c5.texts.find((t) => t.text === 'The Table Chronicle');
+  assert.ok(mast5, 'must render single-line The Table Chronicle masthead');
+  assert.match(mast5.font, /UnifrakturMaguntia/);
+  assert.ok((m5.headerBottomY ?? 0) >= 170 && (m5.headerBottomY ?? 0) <= 200, `headerBottomY=${m5.headerBottomY}`);
   assert.ok(m5.bottomY <= 1340);
   assert.ok(m5.coverAudit, 'expected coverAudit');
-  assert.ok(1236 - (m5.coverAudit.frameRect.y + m5.coverAudit.frameRect.h) <= 28, 'gallery must end flush near footerTopY=1236');
+  assert.ok(1244 - (m5.coverAudit.frameRect.y + m5.coverAudit.frameRect.h) <= 28, 'gallery must end flush near footerTopY=1244');
   assert.equal(c5.drawImageCalls.length, 3);
   assert.equal(c5.drawImageCalls[0].img, duneImg, '3-cover grid must place squarest cover (Dune) on top');
   assert.equal(c5.drawImageCalls[1].dw, c5.drawImageCalls[2].dw, 'bottom 2 tiles must have equal width');
@@ -1362,9 +1368,10 @@ test('Modern Broadsheet Day Digest matches mockup proportions (2-line masthead, 
   }
   const tallyHeader = c5.texts.find((t) => t.text === 'WINNERS TALLY');
   assert.ok(tallyHeader, '5-game day must render WINNERS TALLY inside left column');
-  const tallyRowTexts = c5.texts.filter((t) => t.y >= tallyHeader.y && t.y < 1220);
+  assert.ok(c5.dotRadii.some((r) => Math.abs(r - 1.15) < 0.05), 'WINNERS TALLY must draw dotted leaders');
+  const tallyRowTexts = c5.texts.filter((t) => t.y >= tallyHeader.y && t.y < 1226);
   const maxTallyX = Math.max(...tallyRowTexts.map((t) => t.x + t.w));
-  assert.ok(maxTallyX <= 582, `left-column WINNERS TALLY exceeded column width (maxX=${Math.round(maxTallyX)})`);
+  assert.ok(maxTallyX <= 576, `left-column WINNERS TALLY exceeded column width (maxX=${Math.round(maxTallyX)})`);
 
   // 2. 9-game day (no note): anti-"+1 more" (9/0) and NO WINNERS TALLY
   const data9 = buildDayDigestData('2026-12-19', mkDay(9), { players: PLAYERS, style: 'newspaper' });

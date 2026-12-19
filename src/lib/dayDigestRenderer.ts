@@ -2,17 +2,19 @@ import { normalizeDayDigestStyle, type DayDigestData } from './dayDigestCard';
 import { W, H, type Ink } from './shareCardPrint';
 import { loadCanvasImageSafe } from './shareCardRenderer';
 import {
-  BROADSHEET_COLORS,
-  BROADSHEET_CONTENT_W,
-  BROADSHEET_FOOTER_TOP_Y,
   BROADSHEET_PAD_X,
   BROADSHEET_RIGHT,
-  BROADSHEET_SANS,
-  BROADSHEET_SERIF,
-  drawBroadsheetMasthead,
-  drawBroadsheetSoundtrackFooter,
+  VINTAGE_COLORS,
+  VINTAGE_FOOTER_TOP_Y,
+  VINTAGE_SERIF,
   drawFullBleedCover,
   drawRule,
+  drawVintageBroadsheetFooter,
+  drawVintageBroadsheetMasthead,
+  drawVintageDottedLeader,
+  drawVintageMvpAvatarGroup,
+  drawVintageNewsprintPaper,
+  drawVintageOrnamentalRule,
   edDrawLine,
   edDrawLines,
   edFit,
@@ -29,7 +31,6 @@ import {
 import {
   buildDayDigestMetrics,
   buildMvpCameos,
-  drawDayMvpAvatarGroup,
   resolveDayVisualKind,
   type DayDigestLayoutMetrics,
   type DayDigestRenderAssets,
@@ -47,14 +48,38 @@ function drawCoverCell(
 ): void {
   drawFullBleedCover(c, img, rect, focalY);
   c.save();
-  c.strokeStyle = BROADSHEET_COLORS.ruleDark;
+  c.strokeStyle = VINTAGE_COLORS.ink;
   c.lineWidth = borderWidth;
   c.strokeRect(rect.x, rect.y, rect.w, rect.h);
   c.restore();
 }
 
+function drawDoubleFramedFullBleed(
+  c: Ink,
+  img: HTMLImageElement,
+  outerRect: BoxRect,
+  focalY: number
+): BoxRect {
+  const inset = 5;
+  const imgRect: BoxRect = {
+    x: outerRect.x + inset,
+    y: outerRect.y + inset,
+    w: outerRect.w - inset * 2,
+    h: outerRect.h - inset * 2,
+  };
+  drawFullBleedCover(c, img, imgRect, focalY);
+  c.save();
+  c.strokeStyle = VINTAGE_COLORS.ink;
+  c.lineWidth = 1;
+  c.strokeRect(imgRect.x, imgRect.y, imgRect.w, imgRect.h);
+  c.lineWidth = 2;
+  c.strokeRect(outerRect.x, outerRect.y, outerRect.w, outerRect.h);
+  c.restore();
+  return imgRect;
+}
+
 /**
- * Pure Canvas 2D Modern Broadsheet renderer for Play-Day Digest (1080x1350).
+ * Pure Canvas 2D Authentic Vintage Letterpress Broadsheet renderer for Play-Day Digest (1080x1350).
  * Exported so unit tests can verify exact page-bounds safety and anti-"+1 more" invariants.
  */
 export function drawDayDigest(
@@ -62,168 +87,188 @@ export function drawDayDigest(
   d: DayDigestData,
   assets: DayDigestRenderAssets = { tablePhoto: null, covers: [] }
 ): DayDigestLayoutMetrics {
-  // 1. Clean cream broadsheet paper (#F5F1E8)
-  c.fillStyle = BROADSHEET_COLORS.paper;
-  c.fillRect(0, 0, W, H);
+  // 1. Aged letterpress newsprint background (#EFE6D2 + vignette + deterministic grain)
+  drawVintageNewsprintPaper(c, W, H);
 
-  // 2. Shared single-line masthead + ear boxes + double rule
-  const masthead = drawBroadsheetMasthead(c, {
-    leftLine1: 'PLAY-DAY DIGEST',
-    leftLine2: d.dateFormatted.toUpperCase(),
-    rightLine1: [`${d.totalGames} PLAY${d.totalGames === 1 ? '' : 'S'}`, d.durationFormatted]
-      .filter(Boolean)
-      .join(' · ')
-      .toUpperCase(),
-    rightLine2: [d.primaryLocation, `${d.uniquePlayersCount} PLAYERS`]
-      .filter(Boolean)
-      .join(' · ')
-      .toUpperCase(),
+  // 2. Single-line Gothic masthead ('The Table Chronicle') + flourishes + folio strip
+  const leftFolio = d.primaryLocation
+    ? `PLAY-DAY DIGEST · ${d.primaryLocation}`
+    : 'PLAY-DAY DIGEST';
+  const rightFolio = [
+    `${d.totalGames} PLAY${d.totalGames === 1 ? '' : 'S'}`,
+    d.durationFormatted,
+    `${d.uniquePlayersCount} PLAYERS`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const masthead = drawVintageBroadsheetMasthead(c, {
+    leftText: leftFolio,
+    centerText: d.dateFormatted,
+    rightText: rightFolio,
   });
 
-  // 3. Full-width Headline (y = 240, max 2 lines)
-  const y = masthead.headerBottomY + 28; // 240
+  // 3. Centered Headline (y = 212, try 1-line 62->56px else 2 centered lines 54->40px)
+  const headlineTopY = masthead.headerBottomY + 26; // 212
   const headlineText = d.headline.trim();
-  let headSize = 62;
-  let headF = edFont(BROADSHEET_SERIF, headSize, 700);
-  let headRows = edWrap(c, headlineText, BROADSHEET_CONTENT_W, headF, { balanced: true });
-  while (headRows.length > 2 && headSize > 44) {
-    headSize -= 2;
-    headF = edFont(BROADSHEET_SERIF, headSize, 700);
-    headRows = edWrap(c, headlineText, BROADSHEET_CONTENT_W, headF, { balanced: true });
-  }
-  if (headRows.length > 2) {
-    while (headRows.length > 2 && headSize > 36) {
-      headSize -= 2;
-      headF = edFont(BROADSHEET_SERIF, headSize, 700);
-      headRows = edWrap(c, headlineText, BROADSHEET_CONTENT_W, headF, { balanced: true });
+  let headF = edFont(VINTAGE_SERIF, 62, 700, false, 0);
+  let headRows: string[] = [];
+  let fittedSingle = false;
+  for (let s = 62; s >= 56; s -= 1) {
+    const candidate = edFont(VINTAGE_SERIF, s, 700, false, 0);
+    if (edWidth(c, headlineText, candidate) <= 960) {
+      headF = candidate;
+      headRows = [headlineText];
+      fittedSingle = true;
+      break;
     }
-    headRows = edWrap(c, headlineText, BROADSHEET_CONTENT_W, headF, { maxLines: 2 });
   }
-  const headH = edDrawLines(c, headRows, BROADSHEET_PAD_X, y, headF, 'left', BROADSHEET_COLORS.ink, 1.08);
-  const headlineBottomY = y + headH;
+  if (!fittedSingle) {
+    let headSize = 54;
+    headF = edFont(VINTAGE_SERIF, headSize, 700, false, 0);
+    headRows = edWrap(c, headlineText, 960, headF, { balanced: true });
+    while (headRows.length > 2 && headSize > 40) {
+      headSize -= 2;
+      headF = edFont(VINTAGE_SERIF, headSize, 700, false, 0);
+      headRows = edWrap(c, headlineText, 960, headF, { balanced: true });
+    }
+    if (headRows.length > 2) {
+      headRows = edWrap(c, headlineText, 960, headF, { maxLines: 2 });
+    }
+  }
+  const headH = edDrawLines(c, headRows, W / 2, headlineTopY, headF, 'center', VINTAGE_COLORS.ink, 1.08);
+  const headlineBottomY = headlineTopY + headH;
 
-  // 4. Horizontal 3-Column Awards Ribbon (128px tall)
-  const ribbonY = headlineBottomY + 26;
-  const ribbonH = 128;
+  // 4. Horizontal 3-Column Awards Ribbon (114px tall, 100% EB Garamond)
+  const ribbonY = headlineBottomY + 20;
+  const ribbonH = 114;
   const ribbonBottom = ribbonY + ribbonH;
-  drawRule(c, BROADSHEET_PAD_X, ribbonY, BROADSHEET_RIGHT, ribbonY, BROADSHEET_COLORS.ruleDark, 1.5);
-  drawRule(c, BROADSHEET_PAD_X, ribbonBottom, BROADSHEET_RIGHT, ribbonBottom, BROADSHEET_COLORS.ruleDark, 1.5);
-  drawRule(c, 378, ribbonY + 14, 378, ribbonBottom - 14, BROADSHEET_COLORS.ruleLight, 1.2);
-  drawRule(c, 732, ribbonY + 14, 732, ribbonBottom - 14, BROADSHEET_COLORS.ruleLight, 1.2);
+  drawRule(c, BROADSHEET_PAD_X, ribbonY, BROADSHEET_RIGHT, ribbonY, VINTAGE_COLORS.ink, 1.5);
+  drawRule(c, BROADSHEET_PAD_X, ribbonBottom, BROADSHEET_RIGHT, ribbonBottom, VINTAGE_COLORS.ink, 1.5);
+  drawRule(c, 378, ribbonY + 12, 378, ribbonBottom - 12, VINTAGE_COLORS.ruleLight, 1.2);
+  drawRule(c, 732, ribbonY + 12, 732, ribbonBottom - 12, VINTAGE_COLORS.ruleLight, 1.2);
 
-  const ribbonLabelF = edFont(BROADSHEET_SANS, 13, 700, false, 0.06);
+  const ribbonLabelF = edFont(VINTAGE_SERIF, 13.5, 700, false, 0.08);
   const ribbonMidY = ribbonY + Math.round(ribbonH / 2);
 
   // Cell 1 — MVP OF THE DAY (x = 52, w = 316)
   const mvpCameos = buildMvpCameos(d, assets);
+  const vintageMvpEntries = mvpCameos.map((entry) => ({
+    color: entry.honouree.color,
+    cameo: entry.cameo,
+  }));
+  const emblemLabel = d.archetype === 'coop' ? 'CO-OP' : d.mvpBox.label.includes('SHARED') ? 'TIE' : '★';
   let mvpTextX = 134;
-  if (mvpCameos.length === 1) {
-    const r = 40; // 80px diameter
-    drawDayMvpAvatarGroup(c, d, mvpCameos, BROADSHEET_PAD_X + r, ribbonMidY, r, {
-      ringColor: BROADSHEET_COLORS.ink,
+  if (vintageMvpEntries.length === 1) {
+    const r = 39; // 78px diameter
+    drawVintageMvpAvatarGroup(c, vintageMvpEntries, BROADSHEET_PAD_X + r, ribbonMidY, r, {
+      ringColor: VINTAGE_COLORS.ink,
       ringWidth: 2,
-      bgColor: BROADSHEET_COLORS.plateBg,
-      textColor: '#FFFFFF',
-      badgeBg: BROADSHEET_COLORS.plateBg,
-      badgeText: BROADSHEET_COLORS.brick,
+      bgColor: VINTAGE_COLORS.dropCapBg,
+      textColor: VINTAGE_COLORS.paper,
+      badgeBg: VINTAGE_COLORS.dropCapBg,
+      badgeText: VINTAGE_COLORS.burgundy,
+      emblemLabel,
     });
     mvpTextX = BROADSHEET_PAD_X + r * 2 + 14;
-  } else if (mvpCameos.length === 2) {
-    const usedW = drawDayMvpAvatarGroup(c, d, mvpCameos, BROADSHEET_PAD_X + 51, ribbonMidY, 40, {
-      ringColor: BROADSHEET_COLORS.ink,
+  } else if (vintageMvpEntries.length === 2) {
+    const usedW = drawVintageMvpAvatarGroup(c, vintageMvpEntries, BROADSHEET_PAD_X + 50, ribbonMidY, 39, {
+      ringColor: VINTAGE_COLORS.ink,
       ringWidth: 2,
-      bgColor: BROADSHEET_COLORS.plateBg,
-      textColor: '#FFFFFF',
-      badgeBg: BROADSHEET_COLORS.plateBg,
-      badgeText: BROADSHEET_COLORS.brick,
+      bgColor: VINTAGE_COLORS.dropCapBg,
+      textColor: VINTAGE_COLORS.paper,
+      badgeBg: VINTAGE_COLORS.dropCapBg,
+      badgeText: VINTAGE_COLORS.burgundy,
+      emblemLabel,
     });
     mvpTextX = BROADSHEET_PAD_X + usedW + 12;
   } else {
     const r = 34; // 68px diameter
-    drawDayMvpAvatarGroup(c, d, [], BROADSHEET_PAD_X + r, ribbonMidY, r, {
-      ringColor: BROADSHEET_COLORS.ink,
+    drawVintageMvpAvatarGroup(c, [], BROADSHEET_PAD_X + r, ribbonMidY, r, {
+      ringColor: VINTAGE_COLORS.ink,
       ringWidth: 2,
-      bgColor: BROADSHEET_COLORS.plateBg,
-      textColor: BROADSHEET_COLORS.ink,
-      badgeBg: BROADSHEET_COLORS.plateBg,
-      badgeText: d.archetype === 'coop' ? '#1E5238' : BROADSHEET_COLORS.brick,
+      bgColor: VINTAGE_COLORS.dropCapBg,
+      textColor: VINTAGE_COLORS.ink,
+      badgeBg: VINTAGE_COLORS.dropCapBg,
+      badgeText: d.archetype === 'coop' ? VINTAGE_COLORS.coopGreen : VINTAGE_COLORS.burgundy,
+      emblemLabel,
     });
     mvpTextX = BROADSHEET_PAD_X + r * 2 + 14;
   }
   const mvpTextW = Math.max(92, 368 - mvpTextX);
   const mvpLbl = edTruncate(c, d.mvpBox.label.toUpperCase(), mvpTextW, ribbonLabelF);
-  const mvpValF = edFit(c, d.mvpBox.value, mvpTextW, edFont(BROADSHEET_SANS, 25, 700), 17);
+  const mvpValF = edFit(c, d.mvpBox.value, mvpTextW, edFont(VINTAGE_SERIF, 26, 700), 18);
   const mvpVal = edTruncate(c, d.mvpBox.value, mvpTextW, mvpValF);
-  const mvpSubF = edFont(BROADSHEET_SANS, 16.5, 500);
+  const mvpSubF = edFont(VINTAGE_SERIF, 16.5, 500, true);
   const mvpSub = d.mvpBox.subtext ? edTruncate(c, d.mvpBox.subtext, mvpTextW, mvpSubF) : '';
   const mvpBlockH =
     edMeasureBox(c, mvpLbl, ribbonLabelF).height +
-    5 +
+    4 +
     edMeasureBox(c, mvpVal, mvpValF).height +
-    (mvpSub ? 5 + edMeasureBox(c, mvpSub, mvpSubF).height : 0);
+    (mvpSub ? 4 + edMeasureBox(c, mvpSub, mvpSubF).height : 0);
   let my = Math.round(ribbonMidY - mvpBlockH / 2);
-  my += edDrawLine(c, mvpLbl, mvpTextX, my, ribbonLabelF, 'left', BROADSHEET_COLORS.brick) + 5;
-  my += edDrawLine(c, mvpVal, mvpTextX, my, mvpValF, 'left', BROADSHEET_COLORS.ink) + 5;
+  my += edDrawLine(c, mvpLbl, mvpTextX, my, ribbonLabelF, 'left', VINTAGE_COLORS.burgundy) + 4;
+  my += edDrawLine(c, mvpVal, mvpTextX, my, mvpValF, 'left', VINTAGE_COLORS.ink) + 4;
   if (mvpSub) {
-    edDrawLine(c, mvpSub, mvpTextX, my, mvpSubF, 'left', BROADSHEET_COLORS.muted);
+    edDrawLine(c, mvpSub, mvpTextX, my, mvpSubF, 'left', VINTAGE_COLORS.muted);
   }
 
   // Cell 2 — CLOSEST FINISH / HIGHLIGHT (x = 388, w = 334)
   const hlX = 388;
   const hlW = 334;
   const hlLbl = edTruncate(c, d.highlightBox.label.toUpperCase(), hlW, ribbonLabelF);
-  let hlValF = edFont(BROADSHEET_SANS, 23, 700);
+  let hlValF = edFont(VINTAGE_SERIF, 24, 700);
   let hlValRows = edWrap(c, d.highlightBox.value, hlW, hlValF, { balanced: true });
   if (hlValRows.length > 2) {
-    hlValF = edFont(BROADSHEET_SANS, 19, 700);
+    hlValF = edFont(VINTAGE_SERIF, 19.5, 700);
     hlValRows = edWrap(c, d.highlightBox.value, hlW, hlValF, { maxLines: 2 });
   }
-  const hlValM = edMeasureLines(c, hlValRows, hlValF, 1.18);
-  const hlSubF = edFont(BROADSHEET_SANS, 16.5, 500);
+  const hlValM = edMeasureLines(c, hlValRows, hlValF, 1.16);
+  const hlSubF = edFont(VINTAGE_SERIF, 16.5, 500, true);
   const hlSub = d.highlightBox.subtext ? edTruncate(c, d.highlightBox.subtext, hlW, hlSubF) : '';
   const hlBlockH =
     edMeasureBox(c, hlLbl, ribbonLabelF).height +
-    5 +
+    4 +
     hlValM.height +
-    (hlSub ? 5 + edMeasureBox(c, hlSub, hlSubF).height : 0);
+    (hlSub ? 4 + edMeasureBox(c, hlSub, hlSubF).height : 0);
   let hy = Math.round(ribbonMidY - hlBlockH / 2);
-  hy += edDrawLine(c, hlLbl, hlX, hy, ribbonLabelF, 'left', BROADSHEET_COLORS.brick) + 5;
-  hy += edDrawLines(c, hlValRows, hlX, hy, hlValF, 'left', BROADSHEET_COLORS.ink, 1.18) + 5;
+  hy += edDrawLine(c, hlLbl, hlX, hy, ribbonLabelF, 'left', VINTAGE_COLORS.burgundy) + 4;
+  hy += edDrawLines(c, hlValRows, hlX, hy, hlValF, 'left', VINTAGE_COLORS.ink, 1.16) + 4;
   if (hlSub) {
-    edDrawLine(c, hlSub, hlX, hy, hlSubF, 'left', BROADSHEET_COLORS.muted);
+    edDrawLine(c, hlSub, hlX, hy, hlSubF, 'left', VINTAGE_COLORS.muted);
   }
 
-  // Cell 3 — BY THE NUMBERS (x = 742, w = 286, 3 equal center-aligned columns)
+  // Cell 3 — BY THE NUMBERS (x = 742, w = 286, centered label + 3 equal columns)
   const numX = 742;
   const numW = 286;
-  edDrawLine(c, 'BY THE NUMBERS', numX, ribbonY + 22, ribbonLabelF, 'left', BROADSHEET_COLORS.brick);
+  const numCx = numX + numW / 2;
+  edDrawLine(c, 'BY THE NUMBERS', numCx, ribbonY + 18, ribbonLabelF, 'center', VINTAGE_COLORS.burgundy);
   const stats = [
     { value: String(d.totalGames), label: 'Plays' },
     { value: String(d.uniqueGamesCount), label: 'Titles' },
     { value: d.durationFormatted || '—', label: 'Time' },
   ];
   const statColW = numW / 3;
-  const statLabelF = edFont(BROADSHEET_SANS, 14.5, 500);
+  const statLabelF = edFont(VINTAGE_SERIF, 14.5, 500, true);
   stats.forEach((st, idx) => {
     const cx = Math.round(numX + (idx + 0.5) * statColW);
     const maxW = Math.floor(statColW - 8);
-    const sValF = edFit(c, st.value, maxW, edFont(BROADSHEET_SANS, 25, 700), 16);
+    const sValF = edFit(c, st.value, maxW, edFont(VINTAGE_SERIF, 27, 700), 17);
     const sDisp = edTruncate(c, st.value, maxW, sValF);
-    const vh = edDrawLine(c, sDisp, cx, ribbonY + 54, sValF, 'center', BROADSHEET_COLORS.ink);
-    edDrawLine(c, st.label, cx, ribbonY + 54 + vh + 4, statLabelF, 'center', BROADSHEET_COLORS.muted);
+    const vh = edDrawLine(c, sDisp, cx, ribbonY + 46, sValF, 'center', VINTAGE_COLORS.ink);
+    edDrawLine(c, st.label, cx, ribbonY + 46 + vh + 3, statLabelF, 'center', VINTAGE_COLORS.muted);
   });
 
-  // 5. Continuous 2-Column Body (Left 520px | Divider 588 | Right 424px) flush to footerTopY - 22 = 1214
-  const footerTopY = BROADSHEET_FOOTER_TOP_Y; // 1236
-  const bodyTopY = ribbonBottom + 26;
-  const bodyBottomY = footerTopY - 22; // 1214
-  const dividerX = 588;
-  drawRule(c, dividerX, bodyTopY, dividerX, bodyBottomY, BROADSHEET_COLORS.ruleMid, 1.2);
+  // 5. Continuous 2-Column Body (Left 52..566 w=514 | Divider 584 | Right 602..1028 w=426) flush to 1222
+  const footerTopY = VINTAGE_FOOTER_TOP_Y; // 1244
+  const bodyTopY = ribbonBottom + 22;
+  const bodyBottomY = 1222;
+  const dividerX = 584;
+  drawRule(c, dividerX, bodyTopY, dividerX, bodyBottomY, VINTAGE_COLORS.ruleMid, 1.2);
 
-  // Left Column (x = 52, w = 520): Commentary + TABLE LINEUP (+ bottom WINNERS TALLY for <= 5 games)
+  // Left Column (x = 52, w = 514): Commentary + TABLE LINEUP (+ bottom dotted-leader WINNERS TALLY for <= 5 games)
   const leftX = BROADSHEET_PAD_X;
-  const leftW = 520;
-  const leftRight = leftX + leftW; // 572
+  const leftW = 514;
+  const leftRight = leftX + leftW; // 566
   let ly = bodyTopY;
 
   const sourceLineup = d.fullLineup && d.fullLineup.length > 0 ? d.fullLineup : d.lineup;
@@ -237,81 +282,35 @@ export function drawDayDigest(
 
   const commText = (d.commentary || '').trim();
   if (commText) {
-    let commF = edFont(BROADSHEET_SANS, 24, 600);
+    let commF = edFont(VINTAGE_SERIF, 25, 500, true);
     let commRows = edWrap(c, commText, leftW, commF, { balanced: true });
     if (commRows.length > 3) {
-      commF = edFont(BROADSHEET_SANS, 21, 600);
+      commF = edFont(VINTAGE_SERIF, 21, 500, true);
       commRows = edWrap(c, commText, leftW, commF, { maxLines: 3 });
     }
-    const commH = edDrawLines(c, commRows, leftX, ly, commF, 'left', BROADSHEET_COLORS.ink, 1.38);
-    ly += commH + 22;
+    const commH = edDrawLines(c, commRows, leftX, ly, commF, 'left', VINTAGE_COLORS.inkSoft, 1.34);
+    ly += commH + 20;
   }
 
-  const sectionLabelF = edFont(BROADSHEET_SANS, 13.5, 700, false, 0.08);
-  ly += edDrawLine(c, 'TABLE LINEUP', leftX, ly, sectionLabelF, 'left', BROADSHEET_COLORS.brick) + 8;
+  const sectionLabelF = edFont(VINTAGE_SERIF, 14, 700, false, 0.08);
+  ly += edDrawLine(c, 'TABLE LINEUP', leftX, ly, sectionLabelF, 'left', VINTAGE_COLORS.burgundy) + 6;
+  drawRule(c, leftX, ly, leftRight, ly, VINTAGE_COLORS.ink, 1);
+  ly += 4;
 
   let noteRows: string[] = [];
-  const noteF: EdFont = edFont(BROADSHEET_SANS, 15, 500, true);
+  const noteF: EdFont = edFont(VINTAGE_SERIF, 16, 500, true);
   let noteReserveH = 0;
   if (hasNote) {
     const quoted = `“${cleanNote}”`;
     noteRows = edWrap(c, quoted, leftW, noteF, { maxLines: 3 });
-    const nM = edMeasureLines(c, noteRows, noteF, 1.32);
+    const nM = edMeasureLines(c, noteRows, noteF, 1.30);
     noteReserveH = 18 + nM.height;
   }
   const overflowReserveH = overflow >= 2 ? 26 : 0;
   const noteTopY = hasNote ? bodyBottomY - noteReserveH : bodyBottomY;
 
-  const availListH = Math.max(120, noteTopY - overflowReserveH - ly);
-  const rowH = isAiry
-    ? Math.max(52, Math.min(60, Math.floor(availListH / Math.max(1, displayCount))))
-    : Math.max(36, Math.min(56, Math.floor(availListH / Math.max(1, displayCount))));
-
-  const idxF = edFont(BROADSHEET_SANS, isAiry ? 15.5 : 15, 700);
-  const titleF = edFont(BROADSHEET_SANS, isAiry ? 20 : rowH <= 40 ? 16.5 : 17.5, 700);
-  const resultF = edFont(BROADSHEET_SANS, isAiry ? 16 : 15.5, 600);
-
-  sourceLineup.slice(0, displayCount).forEach((item, idx) => {
-    const rowTop = ly + idx * rowH;
-    const rowCy = rowTop + rowH / 2;
-
-    const idxStr = String(idx + 1).padStart(2, '0');
-    const idxBox = edMeasureBox(c, idxStr, idxF);
-    edDrawLine(c, idxStr, leftX, Math.round(rowCy - idxBox.height / 2), idxF, 'left', BROADSHEET_COLORS.indexMuted);
-
-    const rawResult = [item.winnerLabel, item.summaryLabel].filter(Boolean).join(' · ');
-    const resultDisp = edTruncate(c, rawResult, isAiry ? 220 : 215, resultF);
-    const resultW = Math.ceil(edWidth(c, resultDisp, resultF));
-    const resBox = edMeasureBox(c, resultDisp, resultF);
-    const resColor = item.isCoop
-      ? item.winnerLabel === 'Co-op Won'
-        ? '#1E5238'
-        : BROADSHEET_COLORS.brick
-      : BROADSHEET_COLORS.muted;
-    edDrawLine(c, resultDisp, leftRight, Math.round(rowCy - resBox.height / 2), resultF, 'right', resColor);
-
-    const nameX = leftX + 32;
-    const maxNameW = Math.max(100, leftRight - resultW - 14 - nameX);
-    const nameDisp = edTruncate(c, item.gameName, maxNameW, titleF);
-    const nameBox = edMeasureBox(c, nameDisp, titleF);
-    edDrawLine(c, nameDisp, nameX, Math.round(rowCy - nameBox.height / 2), titleF, 'left', BROADSHEET_COLORS.ink);
-
-    if (idx < displayCount - 1) {
-      drawRule(c, leftX, rowTop + rowH, leftRight, rowTop + rowH, BROADSHEET_COLORS.rowRule, 1);
-    }
-  });
-
-  let afterListY = ly + displayCount * rowH;
-  if (overflow >= 2) {
-    const overF = edFont(BROADSHEET_SANS, 14.5, 700, true);
-    const overText = `+${overflow} more games logged`;
-    afterListY += 6;
-    edDrawLine(c, overText, leftX, afterListY, overF, 'left', BROADSHEET_COLORS.brick);
-    afterListY += 20;
-  }
-
-  // Left-column bottom-anchored WINNERS TALLY when <= 5 games and >= 150px remains
-  if (isAiry && noteTopY - afterListY >= 150) {
+  // Compute WINNERS TALLY candidate entries ahead of row sizing so gap above tally stays crisp (24–38px)
+  const tallyEntries = (() => {
     const winCounts = new Map<string, number>();
     for (const item of sourceLineup) {
       const wLabel = item.winnerLabel?.trim();
@@ -319,83 +318,156 @@ export function drawDayDigest(
       if (item.isCoop && /lost|defeat/i.test(wLabel)) continue;
       winCounts.set(wLabel, (winCounts.get(wLabel) ?? 0) + 1);
     }
-    const entries = Array.from(winCounts.entries())
+    return Array.from(winCounts.entries())
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
       .slice(0, 4);
+  })();
 
-    const rowStep = entries.length > 0 ? Math.min(44, Math.max(36, Math.floor((noteTopY - afterListY - 56) / entries.length))) : 44;
-    const tallyBlockH = 38 + (entries.length > 0 ? entries.length * rowStep : 36);
-    const tallyTopY = Math.max(afterListY + 18, noteTopY - tallyBlockH);
+  const availTotalLeftH = Math.max(120, noteTopY - overflowReserveH - ly);
+  const tallyCount = Math.max(1, tallyEntries.length);
+  const estTallyH = 42 + tallyCount * 38;
+  const canPlanTally = isAiry && availTotalLeftH - displayCount * 50 >= 140;
 
-    drawRule(c, leftX, tallyTopY, leftRight, tallyTopY, BROADSHEET_COLORS.ruleLight, 1.2);
-    const tLabelF = edFont(BROADSHEET_SANS, 13, 700, false, 0.08);
-    edDrawLine(c, 'WINNERS TALLY', leftX, tallyTopY + 12, tLabelF, 'left', BROADSHEET_COLORS.brick);
-    const tTagF = edFont(BROADSHEET_SANS, 12, 600, false, 0.04);
-    edDrawLine(c, `${d.totalGames} GAMES LOGGED`, leftRight, tallyTopY + 13, tTagF, 'right', BROADSHEET_COLORS.muted);
+  let rowH: number;
+  if (isAiry) {
+    if (canPlanTally) {
+      const listTargetH = Math.max(displayCount * 50, availTotalLeftH - estTallyH - 34);
+      rowH = Math.max(50, Math.min(72, Math.floor(listTargetH / Math.max(1, displayCount))));
+    } else {
+      rowH = Math.max(52, Math.min(72, Math.floor(availTotalLeftH / Math.max(1, displayCount))));
+    }
+  } else {
+    rowH = Math.max(36, Math.min(58, Math.floor(availTotalLeftH / Math.max(1, displayCount))));
+  }
 
-    const tListStart = tallyTopY + 38;
-    if (entries.length === 0) {
-      const emptyF = edFont(BROADSHEET_SANS, 15.5, 600);
+  const idxF = edFont(VINTAGE_SERIF, isAiry ? 16 : 15, 700);
+  const titleF = edFont(VINTAGE_SERIF, isAiry ? 20.5 : rowH <= 40 ? 17 : 18, 700);
+  const resultF = edFont(VINTAGE_SERIF, isAiry ? 17 : 15.5, 500, true);
+
+  sourceLineup.slice(0, displayCount).forEach((item, idx) => {
+    const rowTop = ly + idx * rowH;
+    const rowCy = rowTop + rowH / 2;
+
+    const idxStr = String(idx + 1).padStart(2, '0');
+    const idxBox = edMeasureBox(c, idxStr, idxF);
+    edDrawLine(c, idxStr, leftX, Math.round(rowCy - idxBox.height / 2), idxF, 'left', VINTAGE_COLORS.muted);
+
+    const rawResult = [item.winnerLabel, item.summaryLabel].filter(Boolean).join(' · ');
+    const resultDisp = edTruncate(c, rawResult, isAiry ? 216 : 210, resultF);
+    const resultW = Math.ceil(edWidth(c, resultDisp, resultF));
+    const resBox = edMeasureBox(c, resultDisp, resultF);
+    const resColor = item.isCoop
+      ? item.winnerLabel === 'Co-op Won'
+        ? VINTAGE_COLORS.coopGreen
+        : VINTAGE_COLORS.burgundy
+      : VINTAGE_COLORS.muted;
+    edDrawLine(c, resultDisp, leftRight, Math.round(rowCy - resBox.height / 2), resultF, 'right', resColor);
+
+    const nameX = leftX + 32;
+    const maxNameW = Math.max(100, leftRight - resultW - 14 - nameX);
+    const nameDisp = edTruncate(c, item.gameName, maxNameW, titleF);
+    const nameBox = edMeasureBox(c, nameDisp, titleF);
+    edDrawLine(c, nameDisp, nameX, Math.round(rowCy - nameBox.height / 2), titleF, 'left', VINTAGE_COLORS.ink);
+
+    if (idx < displayCount - 1) {
+      drawRule(c, leftX, rowTop + rowH, leftRight, rowTop + rowH, VINTAGE_COLORS.rowRuleSoft, 0.9);
+    }
+  });
+
+  let afterListY = ly + displayCount * rowH;
+  if (overflow >= 2) {
+    const overF = edFont(VINTAGE_SERIF, 15.5, 600, true);
+    const overText = `+${overflow} more games logged`;
+    afterListY += 6;
+    edDrawLine(c, overText, leftX, afterListY, overF, 'left', VINTAGE_COLORS.burgundy);
+    afterListY += 20;
+  }
+
+  // Bottom-anchored WINNERS TALLY with dotted leaders (ZERO progress bars!) when <= 5 games & space >= 140px
+  if (isAiry && noteTopY - afterListY >= 140) {
+    const remaining = noteTopY - afterListY;
+    const rowStep = Math.min(46, Math.max(34, Math.floor((remaining - 74) / tallyCount)));
+    const tallyBlockH = 42 + tallyCount * rowStep;
+    const tallyTopY = Math.max(afterListY + 24, noteTopY - tallyBlockH);
+
+    drawRule(c, leftX, tallyTopY, leftRight, tallyTopY, VINTAGE_COLORS.ink, 1.2);
+    const tLabelF = edFont(VINTAGE_SERIF, 14, 700, false, 0.08);
+    edDrawLine(c, 'WINNERS TALLY', leftX, tallyTopY + 12, tLabelF, 'left', VINTAGE_COLORS.burgundy);
+    const tTagF = edFont(VINTAGE_SERIF, 13.5, 600, false, 0.05);
+    edDrawLine(c, `${d.totalGames} GAMES LOGGED`, leftRight, tallyTopY + 12, tTagF, 'right', VINTAGE_COLORS.muted);
+    drawRule(c, leftX, tallyTopY + 34, leftRight, tallyTopY + 34, VINTAGE_COLORS.rowRule, 0.8);
+
+    const tListStart = tallyTopY + 42;
+    if (tallyEntries.length === 0) {
+      const emptyF = edFont(VINTAGE_SERIF, 17, 500, true);
       edDrawLine(
         c,
-        `CO-OP SESSION · ${d.totalGames} PLAY${d.totalGames === 1 ? '' : 'S'}`,
+        `Co-op Session · ${d.totalGames} Play${d.totalGames === 1 ? '' : 's'}`,
         leftX,
         tListStart + 6,
         emptyF,
         'left',
-        BROADSHEET_COLORS.muted
+        VINTAGE_COLORS.muted
       );
     } else {
-      const tNameF = edFont(BROADSHEET_SANS, 17, 700);
-      const tStatF = edFont(BROADSHEET_SANS, 14.5, 600);
-      entries.forEach(([winner, wins], idx) => {
-        const rTop = tListStart + idx * rowStep;
+      const tNameF = edFont(VINTAGE_SERIF, 19, 700);
+      const tStatF = edFont(VINTAGE_SERIF, 17, 600);
+      tallyEntries.forEach(([winner, wins], idx) => {
+        const rowCy = tListStart + idx * rowStep + Math.round(rowStep / 2);
         const pct = Math.round((wins / Math.max(1, sourceLineup.length)) * 100);
         const statStr = `${wins} win${wins === 1 ? '' : 's'} · ${pct}%`;
         const statW = Math.ceil(edWidth(c, statStr, tStatF));
-        const maxNameW = Math.max(80, leftW - statW - 14);
+        const maxNameW = Math.max(80, leftW - statW - 18);
         const nameDisp = edTruncate(c, winner, maxNameW, tNameF);
+        const nameW = Math.ceil(edWidth(c, nameDisp, tNameF));
 
-        const nameH = edDrawLine(c, nameDisp, leftX, rTop, tNameF, 'left', BROADSHEET_COLORS.ink);
-        const stBox = edMeasureBox(c, statStr, tStatF);
-        edDrawLine(c, statStr, leftRight, rTop + Math.max(0, Math.round((nameH - stBox.height) / 2)), tStatF, 'right', BROADSHEET_COLORS.muted);
-
-        const barY = rTop + nameH + 6;
-        const barH = 5;
-        c.save();
-        c.fillStyle = '#E2DACB';
-        c.fillRect(leftX, barY, leftW, barH);
-        const fillW = Math.max(8, Math.round((wins / Math.max(1, sourceLineup.length)) * leftW));
-        c.fillStyle = idx === 0 ? BROADSHEET_COLORS.brick : BROADSHEET_COLORS.ink;
-        c.fillRect(leftX, barY, fillW, barH);
-        c.restore();
+        const nBox = edMeasureBox(c, nameDisp, tNameF);
+        const sBox = edMeasureBox(c, statStr, tStatF);
+        edDrawLine(c, nameDisp, leftX, Math.round(rowCy - nBox.height / 2), tNameF, 'left', VINTAGE_COLORS.ink);
+        edDrawLine(
+          c,
+          statStr,
+          leftRight,
+          Math.round(rowCy - sBox.height / 2),
+          tStatF,
+          'right',
+          idx === 0 ? VINTAGE_COLORS.burgundy : VINTAGE_COLORS.muted
+        );
+        drawVintageDottedLeader(
+          c,
+          leftX + nameW + 10,
+          leftRight - statW - 10,
+          rowCy + Math.round(nBox.height * 0.16),
+          VINTAGE_COLORS.ruleLight
+        );
       });
     }
   }
 
   if (noteRows.length > 0) {
-    const nM = edMeasureLines(c, noteRows, noteF, 1.32);
+    const nM = edMeasureLines(c, noteRows, noteF, 1.30);
     const noteY = Math.min(bodyBottomY - nM.height, noteTopY + 12);
     if (noteY + nM.height <= bodyBottomY + 1) {
-      drawRule(c, leftX, noteY - 8, leftX + 72, noteY - 8, BROADSHEET_COLORS.ruleShort, 1.2);
-      edDrawLines(c, noteRows, leftX, noteY, noteF, 'left', BROADSHEET_COLORS.muted, 1.32);
+      drawVintageOrnamentalRule(c, leftX, leftX + 120, noteY - 10, false, VINTAGE_COLORS.ruleMid);
+      edDrawLines(c, noteRows, leftX, noteY, noteF, 'left', VINTAGE_COLORS.muted, 1.30);
     }
   }
 
-  // Right Column (x = 604, w = 424): Full-height ON THE TABLE covers flush to bodyBottomY = 1214 (0px beige matte)
-  const rightX = 604;
-  const rightW = BROADSHEET_RIGHT - rightX; // 424
-  edDrawLine(c, 'ON THE TABLE', rightX, bodyTopY, sectionLabelF, 'left', BROADSHEET_COLORS.brick);
+  // Right Column (x = 602, w = 426): Full-bleed ON THE TABLE flush to bodyBottomY = 1222 (0px matte)
+  const rightX = 602;
+  const rightW = BROADSHEET_RIGHT - rightX; // 426
+  edDrawLine(c, 'ON THE TABLE', rightX, bodyTopY, sectionLabelF, 'left', VINTAGE_COLORS.burgundy);
   const galTopY = bodyTopY + 28;
   const galH = Math.max(280, bodyBottomY - galTopY);
   const visRect: BoxRect = { x: rightX, y: galTopY, w: rightW, h: galH };
+  let auditImageRect: BoxRect = visRect;
 
   const visual = resolveDayVisualKind(d, assets);
   const gap = 12;
-  const halfW = Math.floor((rightW - gap) / 2); // 206
+  const halfW = Math.floor((rightW - gap) / 2); // 207 exact equal width!
 
   if (visual.kind === 'photo' && visual.tablePhoto) {
-    drawCoverCell(c, visual.tablePhoto, visRect, 0.5, 2);
+    auditImageRect = drawDoubleFramedFullBleed(c, visual.tablePhoto, visRect, 0.5);
   } else if (visual.loadedCovers.length >= 4) {
     const topH = Math.floor((galH - gap) / 2);
     const botH = galH - gap - topH;
@@ -418,7 +490,7 @@ export function drawDayDigest(
       }
     });
     const ordered = [three[topIdx], ...three.filter((_, idx) => idx !== topIdx)];
-    const topH = Math.round(galH * 0.56);
+    const topH = Math.round(galH * 0.55);
     const botH = galH - topH - gap;
     drawCoverCell(c, ordered[0].image, { x: rightX, y: galTopY, w: rightW, h: topH }, 0.48, 1.5);
     drawCoverCell(c, ordered[1].image, { x: rightX, y: galTopY + topH + gap, w: halfW, h: botH }, 0.48, 1.5);
@@ -429,15 +501,15 @@ export function drawDayDigest(
     drawCoverCell(c, visual.loadedCovers[0].image, { x: rightX, y: galTopY, w: rightW, h: topH }, 0.48, 1.5);
     drawCoverCell(c, visual.loadedCovers[1].image, { x: rightX, y: galTopY + topH + gap, w: rightW, h: botH }, 0.48, 1.5);
   } else if (visual.loadedCovers.length === 1) {
-    drawCoverCell(c, visual.loadedCovers[0].image, visRect, 0.48, 2);
+    auditImageRect = drawDoubleFramedFullBleed(c, visual.loadedCovers[0].image, visRect, 0.48);
   } else {
-    // Offline fallback index plaque
+    // Offline fallback double-framed bookplate (transparent aged paper, NO fill)
     c.save();
-    c.fillStyle = BROADSHEET_COLORS.plateBg;
-    c.fillRect(visRect.x, visRect.y, visRect.w, visRect.h);
-    c.strokeStyle = BROADSHEET_COLORS.ruleDark;
-    c.lineWidth = 1.5;
+    c.strokeStyle = VINTAGE_COLORS.ink;
+    c.lineWidth = 2;
     c.strokeRect(visRect.x, visRect.y, visRect.w, visRect.h);
+    c.lineWidth = 1;
+    c.strokeRect(visRect.x + 6, visRect.y + 6, visRect.w - 12, visRect.h - 12);
     c.restore();
 
     const uniqueTitles: string[] = [];
@@ -451,34 +523,32 @@ export function drawDayDigest(
       if (uniqueTitles.length >= 8) break;
     }
 
-    const pad = 24;
+    const pad = 26;
     let oy = visRect.y + pad;
-    const oLabelF = edFont(BROADSHEET_SANS, 13, 700, false, 0.08);
-    oy += edDrawLine(c, 'TITLES PLAYED', visRect.x + pad, oy, oLabelF, 'left', BROADSHEET_COLORS.brick) + 18;
-    const oTitleF = edFont(BROADSHEET_SERIF, 20, 700);
+    const oLabelF = edFont(VINTAGE_SERIF, 13.5, 700, false, 0.08);
+    oy += edDrawLine(c, 'TITLES PLAYED', visRect.x + pad, oy, oLabelF, 'left', VINTAGE_COLORS.burgundy) + 18;
+    const oTitleF = edFont(VINTAGE_SERIF, 21, 700);
     const maxItemW = visRect.w - pad * 2;
-    const oStep = Math.max(36, Math.min(52, Math.floor((visRect.y + visRect.h - pad - oy) / Math.max(1, uniqueTitles.length))));
+    const oStep = Math.max(36, Math.min(54, Math.floor((visRect.y + visRect.h - pad - oy) / Math.max(1, uniqueTitles.length))));
     uniqueTitles.forEach((title, idx) => {
       const disp = edTruncate(c, title, maxItemW, oTitleF);
       const tBox = edMeasureBox(c, disp, oTitleF);
       const cy = oy + idx * oStep + oStep / 2;
       if (cy + tBox.height / 2 <= visRect.y + visRect.h - pad) {
-        edDrawLine(c, disp, visRect.x + pad, Math.round(cy - tBox.height / 2), oTitleF, 'left', BROADSHEET_COLORS.ink);
+        edDrawLine(c, disp, visRect.x + pad, Math.round(cy - tBox.height / 2), oTitleF, 'left', VINTAGE_COLORS.ink);
         if (idx < uniqueTitles.length - 1) {
-          drawRule(c, visRect.x + pad, oy + (idx + 1) * oStep, visRect.x + visRect.w - pad, oy + (idx + 1) * oStep, BROADSHEET_COLORS.ruleLight, 1);
+          drawRule(c, visRect.x + pad, oy + (idx + 1) * oStep, visRect.x + visRect.w - pad, oy + (idx + 1) * oStep, VINTAGE_COLORS.rowRule, 0.9);
         }
       }
     });
   }
 
-  const finalBodyBottomY = bodyBottomY;
-
-  // 6. Shared Soundtrack Footer
-  const footer = drawBroadsheetSoundtrackFooter(c, {
+  // 6. Shared Vintage Soundtrack Footer
+  const footer = drawVintageBroadsheetFooter(c, {
     showMusic: Boolean(d.showMusic && d.musicTitle?.trim()),
     musicTitle: d.musicTitle,
     musicArtist: d.musicArtist,
-    colophonFallback: `PLAY-DAY DIGEST · ${d.issueCode}`,
+    colophonFallback: `Play-Day Digest · ${d.issueCode}`,
     footerTopY,
   });
 
@@ -486,14 +556,14 @@ export function drawDayDigest(
     'newspaper',
     visual.kind,
     [
-      { name: 'masthead', top: 42, bottom: masthead.headerBottomY, height: masthead.headerBottomY - 42 },
-      { name: 'headline', top: masthead.headerBottomY + 28, bottom: headlineBottomY, height: headlineBottomY - (masthead.headerBottomY + 28) },
+      { name: 'masthead', top: 44, bottom: masthead.headerBottomY, height: masthead.headerBottomY - 44 },
+      { name: 'headline', top: headlineTopY, bottom: headlineBottomY, height: headlineBottomY - headlineTopY },
       { name: 'ribbon', top: ribbonY, bottom: ribbonBottom, height: ribbonH },
-      { name: 'body', top: bodyTopY, bottom: finalBodyBottomY, height: finalBodyBottomY - bodyTopY },
+      { name: 'body', top: bodyTopY, bottom: bodyBottomY, height: bodyBottomY - bodyTopY },
       { name: 'footer', top: footer.top, bottom: footer.bottom, height: footer.bottom - footer.top },
     ],
     {},
-    { imageRect: visRect, frameRect: visRect },
+    { imageRect: auditImageRect, frameRect: visRect },
     {
       mastheadWidth: masthead.mastheadWidth,
       mastheadFontSize: masthead.mastheadFontSize,
