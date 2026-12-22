@@ -1441,6 +1441,58 @@ test('Vintage Letterpress Broadsheet Day Digest uses IM Fell English SC + uprigh
   const recBox2 = c2.fillRects.find((r) => r.color === '#E6DAC2' && r.x >= 580 && r.w >= 430);
   assert.ok(recBox2 && 1244 - (recBox2.y + recBox2.h) <= 40, 'ON THE RECORD box must finish flush near footer');
 
+  // 1c. 5-game / 2-title day (Parks & Brass, 475 mins total = 1h 35m avg pace, top score 155):
+  //     GAME BREAKDOWN rows must anchor directly below the header divider (no ~90px void!)
+  //     and fill remaining height >= 56px with the 3-cell bottom summary strip.
+  const fiveTwoTitles = [
+    makeSession('pb-1', 'g-parks', 'Parks', '2026-12-19', [
+      { playerId: 'p1', playerName: 'Hằng', score: 42, isWinner: true },
+      { playerId: 'p2', playerName: 'Huy', score: 36, isWinner: false },
+    ], { durationMinutes: 75, location: 'Lafam Café', createdAt: '2026-12-19T10:00:00Z' }),
+    makeSession('pb-2', 'g-parks', 'Parks', '2026-12-19', [
+      { playerId: 'p1', playerName: 'Hằng', score: 48, isWinner: true },
+      { playerId: 'p2', playerName: 'Huy', score: 39, isWinner: false },
+    ], { durationMinutes: 75, location: 'Lafam Café', createdAt: '2026-12-19T11:30:00Z' }),
+    makeSession('pb-3', 'g-parks', 'Parks', '2026-12-19', [
+      { playerId: 'p2', playerName: 'Huy', score: 45, isWinner: true },
+      { playerId: 'p1', playerName: 'Hằng', score: 40, isWinner: false },
+    ], { durationMinutes: 75, location: 'Lafam Café', createdAt: '2026-12-19T13:00:00Z' }),
+    makeSession('pb-4', 'g-brass', 'Brass: Birmingham', '2026-12-19', [
+      { playerId: 'p1', playerName: 'Hằng', score: 155, isWinner: true },
+      { playerId: 'p2', playerName: 'Huy', score: 141, isWinner: false },
+    ], { durationMinutes: 125, location: 'Lafam Café', createdAt: '2026-12-19T15:00:00Z' }),
+    makeSession('pb-5', 'g-brass', 'Brass: Birmingham', '2026-12-19', [
+      { playerId: 'p2', playerName: 'Huy', score: 148, isWinner: true },
+      { playerId: 'p1', playerName: 'Hằng', score: 132, isWinner: false },
+    ], { durationMinutes: 125, location: 'Lafam Café', createdAt: '2026-12-19T17:30:00Z' }),
+  ];
+  const data5x2 = buildDayDigestData('2026-12-19', fiveTwoTitles, { players: PLAYERS, style: 'newspaper' });
+  assert.ok(data5x2);
+  const c5x2 = mkCapturingCtx();
+  const m5x2 = drawDayDigest(c5x2.ctx, data5x2, {
+    tablePhoto: null,
+    covers: [
+      { gameName: 'Parks', image: dune1Img },
+      { gameName: 'Brass: Birmingham', image: dune2Img },
+    ],
+  });
+  assert.deepEqual(c5x2.violations, [], '5-game/2-title violations');
+  assert.ok(m5x2.bottomY <= 1340, `5-game/2-title bottomY=${m5x2.bottomY} > 1340`);
+  const bdBox5x2 = c5x2.fillRects.find((r) => r.color === '#EAE0CC' && r.x < 100 && r.w >= 490);
+  assert.ok(bdBox5x2 && 1244 - (bdBox5x2.y + bdBox5x2.h) <= 40, '5-game/2-title GAME BREAKDOWN must finish flush near footer');
+  const bdDividerY5x2 = bdBox5x2.y + 35;
+  const bdGameRows5x2 = c5x2.texts
+    .filter((t) => t.x < 548 && t.y > bdDividerY5x2 && t.y < bdBox5x2.y + bdBox5x2.h && /^(Parks|Brass: Birmingham)$/.test(t.text))
+    .sort((a, b) => a.y - b.y);
+  assert.equal(bdGameRows5x2.length, 2, '5-game/2-title GAME BREAKDOWN must show both titles');
+  const firstRowGap = bdGameRows5x2[0].y - bdDividerY5x2;
+  assert.ok(firstRowGap >= 10 && firstRowGap <= 26, `GAME BREAKDOWN first row gap=${Math.round(firstRowGap)}px must be 10..26px (no ~90px void)`);
+  assert.ok(c5x2.texts.some((t) => t.text === 'AVG PACE' && t.y > bdGameRows5x2[1].y), 'expected AVG PACE summary cell');
+  assert.ok(c5x2.texts.some((t) => t.text === '1h 35m' && t.y > bdGameRows5x2[1].y), 'expected 1h 35m avg pace value');
+  assert.ok(c5x2.texts.some((t) => t.text === 'TOP SCORE' && t.y > bdGameRows5x2[1].y), 'expected TOP SCORE summary cell');
+  assert.ok(c5x2.texts.some((t) => t.text === '155 pts' && t.y > bdGameRows5x2[1].y), 'expected 155 pts top score value');
+  assert.ok(c5x2.texts.some((t) => t.text === 'MVP WIN RATE' && t.y > bdGameRows5x2[1].y), 'expected MVP WIN RATE summary cell');
+
   // 2. 9-game day (no note): anti-"+1 more" (9/0) and NO WINNERS TALLY / GAME BREAKDOWN
   const data9 = buildDayDigestData('2026-12-19', mkDay(9), { players: PLAYERS, style: 'newspaper' });
   assert.ok(data9);

@@ -1,4 +1,5 @@
 import { normalizeDayDigestStyle, type DayDigestData } from './dayDigestCard';
+import { formatDuration } from './shareCard';
 import { W, H, type Ink } from './shareCardPrint';
 import { loadCanvasImageSafe } from './shareCardRenderer';
 import {
@@ -525,10 +526,101 @@ export function drawDayDigest(
   ly += 4;
 
   const availForList = Math.max(120, noteTopY - overflowReserveH - ly);
-  // Keep rowH clean & compact (42–52px for airy days, 38–48px for 6–9+ games)
-  const rowH = isAiry
+
+  // Pre-compute WINNERS TALLY + GAME BREAKDOWN metrics for airy days (<= 5 games)
+  const tallyGap = 20;
+  const tallyPadY = 14;
+  const tallyPadX = 16;
+  const tallyRowH = 32;
+  const tallyHeaderH = 26;
+  const bdGap = 18;
+  const bdPadX = 16;
+  const bdPadY = 14;
+  const bdRowStep = 32;
+  const bdRowVisualH = 20;
+
+  let tallyEntries: Array<[string, number]> = [];
+  let tallyBoxH = 0;
+  let bdTag = '';
+  let bdRows: VintageDottedTableRow[] = [];
+  let highestDayScore: number | null = null;
+  let bdNaturalH = 0;
+
+  if (isAiry) {
+    const winCounts = new Map<string, number>();
+    for (const item of sourceLineup) {
+      const wLabel = item.winnerLabel?.trim();
+      if (!wLabel) continue;
+      if (item.isCoop && /lost|defeat/i.test(wLabel)) continue;
+      winCounts.set(wLabel, (winCounts.get(wLabel) ?? 0) + 1);
+    }
+    tallyEntries = Array.from(winCounts.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, 4);
+    const tallyRowsCount = Math.max(1, tallyEntries.length);
+    tallyBoxH = tallyPadY * 2 + tallyHeaderH + tallyRowsCount * tallyRowH;
+
+    const grouped = new Map<string, { title: string; count: number; bestScore: number | null; bestText: string }>();
+    for (const item of sourceLineup) {
+      const title = item.gameName.trim();
+      const key = title.toLowerCase();
+      const numMatch = item.summaryLabel?.match(/-?\d[\d,]*/);
+      const parsedScore = numMatch ? Number(numMatch[0].replace(/,/g, '')) : null;
+      if (parsedScore !== null && Number.isFinite(parsedScore)) {
+        if (highestDayScore === null || parsedScore > highestDayScore) highestDayScore = parsedScore;
+      }
+      const label = item.summaryLabel?.trim() || item.winnerLabel?.trim() || 'Recorded';
+      const prev = grouped.get(key);
+      if (!prev) {
+        grouped.set(key, { title, count: 1, bestScore: parsedScore, bestText: label });
+      } else {
+        prev.count += 1;
+        if (parsedScore !== null && (prev.bestScore === null || parsedScore > prev.bestScore)) {
+          prev.bestScore = parsedScore;
+          prev.bestText = label;
+        }
+      }
+    }
+    const titles = Array.from(grouped.values()).sort((a, b) => b.count - a.count || a.title.localeCompare(b.title));
+
+    bdTag = `${titles.length} TITLE${titles.length === 1 ? '' : 'S'}`;
+    if (titles.length === 1) {
+      bdTag = 'SESSION SUMMARY';
+      const only = titles[0];
+      bdRows = [
+        { label: 'Title', value: only.title },
+        { label: 'Total Plays', value: `${only.count} play${only.count === 1 ? '' : 's'}` },
+        { label: 'Top Result', value: only.bestText },
+        { label: 'Closest Finish', value: d.highlightBox.subtext || d.highlightBox.value },
+      ];
+    } else {
+      bdRows = titles.slice(0, 4).map((t) => ({
+        label: t.title,
+        value: `${t.count} play${t.count === 1 ? '' : 's'} · ${t.bestText}`,
+      }));
+    }
+    bdNaturalH = 35 + 16 + Math.max(0, bdRows.length - 1) * bdRowStep + bdRowVisualH + 14;
+  }
+
+  // Keep rowH clean & compact; smoothly absorb small (<56px) GAME BREAKDOWN surplus into TABLE LINEUP
+  let rowH = isAiry
     ? clamp(Math.min(48, Math.floor(availForList / Math.max(1, displayCount))), 42, 52)
     : clamp(Math.floor(availForList / Math.max(1, displayCount)), 38, 48);
+
+  if (isAiry) {
+    const baseAfterListY = ly + displayCount * rowH + overflowReserveH;
+    if (noteTopY - baseAfterListY >= 135) {
+      const baseBdRem = noteTopY - (baseAfterListY + tallyGap + tallyBoxH);
+      if (baseBdRem >= 115) {
+        const bdAvailH = baseBdRem - bdGap;
+        const bdExtraH = bdAvailH - bdNaturalH;
+        if (bdExtraH > 0 && bdExtraH < 56) {
+          const boost = Math.min(Math.max(0, 58 - rowH), Math.floor(bdExtraH / Math.max(1, displayCount)));
+          rowH += boost;
+        }
+      }
+    }
+  }
   const listH = displayCount * rowH;
 
   // 100% UPRIGHT Newsreader for index, game title, and result score!
@@ -574,26 +666,8 @@ export function drawDayDigest(
     afterListY += 20;
   }
 
-  // Sparse-day enrichment (<= 5 games): WINNERS TALLY + GAME BREAKDOWN flush down to noteTopY (1226)
+  // Sparse-day enrichment (<= 5 games): WINNERS TALLY + top-anchored GAME BREAKDOWN flush down to noteTopY (1226)
   if (isAiry && noteTopY - afterListY >= 135) {
-    const winCounts = new Map<string, number>();
-    for (const item of sourceLineup) {
-      const wLabel = item.winnerLabel?.trim();
-      if (!wLabel) continue;
-      if (item.isCoop && /lost|defeat/i.test(wLabel)) continue;
-      winCounts.set(wLabel, (winCounts.get(wLabel) ?? 0) + 1);
-    }
-    const tallyEntries = Array.from(winCounts.entries())
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-      .slice(0, 4);
-
-    const tallyGap = 20;
-    const tallyPadY = 14;
-    const tallyPadX = 16;
-    const tallyRowH = 32;
-    const tallyHeaderH = 26;
-    const tallyRowsCount = Math.max(1, tallyEntries.length);
-    const tallyBoxH = tallyPadY * 2 + tallyHeaderH + tallyRowsCount * tallyRowH;
     const tallyTopY = afterListY + tallyGap;
 
     c.save();
@@ -639,61 +713,105 @@ export function drawDayDigest(
     }
     afterListY = tallyTopY + tallyBoxH;
 
-    // Box 2 — GAME BREAKDOWN (or SESSION SUMMARY when only 1 title played), flush down to noteTopY (1226)
+    // Box 2 — GAME BREAKDOWN (or SESSION SUMMARY when only 1 title played), top-anchored flush to noteTopY (1226)
     const breakdownRem = noteTopY - afterListY;
     if (breakdownRem >= 115) {
-      const bdTop = afterListY + 18;
+      const bdTop = afterListY + bdGap;
       const bdH = noteTopY - bdTop;
-      const grouped = new Map<string, { title: string; count: number; bestScore: number | null; bestText: string }>();
-      for (const item of sourceLineup) {
-        const title = item.gameName.trim();
-        const key = title.toLowerCase();
-        const numMatch = item.summaryLabel?.match(/-?\d[\d,]*/);
-        const parsedScore = numMatch ? Number(numMatch[0].replace(/,/g, '')) : null;
-        const label = item.summaryLabel?.trim() || item.winnerLabel?.trim() || 'Recorded';
-        const prev = grouped.get(key);
-        if (!prev) {
-          grouped.set(key, { title, count: 1, bestScore: parsedScore, bestText: label });
-        } else {
-          prev.count += 1;
-          if (parsedScore !== null && (prev.bestScore === null || parsedScore > prev.bestScore)) {
-            prev.bestScore = parsedScore;
-            prev.bestText = label;
-          }
-        }
-      }
-      const titles = Array.from(grouped.values()).sort((a, b) => b.count - a.count || a.title.localeCompare(b.title));
+      const bdInnerLeft = leftX + bdPadX;
+      const bdInnerRight = leftRight - bdPadX;
+      const bdInnerW = Math.max(60, bdInnerRight - bdInnerLeft);
 
-      let bdTag = `${titles.length} TITLE${titles.length === 1 ? '' : 'S'}`;
-      let bdRows: VintageDottedTableRow[];
-      if (titles.length === 1) {
-        bdTag = 'SESSION SUMMARY';
-        const only = titles[0];
-        bdRows = [
-          { label: 'Title', value: only.title },
-          { label: 'Total Plays', value: `${only.count} play${only.count === 1 ? '' : 's'}` },
-          { label: 'Top Result', value: only.bestText },
-          { label: 'Closest Finish', value: d.highlightBox.subtext || d.highlightBox.value },
-        ];
-      } else {
-        bdRows = titles.slice(0, 4).map((t) => ({
-          label: t.title,
-          value: `${t.count} play${t.count === 1 ? '' : 's'} · ${t.bestText}`,
-        }));
-      }
+      c.save();
+      c.fillStyle = VINTAGE_COLORS.ledgerBg;
+      c.fillRect(leftX, bdTop, leftW, bdH);
+      c.fillStyle = VINTAGE_COLORS.ink;
+      c.fillRect(leftX, bdTop, leftW, 2);
+      c.restore();
+      drawRule(c, leftX, bdTop + bdH, leftRight, bdTop + bdH, VINTAGE_COLORS.ink, 1.2);
 
-      drawVintageDottedTableBox(c, {
-        x: leftX,
-        y: bdTop,
-        w: leftW,
-        h: bdH,
-        title: 'GAME BREAKDOWN',
-        rightTag: bdTag,
-        rows: bdRows,
-        bgColor: VINTAGE_COLORS.ledgerBg,
-        topBarWidth: 2,
-        bottomRuleWidth: 1.2,
+      const bdHeaderY = bdTop + bdPadY;
+      const bdHeaderF = edFont(VINTAGE_SERIF, 12.5, 700, false, 0.08);
+      const bdTagF = edFont(VINTAGE_SERIF, 12, 600, false, 0.05);
+      edDrawLine(c, 'GAME BREAKDOWN', bdInnerLeft, bdHeaderY, bdHeaderF, 'left', VINTAGE_COLORS.burgundy);
+      edDrawLine(c, bdTag, bdInnerRight, bdHeaderY, bdTagF, 'right', VINTAGE_COLORS.muted);
+      const bdDividerY = bdHeaderY + 21;
+      drawRule(c, bdInnerLeft, bdDividerY, bdInnerRight, bdDividerY, VINTAGE_COLORS.panelRule, 0.9);
+
+      const bdRowsStartY = bdDividerY + (bdH < 130 ? 12 : 16);
+      const bdRowsAvailH = Math.max(bdRowVisualH, bdTop + bdH - 10 - bdRowsStartY);
+      const visibleBdRows = bdRows.filter((r) => r.label.trim() && r.value.trim());
+      const maxBdRows = Math.max(1, Math.min(visibleBdRows.length, Math.floor((bdRowsAvailH - bdRowVisualH) / 26) + 1));
+      const shownBdRows = visibleBdRows.slice(0, maxBdRows);
+      const bdStep = shownBdRows.length > 1
+        ? clamp(Math.floor((bdRowsAvailH - bdRowVisualH) / (shownBdRows.length - 1)), 26, bdRowStep)
+        : bdRowStep;
+
+      const bdLabelF = edFont(VINTAGE_SERIF, 17.5, 500, false);
+      const bdValueF = edFont(VINTAGE_SERIF, 17.5, 700, false);
+      shownBdRows.forEach((row, idx) => {
+        const rowTop = bdRowsStartY + idx * bdStep;
+        const valDisp = edTruncate(c, row.value, Math.floor(bdInnerW * 0.56), bdValueF);
+        const valW = Math.ceil(edWidth(c, valDisp, bdValueF));
+        const maxLblW = Math.max(48, bdInnerW - valW - 14);
+        const lblDisp = edTruncate(c, row.label, maxLblW, bdLabelF);
+        const lblW = Math.ceil(edWidth(c, lblDisp, bdLabelF));
+        const lBox = edMeasureBox(c, lblDisp, bdLabelF);
+
+        edDrawLine(c, lblDisp, bdInnerLeft, rowTop, bdLabelF, 'left', VINTAGE_COLORS.muted);
+        edDrawLine(c, valDisp, bdInnerRight, rowTop, bdValueF, 'right', row.valueColor ?? VINTAGE_COLORS.ink);
+        drawVintageDottedLeader(
+          c,
+          bdInnerLeft + lblW + 8,
+          bdInnerRight - valW - 8,
+          rowTop + Math.round(lBox.height * 0.66),
+          VINTAGE_COLORS.ruleLight
+        );
       });
+
+      const lastRowBottom = shownBdRows.length > 0
+        ? bdRowsStartY + (shownBdRows.length - 1) * bdStep + bdRowVisualH
+        : bdRowsStartY;
+      const remainingAfterRows = bdTop + bdH - lastRowBottom;
+
+      if (remainingAfterRows >= 56) {
+        const stripRuleY = lastRowBottom + 12;
+        drawRule(c, bdInnerLeft, stripRuleY, bdInnerRight, stripRuleY, '#C2B49A', 0.9);
+        const stripTop = stripRuleY + 2;
+        const stripBottom = bdTop + bdH - 6;
+        const stripH = Math.max(36, stripBottom - stripTop);
+
+        const avgMins = d.totalDurationMinutes > 0 && d.totalGames > 0
+          ? Math.round(d.totalDurationMinutes / d.totalGames)
+          : 0;
+        const cell1 = { label: 'AVG PACE', value: avgMins > 0 ? formatDuration(avgMins) : '—' };
+        const cell2 = highestDayScore !== null
+          ? { label: 'TOP SCORE', value: `${new Intl.NumberFormat('en-US').format(highestDayScore)} pts` }
+          : { label: 'PLAYERS', value: `${d.uniquePlayersCount} seated` };
+        const cell3 = tallyEntries.length > 0 && sourceLineup.length > 0
+          ? { label: 'MVP WIN RATE', value: `${Math.round((tallyEntries[0][1] / sourceLineup.length) * 100)}%` }
+          : { label: 'TITLES', value: `${d.uniqueGamesCount} title${d.uniqueGamesCount === 1 ? '' : 's'}` };
+        const summaryCells = [cell1, cell2, cell3];
+
+        const cellW = bdInnerW / 3;
+        const sLblF = edFont(VINTAGE_SERIF, 11, 700, false, 0.08);
+        summaryCells.forEach((cell, idx) => {
+          const cx0 = bdInnerLeft + idx * cellW;
+          const cellCx = Math.round(cx0 + cellW / 2);
+          if (idx > 0) {
+            drawRule(c, cx0, stripRuleY + 10, cx0, bdTop + bdH - 12, '#C2B49A', 0.9);
+          }
+          const maxW = Math.floor(cellW - 12);
+          const sValF = edFit(c, cell.value, maxW, edFont(VINTAGE_SERIF, 18, 700), 13.5);
+          const sValDisp = edTruncate(c, cell.value, maxW, sValF);
+          const lbBox = edMeasureBox(c, cell.label, sLblF);
+          const vbBox = edMeasureBox(c, sValDisp, sValF);
+          const ch = lbBox.height + 4 + vbBox.height;
+          const cy = Math.round(stripTop + (stripH - ch) / 2);
+          edDrawLine(c, cell.label, cellCx, cy, sLblF, 'center', VINTAGE_COLORS.burgundy);
+          edDrawLine(c, sValDisp, cellCx, cy + lbBox.height + 4, sValF, 'center', VINTAGE_COLORS.ink);
+        });
+      }
     }
   }
 

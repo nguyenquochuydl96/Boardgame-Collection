@@ -531,11 +531,11 @@ function drawVintagePullQuote(
   quoteF: ReturnType<typeof edFont>,
   x: number,
   y: number,
-  w: number
+  w: number,
+  padY = 12
 ): number {
   if (!lines.length) return 0;
   const qM = edMeasureLines(c, lines, quoteF, 1.30);
-  const padY = 10;
   const totalH = padY * 2 + qM.height;
   drawRule(c, x, y, x + w, y, VINTAGE_COLORS.panelRule, 0.9);
   drawRule(c, x, y + totalH, x + w, y + totalH, VINTAGE_COLORS.panelRule, 0.9);
@@ -777,41 +777,91 @@ export function drawModernBroadsheet(
     drawVintageWinnerPanel(c, d, part, margin, rightX, colTopY, rightW, winBoxH);
     let rY = colTopY + winBoxH;
 
-    // Reserve minimum height for Quote + 1-row Ledger (68px)
+    // Reserve minimum height for Quote + 1-row Ledger (68px); 2-pass tight spacing gives surplus to DISPATCH & PULL QUOTE
     const quoteF = edFont(VINTAGE_SERIF, 21, 400, true);
     let quoteLines: string[] = [];
-    let quoteH = 0;
+    let quoteTextH = 0;
+    let quotePadY = 12;
     if (loreText) {
       const cleanQ = `“${loreText.replace(/^[“"]+|[”"]+$/g, '')}”`;
       quoteLines = edWrap(c, cleanQ, rightW - 18, quoteF, { balanced: true, maxLines: 3 });
-      quoteH = edMeasureLines(c, quoteLines, quoteF, 1.30).height + 20;
+      quoteTextH = edMeasureLines(c, quoteLines, quoteF, 1.30).height;
     }
+    const baseQuoteH = quoteLines.length > 0 ? quoteTextH + quotePadY * 2 : 0;
     const minLedgerH = 68;
-    const maxDispatchH = Math.max(78, midBottomY - rY - 20 - (quoteH > 0 ? 18 + quoteH : 0) - 20 - minLedgerH);
+    const dispatchBodySize = dispatchText.length > 220 ? 20.5 : dispatchText.length > 175 ? 23 : 24;
+    const dispatchLeading = 1.50;
+    const maxDispatchH = Math.max(84, midBottomY - rY - 20 - (baseQuoteH > 0 ? 18 + baseQuoteH : 0) - 20 - minLedgerH);
+
+    const measuredDispatchH = dispatchText
+      ? drawVintageDropCapParagraph(c, {
+          text: dispatchText,
+          x: rightX,
+          y: rY + 20,
+          w: rightW,
+          boxSize: 54,
+          capFontSize: 38,
+          bodySize: dispatchBodySize,
+          bodyMinSize: 16.5,
+          bodyWeight: 400,
+          leadingRatio: dispatchLeading,
+          maxHeight: maxDispatchH,
+          measureOnly: true,
+        })
+      : 0;
+
+    let dispatchGap = 20;
+    let quoteGap = 18;
+    let ledgerGap = 20;
+    const canShowQuote =
+      quoteLines.length > 0 &&
+      midBottomY - (rY + (dispatchText ? dispatchGap + measuredDispatchH : 0) + quoteGap + baseQuoteH + ledgerGap) >= minLedgerH;
+
+    const baseRemForLedger =
+      midBottomY -
+      (rY + (dispatchText ? dispatchGap + measuredDispatchH : 0) + (canShowQuote ? quoteGap + baseQuoteH : 0) + ledgerGap);
+    if (baseRemForLedger > 136) {
+      let surplus = baseRemForLedger - 136;
+      const addDispatchGap = Math.min(6, surplus);
+      dispatchGap += addDispatchGap;
+      surplus -= addDispatchGap;
+      if (canShowQuote && surplus > 0) {
+        const addPad = Math.min(4, Math.floor(surplus / 2));
+        quotePadY += addPad;
+        surplus -= addPad * 2;
+        const addQuoteGap = Math.min(10, surplus);
+        quoteGap += addQuoteGap;
+        surplus -= addQuoteGap;
+      }
+      if (surplus > 0) {
+        ledgerGap += Math.min(8, surplus);
+      }
+    }
+
     if (dispatchText) {
       const dH = drawVintageDropCapParagraph(c, {
         text: dispatchText,
         x: rightX,
-        y: rY + 20,
+        y: rY + dispatchGap,
         w: rightW,
         boxSize: 54,
         capFontSize: 38,
-        bodySize: dispatchText.length > 200 ? 20 : 22.5,
+        bodySize: dispatchBodySize,
         bodyMinSize: 16.5,
         bodyWeight: 400,
-        leadingRatio: 1.46,
+        leadingRatio: dispatchLeading,
         maxHeight: maxDispatchH,
       });
-      rY += 20 + dH;
+      rY += dispatchGap + dH;
     }
 
-    if (quoteLines.length > 0 && midBottomY - (rY + 18 + quoteH + 20) >= minLedgerH) {
-      const qDrawnH = drawVintagePullQuote(c, quoteLines, quoteF, rightX, rY + 18, rightW);
-      rY += 18 + qDrawnH;
+    if (canShowQuote && midBottomY - (rY + quoteGap + quoteTextH + quotePadY * 2 + ledgerGap) >= minLedgerH) {
+      const qDrawnH = drawVintagePullQuote(c, quoteLines, quoteF, rightX, rY + quoteGap, rightW, quotePadY);
+      rY += quoteGap + qDrawnH;
     }
 
-    // Flush MATCH LEDGER box expanding cleanly to 2 rows (6 cells) whenever space >= 126px
-    const ledgerTopY = rY + 20;
+    // Flush MATCH LEDGER box expanding cleanly to 2 rows (6 cells) whenever space >= 124px
+    const ledgerTopY = rY + ledgerGap;
     const ledgerH = Math.max(minLedgerH, midBottomY - ledgerTopY);
     c.save();
     c.fillStyle = VINTAGE_COLORS.panelBg;
@@ -834,14 +884,20 @@ export function drawModernBroadsheet(
             { label: 'PLAYERS', value: (d.playerCountFormatted || 'TABLE').replace(/\s+players?$/i, '') },
           ];
 
-    const expandTwoRows = ledgerH >= 126;
+    const expandTwoRows = ledgerH >= 124;
     const topShare = resolveTopShareLabel(d);
+    const finiteScores = d.mode === 'points'
+      ? (d.leaderboard ?? []).map((p) => p.score).filter((s) => Number.isFinite(s))
+      : [];
+    const lowOrModeCell = finiteScores.length > 0
+      ? { label: 'LOW SCORE', value: `${new Intl.NumberFormat('en-US').format(Math.min(...finiteScores))} pts` }
+      : { label: 'MODE', value: d.mode === 'coop' ? 'CO-OP' : 'WIN / LOSS' };
     const row2Cells = [
       { label: 'MARGIN', value: margin.ledgerValue },
       topShare
         ? { label: 'TOP SHARE', value: topShare }
         : { label: 'PLAYERS', value: (d.playerCountFormatted || '—').replace(/\s+players?$/i, '') },
-      { label: d.durationFormatted ? 'DURATION' : 'VENUE', value: d.durationFormatted || d.locationName || '—' },
+      lowOrModeCell,
     ];
 
     const drawLedgerRow = (cells: Array<{ label: string; value: string }>, ry: number, rh: number) => {
@@ -850,7 +906,7 @@ export function drawModernBroadsheet(
       cells.forEach((cell, idx) => {
         const cx0 = rightX + idx * cellW;
         const cellCx = Math.round(cx0 + cellW / 2);
-        if (idx > 0) drawRule(c, cx0, ry + 11, cx0, ry + rh - 11, VINTAGE_COLORS.panelRule, 1);
+        if (idx > 0) drawRule(c, cx0, ry + 10, cx0, ry + rh - 10, VINTAGE_COLORS.panelRule, 1);
         const maxW = Math.floor(cellW - 14);
         const valF = edFit(c, cell.value, maxW, edFont(VINTAGE_SERIF, 22, 700), 14);
         const valDisp = edTruncate(c, cell.value, maxW, valF);

@@ -166,7 +166,10 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
           });
         }
         if (data.resultStatus === 'resolved') recordSeenShareHistory(data.editionId, data.musicKey);
-        const blob = await renderSessionShareCard(data, { useTablePhoto });
+        const fallbackCoverUrls = [game?.image, game?.thumbnail, session.gameThumbnail].filter(
+          (url): url is string => typeof url === 'string' && url.trim().length > 0
+        );
+        const blob = await renderSessionShareCard(data, { useTablePhoto, fallbackCoverUrls });
         if (cancelled) return;
         const nextUrl = URL.createObjectURL(blob);
         releasePreviewUrl();

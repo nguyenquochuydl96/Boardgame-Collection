@@ -5,13 +5,48 @@ import type { Cameo } from './shareCardOrnaments';
 import { readyEditorialFonts, type AdaptiveLayoutMetrics, type RunnerAvatarMap } from './shareCardEditorial';
 import { drawMagazine } from './shareCardMagazine';
 
-export interface RenderShareCardOptions { useTablePhoto?: boolean }
+export interface RenderShareCardOptions {
+  useTablePhoto?: boolean;
+  fallbackCoverUrls?: ReadonlyArray<string | null | undefined>;
+}
 type Card = SessionShareCardData;
+
+/** Deduplicate primary + fallback cover URLs preserving order, stripping empty entries. */
+export function buildCoverFallbackCandidates(
+  primaryUrl?: string | null,
+  fallbacks?: ReadonlyArray<string | null | undefined>
+): string[] {
+  const result: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of [primaryUrl, ...(fallbacks ?? [])]) {
+    if (typeof raw !== 'string') continue;
+    const trimmed = raw.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    result.push(trimmed);
+  }
+  return result;
+}
+
+/** Try loading cover candidates sequentially until one succeeds. */
+export async function loadFirstCanvasImageSafe(
+  urls: ReadonlyArray<string | null | undefined>,
+  timeoutMs = 5000,
+  options: { directOnly?: boolean } = {},
+  loader: (url?: string | null, timeoutMs?: number, options?: { directOnly?: boolean }) => Promise<HTMLImageElement | null> = loadCanvasImageSafe
+): Promise<HTMLImageElement | null> {
+  const candidates = buildCoverFallbackCandidates(undefined, urls);
+  for (const url of candidates) {
+    const loaded = await loader(url, timeoutMs, options);
+    if (loaded) return loaded;
+  }
+  return null;
+}
 
 /** Load a canvas-safe image, resolving indexed media and proxying remote covers. */
 export async function loadCanvasImageSafe(
   url?: string | null,
-  timeoutMs = 4000,
+  timeoutMs = 5000,
   options: { directOnly?: boolean } = {}
 ): Promise<HTMLImageElement | null> {
   if (!url?.trim()) return null;
@@ -51,6 +86,7 @@ function loadImage(src: string, timeoutMs: number, crossOrigin = false): Promise
     };
     const timer = setTimeout(() => finish(null), timeoutMs);
     if (crossOrigin && !src.startsWith('data:')) image.crossOrigin = 'anonymous';
+    image.referrerPolicy = 'no-referrer';
     image.onload = () => finish(image.naturalWidth && image.naturalHeight ? image : null);
     image.onerror = () => finish(null);
     image.src = src;
@@ -72,13 +108,20 @@ export function drawBroadsheet(
 
 export async function renderSessionShareCard(d: Card, options: RenderShareCardOptions = {}): Promise<Blob> {
   if(d.resultStatus!=='resolved') throw new Error('This session has no completed result to share.');
-  const cover=d.coverUrl?.trim(), table=d.tablePhotoUrl?.trim();
-  let photo=Boolean(table && (options.useTablePhoto || !cover));
-  const source=photo?table:cover, alt=photo?cover:table;
+  const coverCandidates = buildCoverFallbackCandidates(d.coverUrl, options.fallbackCoverUrls);
+  const table = d.tablePhotoUrl?.trim();
+  let photo = Boolean(table && (options.useTablePhoto || coverCandidates.length === 0));
   const loadPlate = async () => {
-    const first = await loadCanvasImageSafe(source);
-    if (first || !alt || alt === source) return first;
-    photo = !photo; return loadCanvasImageSafe(alt);
+    if (photo && table) {
+      const first = await loadCanvasImageSafe(table);
+      if (first || coverCandidates.length === 0) return first;
+      photo = false;
+      return loadFirstCanvasImageSafe(coverCandidates);
+    }
+    const first = await loadFirstCanvasImageSafe(coverCandidates);
+    if (first || !table) return first;
+    photo = true;
+    return loadCanvasImageSafe(table);
   };
   const portraits = new Map<string, Promise<HTMLImageElement | null>>();
   const loadCameos = () => Promise.all(getShareCardHonourees(d).map(async (p): Promise<Cameo> => {

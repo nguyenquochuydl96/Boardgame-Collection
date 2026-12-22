@@ -11,6 +11,7 @@ import { drawMagazine } from './shareCardMagazine';
 import { computeEditorialDensityTier, computeMatchVitals, fitCoverBox, partitionSharePlayers, resolveMagazineFocalY } from './shareCardEditorial';
 import { DOT_RADIUS, leaders } from './shareCardLedger';
 import { pressMasthead, TEXT, type, W, H } from './shareCardPrint';
+import { buildCoverFallbackCandidates, loadFirstCanvasImageSafe } from './shareCardRenderer';
 import { BoardGame, PlaySession, Player, GameLocation } from '../types';
 import {
   resolveGameScoringMode,
@@ -3904,6 +3905,20 @@ test('Vintage Letterpress Broadsheet Session Newspaper enforces flush top-to-bot
         assert.equal(drawnTexts.filter((t) => t.text === 'TABLE AVG').length, 1, `${cover.label}/${count}p: expected TABLE AVG cell`);
         assert.equal(drawnTexts.filter((t) => t.text === 'SPREAD').length, 1, `${cover.label}/${count}p: expected SPREAD cell`);
         assert.equal(drawnTexts.filter((t) => t.text === 'PLAY').length, 1, `${cover.label}/${count}p: expected PLAY cell`);
+        if (cover.img.naturalWidth >= cover.img.naturalHeight) {
+          const editionDetails = drawnTexts.find((t) => t.text === 'EDITION DETAILS');
+          assert.ok(editionDetails && editionDetails.x < 200, `${cover.label}/${count}p: square/landscape cover must render EDITION DETAILS on left`);
+        }
+        const ledgerDurationDup = drawnTexts.filter(
+          (t) => t.text === 'DURATION' && t.x >= 510 && t.y >= winnerPanel.y + winnerPanel.h && t.y <= runnersLabel.y
+        );
+        assert.equal(ledgerDurationDup.length, 0, `${cover.label}/${count}p: MATCH LEDGER must NOT repeat DURATION`);
+        if (count === 5) {
+          const lowScoreCell = drawnTexts.find(
+            (t) => t.text === 'LOW SCORE' && t.x >= 510 && t.y >= winnerPanel.y + winnerPanel.h && t.y <= runnersLabel.y
+          );
+          assert.ok(lowScoreCell, `${cover.label}/${count}p: 5p points MATCH LEDGER must render LOW SCORE`);
+        }
         if (count >= 6) {
           const rankNodes = drawnTexts.filter((t) => t.y >= 960 && /^\d{2}$/.test(t.text));
           assert.ok(rankNodes.some((n) => n.x < 540), `${cover.label}/${count}p: expected left runner column`);
@@ -3912,4 +3927,35 @@ test('Vintage Letterpress Broadsheet Session Newspaper enforces flush top-to-bot
       }
     }
   }
+});
+
+test('buildCoverFallbackCandidates & loadFirstCanvasImageSafe deduplicate and fall back from failed game.image to thumbnail', async () => {
+  const candidates = buildCoverFallbackCandidates('  https://cf.geekdo-images.com/parks-full.jpg  ', [
+    'https://cf.geekdo-images.com/parks-full.jpg',
+    '',
+    null,
+    '  https://cf.geekdo-images.com/parks-thumb.jpg ',
+    'https://cf.geekdo-images.com/parks-session-thumb.jpg',
+    'https://cf.geekdo-images.com/parks-thumb.jpg',
+  ]);
+  assert.deepEqual(candidates, [
+    'https://cf.geekdo-images.com/parks-full.jpg',
+    'https://cf.geekdo-images.com/parks-thumb.jpg',
+    'https://cf.geekdo-images.com/parks-session-thumb.jpg',
+  ]);
+
+  const attempted: string[] = [];
+  const fakeThumb = { naturalWidth: 300, naturalHeight: 300 } as HTMLImageElement;
+  const loaded = await loadFirstCanvasImageSafe(candidates, 5000, {}, async (url) => {
+    attempted.push(url ?? '');
+    return url === 'https://cf.geekdo-images.com/parks-thumb.jpg' ? fakeThumb : null;
+  });
+  assert.equal(loaded, fakeThumb);
+  assert.deepEqual(attempted, [
+    'https://cf.geekdo-images.com/parks-full.jpg',
+    'https://cf.geekdo-images.com/parks-thumb.jpg',
+  ]);
+
+  const miss = await loadFirstCanvasImageSafe(['', null, 'https://broken.example/a.jpg'], 5000, {}, async () => null);
+  assert.equal(miss, null);
 });
