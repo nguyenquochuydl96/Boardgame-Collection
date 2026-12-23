@@ -1437,9 +1437,17 @@ test('Vintage Letterpress Broadsheet Day Digest uses IM Fell English SC + uprigh
   assert.ok(c2.texts.some((t) => t.text === 'WINNERS TALLY'), '2-game day must render WINNERS TALLY');
   assert.ok(c2.texts.some((t) => t.text === 'GAME BREAKDOWN'), '2-game day must render GAME BREAKDOWN');
   assert.ok(c2.texts.some((t) => t.text === 'SESSION SUMMARY'), '1-title day must tag GAME BREAKDOWN as SESSION SUMMARY');
-  assert.ok(c2.texts.some((t) => t.text === 'ON THE RECORD'), '1-cover day must render ON THE RECORD box on right column');
-  const recBox2 = c2.fillRects.find((r) => r.color === '#E6DAC2' && r.x >= 580 && r.w >= 430);
-  assert.ok(recBox2 && 1244 - (recBox2.y + recBox2.h) <= 40, 'ON THE RECORD box must finish flush near footer');
+  assert.ok(c2.texts.some((t) => t.text === 'SESSION PACE'), '1-cover day must render non-repeating SESSION PACE box on right column');
+  assert.equal(c2.texts.some((t) => t.text === 'ON THE RECORD'), false, 'must replace ON THE RECORD with SESSION PACE');
+  for (const dupLabel of ['Location', 'Total Playtime', 'Unique Players']) {
+    assert.equal(
+      c2.texts.some((t) => t.text === dupLabel && t.x >= 580 && t.y >= 400),
+      false,
+      `right column must NOT repeat ${dupLabel}`
+    );
+  }
+  const paceBox2 = c2.fillRects.find((r) => r.color === '#E6DAC2' && r.x >= 580 && r.w >= 430);
+  assert.ok(paceBox2 && 1244 - (paceBox2.y + paceBox2.h) <= 40, 'SESSION PACE box must finish flush near footer');
 
   // 1c. 5-game / 2-title day (Parks & Brass, 475 mins total = 1h 35m avg pace, top score 155):
   //     GAME BREAKDOWN rows must anchor directly below the header divider (no ~90px void!)
@@ -1493,20 +1501,108 @@ test('Vintage Letterpress Broadsheet Day Digest uses IM Fell English SC + uprigh
   assert.ok(c5x2.texts.some((t) => t.text === '155 pts' && t.y > bdGameRows5x2[1].y), 'expected 155 pts top score value');
   assert.ok(c5x2.texts.some((t) => t.text === 'MVP WIN RATE' && t.y > bdGameRows5x2[1].y), 'expected MVP WIN RATE summary cell');
 
-  // 2. 9-game day (no note): anti-"+1 more" (9/0) and NO WINNERS TALLY / GAME BREAKDOWN
-  const data9 = buildDayDigestData('2026-12-19', mkDay(9), { players: PLAYERS, style: 'newspaper' });
+  // 2. 9-game / 4-title day (mismatched cover aspects: 0.72, 0.95, 1.00, 1.05):
+  //    - Uniform 2x2 crosshair grid (all 218px wide, equal height 228..256, aligned vertical seam)
+  //    - WINNERS TALLY rendered flush at bottom of left column (<= 32px gap under row 09)
+  //    - GAME BREAKDOWN rendered ONCE in right column with 3-cell summary strip (ZERO repeated Folio labels)
+  const nineFourTitles = [
+    makeSession('n9-1', 'g-far', 'Faraway', '2026-12-19', [
+      { playerId: 'p1', playerName: 'Hằng', score: 106, isWinner: true },
+      { playerId: 'p2', playerName: 'Huy', score: 88, isWinner: false },
+    ], { durationMinutes: 40, location: 'Lafam Café', createdAt: '2026-12-19T10:00:00Z' }),
+    makeSession('n9-2', 'g-far', 'Faraway', '2026-12-19', [
+      { playerId: 'p1', playerName: 'Hằng', score: 94, isWinner: true },
+      { playerId: 'p2', playerName: 'Huy', score: 79, isWinner: false },
+    ], { durationMinutes: 40, location: 'Lafam Café', createdAt: '2026-12-19T10:45:00Z' }),
+    makeSession('n9-3', 'g-far', 'Faraway', '2026-12-19', [
+      { playerId: 'p2', playerName: 'Huy', score: 91, isWinner: true },
+      { playerId: 'p1', playerName: 'Hằng', score: 82, isWinner: false },
+    ], { durationMinutes: 40, location: 'Lafam Café', createdAt: '2026-12-19T11:30:00Z' }),
+    makeSession('n9-4', 'g-evd', "Everdell: Collector's Edition", '2026-12-19', [
+      { playerId: 'p1', playerName: 'Hằng', score: 80, isWinner: true },
+      { playerId: 'p2', playerName: 'Huy', score: 71, isWinner: false },
+    ], { durationMinutes: 75, location: 'Lafam Café', createdAt: '2026-12-19T12:15:00Z' }),
+    makeSession('n9-5', 'g-evd', "Everdell: Collector's Edition", '2026-12-19', [
+      { playerId: 'p2', playerName: 'Huy', score: 76, isWinner: true },
+      { playerId: 'p1', playerName: 'Hằng', score: 72, isWinner: false },
+    ], { durationMinutes: 75, location: 'Lafam Café', createdAt: '2026-12-19T13:30:00Z' }),
+    makeSession('n9-6', 'g-evd', "Everdell: Collector's Edition", '2026-12-19', [
+      { playerId: 'p1', playerName: 'Hằng', score: 78, isWinner: true },
+      { playerId: 'p2', playerName: 'Huy', score: 69, isWinner: false },
+    ], { durationMinutes: 75, location: 'Lafam Café', createdAt: '2026-12-19T14:45:00Z' }),
+    makeSession('n9-7', 'g-brs', 'Brass: Birmingham', '2026-12-19', [
+      { playerId: 'p1', playerName: 'Hằng', score: 161, isWinner: true },
+      { playerId: 'p2', playerName: 'Huy', score: 145, isWinner: false },
+    ], { durationMinutes: 100, location: 'Lafam Café', createdAt: '2026-12-19T16:00:00Z' }),
+    makeSession('n9-8', 'g-brs', 'Brass: Birmingham', '2026-12-19', [
+      { playerId: 'p2', playerName: 'Huy', score: 152, isWinner: true },
+      { playerId: 'p1', playerName: 'Hằng', score: 138, isWinner: false },
+    ], { durationMinutes: 100, location: 'Lafam Café', createdAt: '2026-12-19T17:45:00Z' }),
+    makeSession('n9-9', 'g-ark', 'Ark Nova', '2026-12-19', [
+      { playerId: 'p2', playerName: 'Huy', score: 32, isWinner: true },
+      { playerId: 'p1', playerName: 'Hằng', score: 25, isWinner: false },
+    ], { durationMinutes: 60, location: 'Lafam Café', createdAt: '2026-12-19T19:30:00Z' }),
+  ];
+  const cover4Mixed = [
+    { gameName: 'Faraway', image: { naturalWidth: 720, naturalHeight: 1000 } as unknown as HTMLImageElement }, // 0.72
+    { gameName: 'Everdell', image: { naturalWidth: 950, naturalHeight: 1000 } as unknown as HTMLImageElement }, // 0.95
+    { gameName: 'Brass', image: { naturalWidth: 1000, naturalHeight: 1000 } as unknown as HTMLImageElement }, // 1.00
+    { gameName: 'Ark Nova', image: { naturalWidth: 1050, naturalHeight: 1000 } as unknown as HTMLImageElement }, // 1.05
+  ];
+  const data9 = buildDayDigestData('2026-12-19', nineFourTitles, { players: PLAYERS, style: 'newspaper' });
   assert.ok(data9);
   const c9 = mkCapturingCtx();
-  const m9 = drawDayDigest(c9.ctx, data9, { tablePhoto: null, covers: cover3Unsorted });
-  assert.deepEqual(c9.violations, [], '9-game violations');
+  const m9 = drawDayDigest(c9.ctx, data9, { tablePhoto: null, covers: cover4Mixed });
+  assert.deepEqual(c9.violations, [], '9-game/4-title violations');
   assert.equal(c9.fillColors.includes('#EAE3D5'), false);
-  assert.ok(m9.bottomY <= 1340);
+  assert.ok(m9.bottomY <= 1340, `9-game/4-title bottomY=${m9.bottomY} > 1340`);
   assert.equal(m9.displayedLineupCount, 9);
   assert.equal(m9.displayedOverflowCount, 0);
-  assert.equal(c9.texts.some((t) => t.text === 'WINNERS TALLY'), false, '9-game day must NOT render WINNERS TALLY');
-  assert.equal(c9.texts.some((t) => t.text === 'GAME BREAKDOWN'), false, '9-game day must NOT render GAME BREAKDOWN');
 
-  // 3. 12-game / 4-cover day: 8/4, no WINNERS TALLY, flush gallery, bottomY <= 1340
+  // Uniform 2x2 crosshair grid
+  assert.equal(c9.drawImageCalls.length, 4, 'expected 4 cover tiles');
+  for (const tile of c9.drawImageCalls) {
+    assert.equal(tile.argsLen, 9, 'every 2x2 tile must use drawNewsprintTonedImage (9-arg crop)');
+    assert.equal(tile.dw, 218, `expected tile width 218px, got ${tile.dw}`);
+    assert.ok(tile.dh >= 228 && tile.dh <= 256, `expected tile height 228..256px, got ${tile.dh}`);
+    assert.equal(tile.dh, c9.drawImageCalls[0].dh, 'all 4 tiles in 2x2 grid must share identical height');
+  }
+  assert.equal(c9.drawImageCalls[0].dx, c9.drawImageCalls[2].dx, 'left column tiles must share x');
+  assert.equal(c9.drawImageCalls[1].dx, c9.drawImageCalls[3].dx, 'right column tiles must share x');
+
+  // Left column WINNERS TALLY flush near footer, <= 32px below row 09
+  const tallyHeader9 = c9.texts.find((t) => t.text === 'WINNERS TALLY');
+  assert.ok(tallyHeader9 && tallyHeader9.x < 100, '9-game day must render WINNERS TALLY in left column');
+  const tallyBox9 = c9.fillRects.find((r) => r.color === '#E6DAC2' && r.x < 100 && r.w >= 490);
+  assert.ok(tallyBox9 && 1244 - (tallyBox9.y + tallyBox9.h) <= 40, '9-game WINNERS TALLY must finish flush near footer');
+  const row08 = c9.texts.find((t) => t.text === '08' && t.x < 100);
+  const row09 = c9.texts.find((t) => t.text === '09' && t.x < 100);
+  assert.ok(row08 && row09, 'expected lineup rows 08 and 09');
+  const row09SlotH = row09.y - row08.y;
+  const row09SlotBottom = row09.y + row09.h / 2 + row09SlotH / 2;
+  const gapAfterRow09 = tallyBox9.y - row09SlotBottom;
+  assert.ok(gapAfterRow09 >= 14 && gapAfterRow09 <= 32, `slot gap below row 09 (${Math.round(gapAfterRow09)}px) must be 14..32px`);
+  assert.ok(tallyBox9.y - (row09.y + row09.h) <= 44, `glyph gap below row 09 (${Math.round(tallyBox9.y - (row09.y + row09.h))}px) must stay tight`);
+
+  // Right column GAME BREAKDOWN once + summary strip + zero Folio duplicates
+  const bdHeaders9 = c9.texts.filter((t) => t.text === 'GAME BREAKDOWN');
+  assert.equal(bdHeaders9.length, 1, 'GAME BREAKDOWN must render exactly once');
+  assert.ok(bdHeaders9[0].x >= 580, '9-game/4-title GAME BREAKDOWN must sit in right column');
+  const bdBox9 = c9.fillRects.find((r) => r.color === '#E6DAC2' && r.x >= 580 && r.w >= 430);
+  assert.ok(bdBox9 && 1244 - (bdBox9.y + bdBox9.h) <= 40, 'right GAME BREAKDOWN must finish flush near footer');
+  assert.ok(c9.texts.some((t) => t.text === 'AVG PACE' && t.x >= 580), 'expected AVG PACE in right GAME BREAKDOWN');
+  assert.ok(c9.texts.some((t) => t.text === 'TOP SCORE' && t.x >= 580), 'expected TOP SCORE in right GAME BREAKDOWN');
+  assert.ok(c9.texts.some((t) => t.text === '161 pts' && t.x >= 580), 'expected 161 pts top score in right GAME BREAKDOWN');
+  assert.ok(c9.texts.some((t) => t.text === 'MVP RATE' && t.x >= 580), 'expected MVP RATE in right GAME BREAKDOWN');
+  for (const dupLabel of ['Location', 'Total Playtime', 'Unique Players', 'ON THE RECORD']) {
+    assert.equal(
+      c9.texts.some((t) => t.text === dupLabel && t.x >= 580 && t.y >= 400),
+      false,
+      `9-game right column must NOT render duplicate label ${dupLabel}`
+    );
+  }
+
+  // 3. 12-game / 4-cover day: 8/4, uniform 2x2 grid, WINNERS TALLY on left, GAME BREAKDOWN once on right, bottomY <= 1340
   const data12 = buildDayDigestData('2026-12-19', mkDay(12), { players: PLAYERS, style: 'newspaper' });
   assert.ok(data12);
   const c12 = mkCapturingCtx();
@@ -1517,8 +1613,13 @@ test('Vintage Letterpress Broadsheet Day Digest uses IM Fell English SC + uprigh
   assert.ok(m12.bottomY <= 1340);
   assert.equal(m12.displayedLineupCount, 8);
   assert.equal(m12.displayedOverflowCount, 4);
-  assert.equal(c12.texts.some((t) => t.text === 'WINNERS TALLY'), false, '12-game day must NOT render WINNERS TALLY');
+  assert.ok(c12.texts.some((t) => t.text === 'WINNERS TALLY' && t.x < 100), '12-game day must render WINNERS TALLY on left');
+  const bdHeaders12 = c12.texts.filter((t) => t.text === 'GAME BREAKDOWN');
+  assert.equal(bdHeaders12.length, 1, '12-game day must render GAME BREAKDOWN exactly once');
+  assert.ok(bdHeaders12[0].x >= 580, '12-game day GAME BREAKDOWN must sit on right column');
   for (const call of c12.drawImageCalls) {
     assert.equal(call.argsLen, 9);
+    assert.equal(call.dw, 218);
+    assert.equal(call.dh, c12.drawImageCalls[0].dh);
   }
 });
