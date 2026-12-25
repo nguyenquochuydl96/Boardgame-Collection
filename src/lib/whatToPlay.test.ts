@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { BoardGame, Player, PlaySession } from '../types';
 import {
+  applySmartDefaultGates,
+  buildCrewHabitProfile,
   buildWeightedVetoPool,
   computeCrewTasteProfile,
   computeGameMetrics,
@@ -176,10 +178,11 @@ test('Crew Taste strongly suppresses rarely played Light/Party fillers (Skull/St
     vibeFilter: 'all',
     freshnessFilter: 'smart',
     nowDate: now,
+    applySmartGates: false,
   });
   const byId = new Map(scoredAll.map((s) => [s.game.id, s]));
 
-  // Brass (40d ago), Dune (45d ago), Parks (37d ago) MUST crush Skull, Startups, and Scout
+  // Brass (40d ago), Dune (45d ago), Parks (37d ago) MUST crush Skull, Startups, and Scout in soft weight
   assert.ok(byId.get('g-brass')!.weight > byId.get('g-skull')!.weight * 10);
   assert.ok(byId.get('g-parks')!.weight > byId.get('g-startups')!.weight * 10);
   assert.ok(byId.get('g-dune')!.weight > byId.get('g-scout')!.weight * 10);
@@ -188,6 +191,19 @@ test('Crew Taste strongly suppresses rarely played Light/Party fillers (Skull/St
   assert.ok(byId.get('g-barrage')!.weight > byId.get('g-startups')!.weight * 6);
   assert.equal(byId.get('g-barrage')!.reasonTag, 'Unplayed · Matches crew vibe');
   assert.equal(byId.get('g-startups')!.reasonTag, 'Shelf of Shame');
+
+  // With default Smart Hard Gates ON, Skull/Startups/Scout are completely excluded (0% chance!)
+  const gatedScored = scoreWhatToPlayCandidates(allGames, allGames, sessions, players, metrics, {
+    vibeFilter: 'all',
+    freshnessFilter: 'smart',
+    nowDate: now,
+  });
+  const gatedIds = new Set(gatedScored.map((s) => s.game.id));
+  assert.equal(gatedIds.has('g-skull'), false);
+  assert.equal(gatedIds.has('g-startups'), false);
+  assert.equal(gatedIds.has('g-scout'), false);
+  assert.equal(gatedIds.has('g-brass'), true);
+  assert.equal(gatedIds.has('g-barrage'), true);
 
   // When user explicitly picks vibeFilter = 'light', Skull/Startups/Scout are NOT suppressed and appear cleanly
   const lightFiltered = filterWhatToPlayGames(allGames, { shelfOnly: true, vibeFilter: 'light' });
@@ -200,6 +216,7 @@ test('Crew Taste strongly suppresses rarely played Light/Party fillers (Skull/St
     freshnessFilter: 'smart',
     nowDate: now,
   });
+  assert.equal(scoredLight.length, 3);
   const skullUnpenalized = scoredLight.find((s) => s.game.id === 'g-skull')!;
   assert.ok(skullUnpenalized.weight > byId.get('g-skull')!.weight * 4);
 });
@@ -379,4 +396,167 @@ test('Public Snapshot parity: getGameVibe classifies coop/light/heavy/mid withou
   const consensusText = formatWhatToPlayShareText(scored[0], { isConsensus: true });
   assert.match(pickText, /^🎲 Tonight's pick: Forest Shuffle \(2–5p · 60m\)/);
   assert.match(consensusText, /^🏆 Table consensus: Forest Shuffle \(2–5p · 60m\)/);
+});
+
+test('Spirit Island always classifies as coop even without scoringMode or tags (Public Snapshot parity)', () => {
+  const spiritEmpty = mkGame({
+    id: 'g-spirit',
+    name: 'Spirit Island',
+    playingTime: 120,
+    scoringMode: undefined,
+    tags: undefined,
+    description: '',
+  });
+  const sailEmpty = mkGame({
+    id: 'g-sail',
+    name: 'Sail',
+    playingTime: 20,
+    minPlayers: 2,
+    maxPlayers: 2,
+    scoringMode: undefined,
+    tags: undefined,
+  });
+  const theCrewEmpty = mkGame({
+    id: 'g-crew',
+    name: 'The Crew: Mission Deep Sea',
+    playingTime: 20,
+    scoringMode: undefined,
+    tags: ['Trick-Taking'],
+  });
+  assert.equal(getGameVibe(spiritEmpty), 'coop');
+  assert.equal(getGameVibe(sailEmpty), 'coop');
+  assert.equal(getGameVibe(theCrewEmpty), 'coop');
+});
+
+test('Smart Default Hard Gates: 3-4P/5P Mid-Heavy crew excludes 100% of 2P-only & light/small games by default, re-enables on explicit filters, respects 2P/party crews, and falls back safely', () => {
+  const brass = mkGame({ id: 'g-brass', name: 'Brass: Birmingham', minPlayers: 2, maxPlayers: 4, playingTime: 120 });
+  const dune = mkGame({ id: 'g-dune', name: 'Dune: Imperium', minPlayers: 1, maxPlayers: 4, playingTime: 110 });
+  const forest = mkGame({ id: 'g-forest', name: 'Forest Shuffle', minPlayers: 2, maxPlayers: 5, playingTime: 60 });
+  const everdellDuo = mkGame({ id: 'g-duo', name: 'Everdell Duo', minPlayers: 1, maxPlayers: 2, playingTime: 45 });
+  const splendorDuel = mkGame({ id: 'g-splendor-duel', name: 'Splendor Duel', minPlayers: 2, maxPlayers: 2, playingTime: 30 });
+  const compile = mkGame({ id: 'g-compile', name: 'Compile', minPlayers: 2, maxPlayers: 2, playingTime: 25 });
+  const skull = mkGame({ id: 'g-skull', name: 'Skull', minPlayers: 3, maxPlayers: 6, playingTime: 20 });
+  const startups = mkGame({ id: 'g-startups', name: 'Startups', minPlayers: 3, maxPlayers: 7, playingTime: 20 });
+  const scout = mkGame({ id: 'g-scout', name: 'Scout', minPlayers: 2, maxPlayers: 5, playingTime: 20 });
+  const flip7 = mkGame({ id: 'g-flip7', name: 'Flip 7', minPlayers: 3, maxPlayers: 8, playingTime: 20 });
+
+  const catalog = [brass, dune, forest, everdellDuo, splendorDuel, compile, skull, startups, scout, flip7];
+  const players = [
+    mkPlayer({ id: 'p1', name: 'Heo' }),
+    mkPlayer({ id: 'p2', name: 'Hằng' }),
+    mkPlayer({ id: 'p3', name: 'Huy' }),
+    mkPlayer({ id: 'p4', name: 'Lộc' }),
+    mkPlayer({ id: 'p5', name: 'Quyên' }),
+  ];
+
+  // 1. Typical 3–4P (occasionally 5P) Mid/Heavy crew (10 sessions: 4x 3P, 4x 4P, 2x 5P; 1x 20m Flip 7)
+  const crewSessions: PlaySession[] = [
+    mkSession('c1', 'g-brass', 'Brass: Birmingham', '2026-11-01', ['p1', 'p2', 'p3'], { durationMinutes: 120 }),
+    mkSession('c2', 'g-brass', 'Brass: Birmingham', '2026-11-05', ['p1', 'p2', 'p3', 'p4'], { durationMinutes: 130 }),
+    mkSession('c3', 'g-dune', 'Dune: Imperium', '2026-11-10', ['p1', 'p2', 'p3'], { durationMinutes: 110 }),
+    mkSession('c4', 'g-dune', 'Dune: Imperium', '2026-11-12', ['p1', 'p2', 'p3', 'p4'], { durationMinutes: 115 }),
+    mkSession('c5', 'g-forest', 'Forest Shuffle', '2026-11-15', ['p1', 'p2', 'p3', 'p4', 'p5'], { durationMinutes: 60 }),
+    mkSession('c6', 'g-forest', 'Forest Shuffle', '2026-11-18', ['p1', 'p2', 'p3'], { durationMinutes: 55 }),
+    mkSession('c7', 'g-brass', 'Brass: Birmingham', '2026-11-20', ['p1', 'p2', 'p3', 'p4'], { durationMinutes: 120 }),
+    mkSession('c8', 'g-dune', 'Dune: Imperium', '2026-11-22', ['p1', 'p2', 'p3'], { durationMinutes: 105 }),
+    mkSession('c9', 'g-forest', 'Forest Shuffle', '2026-11-25', ['p1', 'p2', 'p3', 'p4', 'p5'], { durationMinutes: 65 }),
+    mkSession('c10', 'g-flip7', 'Flip 7', '2026-11-26', ['p1', 'p2', 'p3', 'p4'], { durationMinutes: 20 }),
+  ];
+
+  const habit = buildCrewHabitProfile(catalog, crewSessions);
+  assert.equal(habit.shouldExcludeTwoPlayerOnly, true);
+  assert.equal(habit.shouldExcludeLightByDefault, true);
+  assert.equal(habit.typicalRangeLabel, '3–5P');
+  assert.ok(habit.lightTimeShare < 0.05);
+
+  const metrics = computeGameMetrics(catalog, crewSessions, '2026-12-25');
+  const defaultGated = applySmartDefaultGates(catalog, habit, {
+    freshnessFilter: 'smart',
+    playerCountFilter: 'any',
+    durationFilter: 'any',
+    vibeFilter: 'all',
+  });
+  assert.equal(defaultGated.appliedSmartGates.excludedTwoPlayerOnly, true);
+  assert.equal(defaultGated.appliedSmartGates.excludedLightParty, true);
+  assert.equal(defaultGated.appliedSmartGates.typicalRangeLabel, '3–5P');
+
+  const defaultScored = scoreWhatToPlayCandidates(catalog, catalog, crewSessions, players, metrics, {
+    freshnessFilter: 'smart',
+    playerCountFilter: 'any',
+    durationFilter: 'any',
+    vibeFilter: 'all',
+    nowDate: '2026-12-25',
+  });
+  const defaultIds = defaultScored.map((s) => s.game.id).sort();
+  assert.deepEqual(defaultIds, ['g-brass', 'g-dune', 'g-forest']);
+  for (const forbiddenId of ['g-duo', 'g-splendor-duel', 'g-compile', 'g-skull', 'g-startups', 'g-scout', 'g-flip7']) {
+    assert.equal(defaultIds.includes(forbiddenId), false, `${forbiddenId} must have 0% appearance in Crew Mix default`);
+  }
+
+  // 2. Explicit filters immediately unlock 2P-only and Light/Quick games
+  const explicit2P = scoreWhatToPlayCandidates(
+    filterWhatToPlayGames(catalog, { shelfOnly: true, playerCountFilter: '2' }),
+    catalog,
+    crewSessions,
+    players,
+    metrics,
+    { freshnessFilter: 'smart', playerCountFilter: '2', nowDate: '2026-12-25' }
+  ).map((s) => s.game.id);
+  assert.ok(explicit2P.includes('g-duo'), '2P filter must unlock Everdell Duo');
+  assert.equal(explicit2P.includes('g-scout'), false, 'Light gate still active when only 2P is picked');
+
+  const twoCrewSelected = applySmartDefaultGates(catalog, habit, {
+    freshnessFilter: 'smart',
+    playerCountFilter: 'any',
+    selectedPlayerIds: ['p1', 'p2'],
+  });
+  assert.equal(twoCrewSelected.appliedSmartGates.excludedTwoPlayerOnly, false);
+  assert.ok(twoCrewSelected.games.some((g) => g.id === 'g-duo'), "Who's Playing with 2 players unlocks 2P-only games");
+
+  const explicitLight = scoreWhatToPlayCandidates(
+    filterWhatToPlayGames(catalog, { shelfOnly: true, vibeFilter: 'light' }),
+    catalog,
+    crewSessions,
+    players,
+    metrics,
+    { freshnessFilter: 'smart', vibeFilter: 'light', nowDate: '2026-12-25' }
+  ).map((s) => s.game.id);
+  assert.ok(explicitLight.includes('g-skull') && explicitLight.includes('g-startups') && explicitLight.includes('g-scout'));
+
+  const explicitQuick = scoreWhatToPlayCandidates(
+    filterWhatToPlayGames(catalog, { shelfOnly: true, durationFilter: 'quick' }),
+    catalog,
+    crewSessions,
+    players,
+    metrics,
+    { freshnessFilter: 'smart', durationFilter: 'quick', nowDate: '2026-12-25' }
+  ).map((s) => s.game.id);
+  assert.ok(explicitQuick.includes('g-skull') && explicitQuick.includes('g-flip7'));
+
+  // 3. Dedicated 2P / Party crew: gates MUST NOT mis-exclude their games
+  const twoPlayerPartySessions: PlaySession[] = [
+    mkSession('tp1', 'g-duo', 'Everdell Duo', '2026-11-01', ['p1', 'p2'], { durationMinutes: 45 }),
+    mkSession('tp2', 'g-splendor-duel', 'Splendor Duel', '2026-11-05', ['p1', 'p2'], { durationMinutes: 30 }),
+    mkSession('tp3', 'g-compile', 'Compile', '2026-11-10', ['p1', 'p2'], { durationMinutes: 25 }),
+    mkSession('tp4', 'g-scout', 'Scout', '2026-11-12', ['p1', 'p2', 'p3'], { durationMinutes: 20 }),
+    mkSession('tp5', 'g-skull', 'Skull', '2026-11-15', ['p1', 'p2', 'p3', 'p4'], { durationMinutes: 25 }),
+    mkSession('tp6', 'g-flip7', 'Flip 7', '2026-11-18', ['p1', 'p2', 'p3'], { durationMinutes: 20 }),
+  ];
+  const partyHabit = buildCrewHabitProfile(catalog, twoPlayerPartySessions);
+  assert.equal(partyHabit.shouldExcludeTwoPlayerOnly, false, '50% 2P crew must NOT exclude 2P-only games');
+  assert.equal(partyHabit.shouldExcludeLightByDefault, false, 'majority light-time crew must NOT exclude light games');
+
+  // 4. Safe fallback: shelf containing ONLY 2P/party games must never return empty
+  const onlySmallAnd2P = [everdellDuo, splendorDuel, compile, skull];
+  const fallbackSmall = applySmartDefaultGates(onlySmallAnd2P, habit, { freshnessFilter: 'smart' });
+  assert.ok(fallbackSmall.games.length > 0, 'must relax Light gate to avoid empty pool');
+  assert.equal(fallbackSmall.appliedSmartGates.excludedLightParty, false);
+  assert.equal(fallbackSmall.appliedSmartGates.excludedTwoPlayerOnly, true);
+  assert.deepEqual(fallbackSmall.games.map((g) => g.id), ['g-skull']);
+
+  const only2P = [everdellDuo, splendorDuel, compile];
+  const fallback2P = applySmartDefaultGates(only2P, habit, { freshnessFilter: 'smart' });
+  assert.equal(fallback2P.games.length, 3, 'must relax both gates when shelf only has 2P-only games');
+  assert.equal(fallback2P.appliedSmartGates.excludedTwoPlayerOnly, false);
+  assert.equal(fallback2P.appliedSmartGates.excludedLightParty, false);
 });

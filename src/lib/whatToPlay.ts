@@ -52,10 +52,13 @@ export interface WhatToPlayFilterOptions {
   durationFilter?: DurationFilter | LegacyDurationFilter;
   vibeFilter?: VibeFilter;
   freshnessFilter?: FreshnessFilter;
+  selectedPlayerIds?: readonly string[];
   /** @deprecated Legacy alias retained for countDustyGames / older unit tests. */
   dustyOnly?: boolean;
   gameMetricsMap?: Record<string, GamePlayMetricsLike>;
   vibeMap?: Record<string, GameVibe>;
+  /** Optional crew habit profile; when supplied in 'smart' freshness mode, applies Smart Default Hard Gates. */
+  habitProfile?: CrewHabitProfile;
 }
 
 export interface CrewTasteProfile {
@@ -65,13 +68,41 @@ export interface CrewTasteProfile {
   totalSamplePlays: number;
 }
 
+export interface CrewHabitProfile {
+  totalSamplePlays: number;
+  playerCountShares: Record<number, number>;
+  twoPlayerOrLessShare: number;
+  typicalMinPlayers: number | null;
+  typicalMaxPlayers: number | null;
+  typicalRangeLabel: string | null;
+  lightTimeShare: number;
+  shouldExcludeTwoPlayerOnly: boolean;
+  shouldExcludeLightByDefault: boolean;
+}
+
+export interface AppliedSmartGates {
+  excludedTwoPlayerOnly: boolean;
+  excludedLightParty: boolean;
+  typicalRangeLabel: string | null;
+}
+
+export interface SmartGateResult {
+  games: BoardGame[];
+  appliedSmartGates: AppliedSmartGates;
+}
+
 export interface ScoreWhatToPlayOptions {
   selectedPlayerIds?: readonly string[];
+  playerCountFilter?: PlayerCountFilter;
+  durationFilter?: DurationFilter | LegacyDurationFilter;
   vibeFilter?: VibeFilter;
   freshnessFilter?: FreshnessFilter;
   nowDate?: Date | string;
   vibeMap?: Record<string, GameVibe>;
   tasteProfile?: CrewTasteProfile;
+  habitProfile?: CrewHabitProfile;
+  /** Default true when freshnessFilter === 'smart': automatically applies crew-habit Smart Hard Gates. */
+  applySmartGates?: boolean;
 }
 
 export interface ScoredGameCandidate {
@@ -108,18 +139,21 @@ export const VIBE_CONFIG: Record<GameVibe, { label: string; shortLabel: string; 
   },
 };
 
+const COOP_NAME_RE =
+  /\b(spirit island|stardew valley|slay the spire|keep the heroes out|sail|pandemic|the crew|hanabi|sky team|gloomhaven|paleo)\b/i;
+const COOP_TAG_RE = /co-?op|co-?operative/i;
+const COOP_TEXT_RE = /\bco-?op(?:erative)?\b/i;
+
 const LIGHT_NAME_RE =
-  /\b(skull|scout|startups|flip 7|love letter|durian|maskmen|deep sea adventure|waka tanka|codenames|saboteur|secret hitler|dokojong|sea salt|pixies)\b/i;
-const LIGHT_TAG_RE = /party|bluff|filler|quick|social deduction|push your luck|card game|casual/i;
+  /\b(skull|scout|startups|flip 7|love letter|durian|maskmen|deep sea adventure|waka tanka|codenames|saboteur|secret hitler|dokojong|sea salt|pixies|phase 10)\b/i;
+const LIGHT_TAG_RE =
+  /party|bluff|filler|quick|social deduction|push your luck|card game|casual|micro|trick-?taking/i;
 const LIGHT_DESC_RE = /party game|filler\b|quick card/i;
 
 const HEAVY_NAME_RE =
-  /\b(brass|ark nova|tiletum|darwin|great western trail|dune:\s*imperium|spirit island|yokohama|scythe|burgundy|barrage|gaia project|terra mystica)\b/i;
+  /\b(brass|ark nova|tiletum|darwin|great western trail|dune:\s*imperium|yokohama|scythe|burgundy|barrage|gaia project|terra mystica)\b/i;
 const HEAVY_TAG_RE = /heavy|economic|euro/i;
 const HEAVY_DESC_RE = /\b(heavy|economic|euro)\b/i;
-
-const COOP_TAG_RE = /co-?op|co-?operative/i;
-const COOP_TEXT_RE = /\bco-?op(?:erative)?\b/i;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
@@ -187,11 +221,12 @@ export function getGameVibe(game: BoardGame): GameVibe {
   const name = game.name || '';
   const desc = game.description || '';
 
-  // 1. Co-op (check explicit game.scoringMode FIRST!)
+  // 1. Co-op (check explicit game.scoringMode & known co-op titles FIRST!)
   if (
     game.scoringMode === 'coop' ||
     legacyCoop ||
     template.isCoop === true ||
+    COOP_NAME_RE.test(name) ||
     tags.some((t) => COOP_TAG_RE.test(t)) ||
     COOP_TEXT_RE.test(`${name} ${desc}`)
   ) {
@@ -391,13 +426,15 @@ export function filterWhatToPlayGames(
     durationFilter = 'any',
     vibeFilter = 'all',
     freshnessFilter,
+    selectedPlayerIds,
     dustyOnly = false,
     gameMetricsMap,
     vibeMap,
+    habitProfile,
   } = options;
   const normalizedDuration = normalizeDurationFilter(durationFilter);
 
-  return allGames.filter((g) => {
+  const filtered = allGames.filter((g) => {
     // 1. Ownership / Shelf availability
     if (isOwnedOnly) {
       const isOwned = g.status === 'own' || (g.status as string) === 'owned';
@@ -465,6 +502,19 @@ export function filterWhatToPlayGames(
 
     return true;
   });
+
+  if (habitProfile && (freshnessFilter ?? 'smart') === 'smart' && !dustyOnly) {
+    return applySmartDefaultGates(filtered, habitProfile, {
+      freshnessFilter: freshnessFilter ?? 'smart',
+      playerCountFilter,
+      durationFilter: normalizedDuration,
+      vibeFilter,
+      selectedPlayerIds,
+      vibeMap,
+    }).games;
+  }
+
+  return filtered;
 }
 
 /**
@@ -621,6 +671,232 @@ export function computeCrewTasteProfile(
   };
 }
 
+/**
+ * Learns crew table-size & game-scale habits from completed session history:
+ * - `twoPlayerOrLessShare` & `typicalRangeLabel` (e.g. "3–5P")
+ * - `lightTimeShare` using ACTUAL minutes played (not sqrt or raw play counts)
+ */
+export function buildCrewHabitProfile(
+  allGames: readonly BoardGame[],
+  completedSessions: readonly PlaySession[],
+  vibeMap?: Record<string, GameVibe>,
+  selectedPlayerIds: readonly string[] = []
+): CrewHabitProfile {
+  const validSessions = getCompletedWhatToPlaySessions(completedSessions);
+  const gamesById = new Map(allGames.map((g) => [g.id, g]));
+  const selectedSet = new Set(selectedPlayerIds.filter(Boolean));
+
+  let sample = validSessions;
+  if (selectedSet.size > 0) {
+    const minOverlap = Math.min(2, selectedSet.size);
+    const strong: PlaySession[] = [];
+    const anyMatch: PlaySession[] = [];
+    for (const s of validSessions) {
+      if (!Array.isArray(s.players)) continue;
+      let overlap = 0;
+      const seen = new Set<string>();
+      for (const p of s.players) {
+        if (p?.playerId && selectedSet.has(p.playerId) && !seen.has(p.playerId)) {
+          seen.add(p.playerId);
+          overlap += 1;
+        }
+      }
+      if (overlap >= minOverlap) strong.push(s);
+      if (overlap >= 1) anyMatch.push(s);
+    }
+    const crewSubset = strong.length >= 3 ? strong : anyMatch;
+    if (crewSubset.length >= 3) {
+      sample = crewSubset;
+    }
+  }
+
+  const countByPlayers: Record<number, number> = {};
+  let sessionsWithPlayers = 0;
+  let twoOrLessCount = 0;
+  let totalMinutes = 0;
+  let lightMinutes = 0;
+
+  for (const s of sample) {
+    const pCount = Array.isArray(s.players) ? s.players.length : 0;
+    if (pCount >= 1) {
+      countByPlayers[pCount] = (countByPlayers[pCount] ?? 0) + 1;
+      sessionsWithPlayers += 1;
+      if (pCount <= 2) twoOrLessCount += 1;
+    }
+
+    const g = s.gameId ? gamesById.get(s.gameId) : undefined;
+    const minutes = Math.max(1, s.durationMinutes || g?.playingTime || 45);
+    const vibe: GameVibe = g
+      ? vibeMap?.[g.id] ?? getGameVibe(g)
+      : getGameVibe({
+          id: s.gameId || s.id,
+          name: s.gameName || '',
+          thumbnail: '',
+          image: '',
+          description: '',
+          minPlayers: 1,
+          maxPlayers: 4,
+          playingTime: minutes,
+          yearPublished: 2020,
+          status: 'own',
+          scoringMode: s.scoringMode ?? (s.isCoop ? 'coop' : undefined),
+          addedDate: '',
+        });
+
+    const isLightSession =
+      vibe === 'light' ||
+      (g ? typeof g.playingTime === 'number' && g.playingTime > 0 && g.playingTime <= 30 : minutes <= 30);
+
+    totalMinutes += minutes;
+    if (isLightSession) lightMinutes += minutes;
+  }
+
+  const playerCountShares: Record<number, number> = {};
+  if (sessionsWithPlayers > 0) {
+    for (const [k, v] of Object.entries(countByPlayers)) {
+      playerCountShares[Number(k)] = v / sessionsWithPlayers;
+    }
+  }
+
+  const twoPlayerOrLessShare = sessionsWithPlayers > 0 ? twoOrLessCount / sessionsWithPlayers : 0;
+  const shouldExcludeTwoPlayerOnly = sessionsWithPlayers >= 5 && twoPlayerOrLessShare < 0.30;
+
+  const frequentCounts = Object.entries(playerCountShares)
+    .filter(([, share]) => share >= 0.12)
+    .map(([cnt]) => Number(cnt))
+    .sort((a, b) => a - b);
+
+  let typicalMinPlayers: number | null = null;
+  let typicalMaxPlayers: number | null = null;
+  if (frequentCounts.length > 0) {
+    typicalMinPlayers = frequentCounts[0];
+    typicalMaxPlayers = frequentCounts[frequentCounts.length - 1];
+  } else if (shouldExcludeTwoPlayerOnly) {
+    typicalMinPlayers = 3;
+    typicalMaxPlayers = 5;
+  }
+
+  const typicalRangeLabel =
+    typicalMinPlayers !== null && typicalMaxPlayers !== null
+      ? typicalMinPlayers === typicalMaxPlayers
+        ? `${typicalMinPlayers}P`
+        : `${typicalMinPlayers}–${typicalMaxPlayers}P`
+      : null;
+
+  const lightTimeShare = totalMinutes > 0 ? lightMinutes / totalMinutes : 0;
+  const shouldExcludeLightByDefault = sample.length >= 5 && lightTimeShare < 0.35;
+
+  return {
+    totalSamplePlays: sample.length,
+    playerCountShares,
+    twoPlayerOrLessShare,
+    typicalMinPlayers,
+    typicalMaxPlayers,
+    typicalRangeLabel,
+    lightTimeShare,
+    shouldExcludeTwoPlayerOnly,
+    shouldExcludeLightByDefault,
+  };
+}
+
+function isTwoPlayerOnlyGame(game: BoardGame): boolean {
+  return typeof game.maxPlayers === 'number' && game.maxPlayers > 0 && game.maxPlayers <= 2;
+}
+
+function isLightOrSmallGame(game: BoardGame, vibeMap?: Record<string, GameVibe>): boolean {
+  const vibe = vibeMap?.[game.id] ?? getGameVibe(game);
+  if (vibe === 'light') return true;
+  return typeof game.playingTime === 'number' && game.playingTime > 0 && game.playingTime <= 30;
+}
+
+/**
+ * Applies Smart Default Hard Gates (2P-only exclusion + Light/small party exclusion) ONLY in
+ * 'smart' freshness mode when the user has not explicitly requested 2P / Light / <30m filters.
+ * Automatically relaxes Gate 2 then Gate 1 so a non-empty shelf never returns 0 candidates.
+ */
+export function applySmartDefaultGates(
+  candidates: readonly BoardGame[],
+  habit: CrewHabitProfile,
+  options: {
+    freshnessFilter?: FreshnessFilter;
+    playerCountFilter?: PlayerCountFilter;
+    durationFilter?: DurationFilter | LegacyDurationFilter;
+    vibeFilter?: VibeFilter;
+    selectedPlayerIds?: readonly string[];
+    vibeMap?: Record<string, GameVibe>;
+  } = {}
+): SmartGateResult {
+  const freshnessFilter = options.freshnessFilter ?? 'smart';
+  const playerCountFilter = options.playerCountFilter ?? 'any';
+  const normalizedDuration = normalizeDurationFilter(options.durationFilter);
+  const vibeFilter = options.vibeFilter ?? 'all';
+  const selectedCount = (options.selectedPlayerIds ?? []).filter(Boolean).length;
+
+  if (freshnessFilter !== 'smart' || candidates.length === 0) {
+    return {
+      games: [...candidates],
+      appliedSmartGates: {
+        excludedTwoPlayerOnly: false,
+        excludedLightParty: false,
+        typicalRangeLabel: null,
+      },
+    };
+  }
+
+  const wantGate1 =
+    habit.shouldExcludeTwoPlayerOnly &&
+    playerCountFilter === 'any' &&
+    (selectedCount === 0 || selectedCount >= 3);
+  const wantGate2 =
+    habit.shouldExcludeLightByDefault &&
+    vibeFilter === 'all' &&
+    normalizedDuration === 'any';
+
+  if (!wantGate1 && !wantGate2) {
+    return {
+      games: [...candidates],
+      appliedSmartGates: {
+        excludedTwoPlayerOnly: false,
+        excludedLightParty: false,
+        typicalRangeLabel: null,
+      },
+    };
+  }
+
+  const filterWith = (gate1: boolean, gate2: boolean): BoardGame[] =>
+    candidates.filter((g) => {
+      if (gate1 && isTwoPlayerOnlyGame(g)) return false;
+      if (gate2 && isLightOrSmallGame(g, options.vibeMap)) return false;
+      return true;
+    });
+
+  // 1. Try both requested gates
+  let result = filterWith(wantGate1, wantGate2);
+  let activeGate1 = wantGate1;
+  let activeGate2 = wantGate2;
+
+  // 2. Safe fallback: relax Gate 2 (Light/Party) first if empty
+  if (result.length === 0 && activeGate2) {
+    activeGate2 = false;
+    result = filterWith(activeGate1, false);
+  }
+
+  // 3. Safe fallback: relax Gate 1 (2P-only) if still empty
+  if (result.length === 0 && activeGate1) {
+    activeGate1 = false;
+    result = [...candidates];
+  }
+
+  return {
+    games: result,
+    appliedSmartGates: {
+      excludedTwoPlayerOnly: activeGate1,
+      excludedLightParty: activeGate2,
+      typicalRangeLabel: activeGate1 ? habit.typicalRangeLabel : null,
+    },
+  };
+}
+
 function buildReasonTag(params: {
   game: BoardGame;
   metrics: GamePlayMetrics;
@@ -680,8 +956,11 @@ export function scoreWhatToPlayCandidates(
   options: ScoreWhatToPlayOptions = {}
 ): ScoredGameCandidate[] {
   const selectedPlayerIds = (options.selectedPlayerIds ?? []).filter(Boolean);
+  const playerCountFilter = options.playerCountFilter ?? 'any';
+  const durationFilter = options.durationFilter ?? 'any';
   const vibeFilter = options.vibeFilter ?? 'all';
   const freshnessFilter = options.freshnessFilter ?? 'smart';
+  const shouldApplySmartGates = options.applySmartGates ?? freshnessFilter === 'smart';
 
   const vibeMap: Record<string, GameVibe> = options.vibeMap ?? {};
   if (!options.vibeMap) {
@@ -694,6 +973,20 @@ export function scoreWhatToPlayCandidates(
   const profile =
     options.tasteProfile ??
     computeCrewTasteProfile(allGames, validSessions, selectedPlayerIds, vibeMap);
+  const habit =
+    options.habitProfile ??
+    buildCrewHabitProfile(allGames, validSessions, vibeMap, selectedPlayerIds);
+
+  const activeCandidates = shouldApplySmartGates
+    ? applySmartDefaultGates(candidates, habit, {
+        freshnessFilter,
+        playerCountFilter,
+        durationFilter,
+        vibeFilter,
+        selectedPlayerIds,
+        vibeMap,
+      }).games
+    : candidates;
 
   const selectedPlayers = selectedPlayerIds
     .map((id) => players.find((p) => p.id === id))
@@ -725,14 +1018,14 @@ export function scoreWhatToPlayCandidates(
       }
     }
 
-    for (const g of candidates) {
+    for (const g of activeCandidates) {
       const strong = strongByGame.get(g.id) ?? 0;
       const any = anyByGame.get(g.id) ?? 0;
       crewPlayCountByGame.set(g.id, strong > 0 ? strong : any);
     }
   }
 
-  const scored: ScoredGameCandidate[] = candidates.map((game) => {
+  const scored: ScoredGameCandidate[] = activeCandidates.map((game) => {
     const vibe = vibeMap[game.id] ?? getGameVibe(game);
     const metrics: GamePlayMetrics = metricsMap[game.id] ?? {
       playCount: 0,
@@ -781,7 +1074,32 @@ export function scoreWhatToPlayCandidates(
         ? clamp(0.88 + (game.bggRating - 7.0) * 0.08, 0.85, 1.15)
         : 1.0;
 
-    const affinityScore = (historyBase + crewCoPlayBoost + profileBoost) * vibeMultiplier * bggMultiplier;
+    // 3b. Player-count habit fit (rewards games covering the crew's common table sizes when Players = Any)
+    let playerCountFitMultiplier = 1.0;
+    if (
+      playerCountFilter === 'any' &&
+      selectedSet.size === 0 &&
+      habit.totalSamplePlays >= 3 &&
+      typeof game.minPlayers === 'number' &&
+      typeof game.maxPlayers === 'number' &&
+      game.minPlayers > 0 &&
+      game.maxPlayers >= game.minPlayers
+    ) {
+      let overlapShare = 0;
+      for (const [cntStr, share] of Object.entries(habit.playerCountShares)) {
+        const cnt = Number(cntStr);
+        if (cnt >= game.minPlayers && cnt <= game.maxPlayers) {
+          overlapShare += share;
+        }
+      }
+      playerCountFitMultiplier = clamp(0.45 + overlapShare * 0.95, 0.45, 1.35);
+    }
+
+    const affinityScore =
+      (historyBase + crewCoPlayBoost + profileBoost) *
+      vibeMultiplier *
+      bggMultiplier *
+      playerCountFitMultiplier;
 
     // 4. Recent Fatigue Cooldown Multiplier
     let cooldownMultiplier = 1.0;
@@ -841,12 +1159,12 @@ function sampleOneWeighted(
 ): ScoredGameCandidate {
   let total = 0;
   for (let i = 0; i < pool.length; i += 1) {
-    total += Math.max(0.0001, pool[i].weight);
+    total += Math.pow(Math.max(0.0001, pool[i].weight), 1.5);
   }
   const target = clamp(rng(), 0, 0.999999999) * total;
   let running = 0;
   for (let i = 0; i < pool.length; i += 1) {
-    running += Math.max(0.0001, pool[i].weight);
+    running += Math.pow(Math.max(0.0001, pool[i].weight), 1.5);
     if (target <= running) return pool[i];
   }
   return pool[pool.length - 1];

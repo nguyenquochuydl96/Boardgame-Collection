@@ -30,6 +30,8 @@ import { formatPlayerRange, formatNumber } from '../../lib/utils';
 import { playTickSound, playFanfareSound, triggerConfetti } from '../../lib/soundEffects';
 import {
   VIBE_CONFIG,
+  applySmartDefaultGates,
+  buildCrewHabitProfile,
   buildWeightedVetoPool,
   computeCrewTasteProfile,
   computeGameMetrics,
@@ -43,6 +45,8 @@ import {
   getGameVibe,
   pickWeightedCandidate,
   scoreWhatToPlayCandidates,
+  type AppliedSmartGates,
+  type CrewHabitProfile,
   type DurationFilter,
   type FreshnessFilter,
   type GamePlayMetrics,
@@ -58,6 +62,8 @@ import { cn } from '../ui/cn';
 // Re-export pure helpers/types for backwards compatibility with any existing imports
 export {
   VIBE_CONFIG,
+  applySmartDefaultGates,
+  buildCrewHabitProfile,
   buildWeightedVetoPool,
   computeCrewTasteProfile,
   computeGameMetrics,
@@ -72,6 +78,8 @@ export {
   scoreWhatToPlayCandidates,
 };
 export type {
+  AppliedSmartGates,
+  CrewHabitProfile,
   DurationFilter,
   FreshnessFilter,
   GamePlayMetrics,
@@ -274,6 +282,33 @@ const WhatToPlayModalInner: React.FC<InnerProps> = ({
     [games, shelfOnly, playerCountFilter, durationFilter, vibeFilter, freshnessFilter, metricsMap, vibeMap]
   );
 
+  const habitProfile = useMemo(
+    () => buildCrewHabitProfile(games, completedSessions, vibeMap, selectedPlayerIds),
+    [games, completedSessions, vibeMap, selectedPlayerIds]
+  );
+
+  const { games: gatedGames, appliedSmartGates } = useMemo(
+    () =>
+      applySmartDefaultGates(filteredGames, habitProfile, {
+        freshnessFilter,
+        playerCountFilter,
+        durationFilter,
+        vibeFilter,
+        selectedPlayerIds,
+        vibeMap,
+      }),
+    [
+      filteredGames,
+      habitProfile,
+      freshnessFilter,
+      playerCountFilter,
+      durationFilter,
+      vibeFilter,
+      selectedPlayerIds,
+      vibeMap,
+    ]
+  );
+
   const tasteProfile = useMemo(
     () => computeCrewTasteProfile(games, completedSessions, selectedPlayerIds, vibeMap),
     [games, completedSessions, selectedPlayerIds, vibeMap]
@@ -282,30 +317,37 @@ const WhatToPlayModalInner: React.FC<InnerProps> = ({
   const scoredCandidates = useMemo(
     () =>
       scoreWhatToPlayCandidates(
-        filteredGames,
+        gatedGames,
         games,
         completedSessions,
         players,
         metricsMap,
         {
           selectedPlayerIds,
+          playerCountFilter,
+          durationFilter,
           vibeFilter,
           freshnessFilter,
           vibeMap,
           tasteProfile,
+          habitProfile,
+          applySmartGates: false,
         }
       ),
     [
-      filteredGames,
+      gatedGames,
       games,
       completedSessions,
       players,
       metricsMap,
       selectedPlayerIds,
+      playerCountFilter,
+      durationFilter,
       vibeFilter,
       freshnessFilter,
       vibeMap,
       tasteProfile,
+      habitProfile,
     ]
   );
 
@@ -536,7 +578,17 @@ const WhatToPlayModalInner: React.FC<InnerProps> = ({
     else if (freshnessFilter === 'dusty') parts.push('Dusty 60d+');
     else parts.push(selectedPlayerIds.length > 0 ? `Crew (${selectedPlayerIds.length})` : 'Crew Mix');
 
-    if (playerCountFilter !== 'any') parts.push(playerCountFilter === '5+' ? '5+' : `${playerCountFilter}P`);
+    if (playerCountFilter !== 'any') {
+      parts.push(playerCountFilter === '5+' ? '5+' : `${playerCountFilter}P`);
+      if (appliedSmartGates.excludedLightParty) parts.push('Main');
+    } else if (appliedSmartGates.excludedTwoPlayerOnly && appliedSmartGates.excludedLightParty) {
+      parts.push(appliedSmartGates.typicalRangeLabel ? `${appliedSmartGates.typicalRangeLabel} Main` : 'Main');
+    } else if (appliedSmartGates.excludedTwoPlayerOnly && appliedSmartGates.typicalRangeLabel) {
+      parts.push(appliedSmartGates.typicalRangeLabel);
+    } else if (appliedSmartGates.excludedLightParty) {
+      parts.push('Main');
+    }
+
     if (durationFilter !== 'any') {
       const dur = DURATION_OPTIONS.find((d) => d.id === durationFilter);
       if (dur) parts.push(dur.shortLabel);
@@ -546,7 +598,28 @@ const WhatToPlayModalInner: React.FC<InnerProps> = ({
     }
     if (!shelfOnly) parts.push('All');
     return parts;
-  }, [freshnessFilter, selectedPlayerIds.length, playerCountFilter, durationFilter, vibeFilter, shelfOnly]);
+  }, [
+    freshnessFilter,
+    selectedPlayerIds.length,
+    playerCountFilter,
+    appliedSmartGates,
+    durationFilter,
+    vibeFilter,
+    shelfOnly,
+  ]);
+
+  const smartGateHint = useMemo(() => {
+    if (appliedSmartGates.excludedTwoPlayerOnly && appliedSmartGates.excludedLightParty) {
+      return "Auto-hiding 2P-only & party/small games based on your crew's history — pick 2P or Light to include them.";
+    }
+    if (appliedSmartGates.excludedTwoPlayerOnly) {
+      return "Auto-hiding 2P-only games based on your crew's history — pick 2P or 1–2 players to include them.";
+    }
+    if (appliedSmartGates.excludedLightParty) {
+      return "Auto-hiding party/small games based on your crew's history — pick Light or < 30m to include them.";
+    }
+    return null;
+  }, [appliedSmartGates]);
 
   const bagProgress = useMemo(() => {
     const total = scoredCandidates.length;
@@ -850,6 +923,12 @@ const WhatToPlayModalInner: React.FC<InnerProps> = ({
                       ))}
                     </div>
                   </div>
+
+                  {smartGateHint && (
+                    <p className="text-xs text-[var(--muted)] leading-relaxed pt-2 border-t border-[var(--line)]/70">
+                      {smartGateHint}
+                    </p>
+                  )}
                 </div>
               </motion.div>
             )}
