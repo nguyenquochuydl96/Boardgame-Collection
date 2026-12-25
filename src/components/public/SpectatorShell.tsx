@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { Suspense, createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { Outlet, useLocation, useMatch, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Dices, Eye, Moon, RefreshCw, Sun } from 'lucide-react';
 import { Button } from '../ui/Button';
@@ -13,6 +13,10 @@ import {
   fetchPublicSnapshot,
   normalizePublicSlug,
 } from '../../lib/publicSnapshot';
+
+const WhatToPlayModal = React.lazy(() =>
+  import('../game/WhatToPlayModal').then((m) => ({ default: m.WhatToPlayModal }))
+);
 
 interface CachedSnapshotEntry {
   slug: string;
@@ -31,6 +35,7 @@ export interface SpectatorContextValue {
   error: string | null;
   notFound: boolean;
   refresh: () => Promise<void>;
+  openWhatToPlay: () => void;
 }
 
 const SpectatorContext = createContext<SpectatorContextValue | null>(null);
@@ -127,6 +132,7 @@ export const SpectatorShell: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [themeMode, setThemeMode] = useState<'light' | 'dark'>(() => getCurrentDomTheme());
+  const [isWhatToPlayOpen, setIsWhatToPlayOpen] = useState(false);
 
   const loadSnapshot = useCallback(
     async (forceRefresh: boolean) => {
@@ -188,6 +194,10 @@ export const SpectatorShell: React.FC = () => {
     }
   };
 
+  const openWhatToPlay = useCallback(() => {
+    setIsWhatToPlayOpen(true);
+  }, []);
+
   const contextValue: SpectatorContextValue = {
     slug,
     payload: entry?.payload ?? null,
@@ -196,6 +206,7 @@ export const SpectatorShell: React.FC = () => {
     error,
     notFound,
     refresh: () => loadSnapshot(true),
+    openWhatToPlay,
   };
 
   return (
@@ -240,6 +251,19 @@ export const SpectatorShell: React.FC = () => {
                 >
                   Updated · {formatUpdatedTimestamp(entry.updatedAt)}
                 </span>
+              )}
+
+              {entry?.payload && entry.payload.games.length > 0 && (
+                <button
+                  type="button"
+                  onClick={openWhatToPlay}
+                  aria-label="What to Play"
+                  title="What to Play"
+                  className="min-h-[40px] min-w-[40px] sm:px-3 rounded-xl bg-[var(--card)] hover:bg-[var(--card-2)] border border-[var(--line)] inline-flex items-center justify-center gap-1.5 text-xs font-bold text-[var(--ink)] transition-colors cursor-pointer active:scale-95 touch-manipulation"
+                >
+                  <Dices className="w-4 h-4 text-[var(--accent)] shrink-0" />
+                  <span className="hidden sm:inline">What to Play</span>
+                </button>
               )}
 
               <button
@@ -307,6 +331,21 @@ export const SpectatorShell: React.FC = () => {
         <footer className="max-w-6xl w-full mx-auto px-3.5 sm:px-6 lg:px-8 pb-6">
           <PoweredByBGG variant="footer" />
         </footer>
+
+        {/* Client-side Read-Only What to Play Modal (zero DB writes) */}
+        {isWhatToPlayOpen && entry?.payload && (
+          <Suspense fallback={null}>
+            <WhatToPlayModal
+              isOpen={isWhatToPlayOpen}
+              onClose={() => setIsWhatToPlayOpen(false)}
+              games={entry.payload.games}
+              sessions={entry.payload.sessions}
+              players={entry.payload.players}
+              readOnly
+              groupName={slug}
+            />
+          </Suspense>
+        )}
       </div>
     </SpectatorContext.Provider>
   );

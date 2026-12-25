@@ -27,8 +27,8 @@ import {
 import {
   filterWhatToPlayGames,
   countDustyGames,
-  GamePlayMetrics,
-} from '../components/game/WhatToPlayModal';
+  GamePlayMetricsLike,
+} from './whatToPlay';
 import { useGameStore } from '../store/useGameStore';
 import { usePlayerStore } from '../store/usePlayerStore';
 import { useSessionStore } from '../store/useSessionStore';
@@ -277,7 +277,7 @@ test('countDustyGames strictly respects On Shelf vs All Games and excludes sold/
     makeGame({ id: 'prev-dusty', status: 'previously_owned' }),
   ];
 
-  const metrics: Record<string, GamePlayMetrics> = {
+  const metrics: Record<string, GamePlayMetricsLike> = {
     'own-dusty': { playCount: 0, isDusty: true },
     'own-fresh': { playCount: 5, daysSinceLastPlayed: 2, isDusty: false },
     'borrowed-dusty': { playCount: 0, isDusty: true },

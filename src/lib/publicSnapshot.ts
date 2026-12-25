@@ -203,6 +203,13 @@ function sanitizePublicImageUrl(value?: string): string {
 
 function sanitizeGameForPublic(game: BoardGame): BoardGame {
   const legacyIsCooperative = (game as BoardGame & { isCooperative?: boolean }).isCooperative;
+  const safeTags = Array.isArray(game.tags)
+    ? game.tags
+        .filter((t): t is string => typeof t === 'string')
+        .map((t) => t.trim())
+        .filter((t) => t.length > 0 && t.length <= 40)
+        .slice(0, 10)
+    : undefined;
   return {
     id: game.id,
     ...(game.bggId ? { bggId: game.bggId } : {}),
@@ -223,6 +230,7 @@ function sanitizeGameForPublic(game: BoardGame): BoardGame {
       ? { lowestScoreWins: game.lowestScoreWins }
       : {}),
     ...(typeof legacyIsCooperative === 'boolean' ? { isCooperative: legacyIsCooperative } : {}),
+    ...(safeTags && safeTags.length > 0 ? { tags: safeTags } : {}),
     addedDate: game.addedDate,
   } as BoardGame;
 }

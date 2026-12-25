@@ -195,10 +195,11 @@ test('buildPublicSnapshotPayload strips private/heavy fields, locations, and inc
     undefined
   );
 
-  // Games: description emptied, financial/private metadata removed
+  // Games: description emptied, financial/private metadata removed, non-private tags preserved
   const outGame = payload.games[0] as unknown as Record<string, unknown>;
   assert.equal(outGame.description, '');
-  for (const forbidden of ['notes', 'purchasePrice', 'sellPrice', 'lentToName', 'lentDate', 'tags']) {
+  assert.deepEqual(payload.games[0].tags, ['euro', 'favorite']);
+  for (const forbidden of ['notes', 'purchasePrice', 'sellPrice', 'lentToName', 'lentDate']) {
     assert.equal(outGame[forbidden], undefined, `game.${forbidden} must be stripped`);
   }
 

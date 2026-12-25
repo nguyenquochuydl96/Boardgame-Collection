@@ -20,7 +20,7 @@ import { getAvailableRecapYears } from '../lib/yearRecap';
 import { PageTransition } from '../components/layout/PageTransition';
 
 export const PublicGroupPage: React.FC = () => {
-  const { slug, payload } = useSpectatorSnapshot();
+  const { slug, payload, openWhatToPlay } = useSpectatorSnapshot();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const games = payload?.games ?? [];
@@ -137,7 +137,7 @@ export const PublicGroupPage: React.FC = () => {
       <div className="space-y-6">
         {/* Compact Hero Summary Strip */}
         <Card className="p-4 sm:p-5 bg-[var(--card)] border border-[var(--line)] space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h1 className="font-display font-extrabold text-xl sm:text-2xl text-[var(--ink)]">
                 Group Tabletop Chronicle
@@ -146,6 +146,17 @@ export const PublicGroupPage: React.FC = () => {
                 Live read-only leaderboard, group crowns, head-to-head rivalries, and personal profiles.
               </p>
             </div>
+
+            {games.length > 0 && (
+              <button
+                type="button"
+                onClick={openWhatToPlay}
+                className="self-start sm:self-auto min-h-[44px] px-4 py-2.5 rounded-full bg-[var(--card-2)] hover:bg-[var(--card-3)] text-[var(--ink)] border border-[var(--line-2)] hover:border-[var(--accent)]/50 font-bold text-xs sm:text-sm inline-flex items-center gap-2 active:scale-95 transition-all cursor-pointer shadow-xs shrink-0 touch-manipulation"
+              >
+                <Dices className="w-4 h-4 text-[var(--accent)] shrink-0" />
+                <span>What to Play</span>
+              </button>
+            )}
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 tabular-nums">

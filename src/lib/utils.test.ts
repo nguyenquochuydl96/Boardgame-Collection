@@ -733,7 +733,7 @@ test('getScoringTemplateForGame verifies Harmonies, Burgundy, Faraway, White Cas
 });
 
 test('WhatToPlay: getGameVibe categorizes games accurately into heavy, coop, light, and mid', async () => {
-  const { getGameVibe } = await import('../components/game/WhatToPlayModal');
+  const { getGameVibe } = await import('./whatToPlay');
 
   const brassGame = {
     id: 'g-brass',
@@ -802,7 +802,7 @@ test('WhatToPlay: getGameVibe categorizes games accurately into heavy, coop, lig
 });
 
 test('WhatToPlay: formatPlayHistoryBadge handles unplayed, recent, and dusty games correctly', async () => {
-  const { formatPlayHistoryBadge } = await import('../components/game/WhatToPlayModal');
+  const { formatPlayHistoryBadge } = await import('./whatToPlay');
 
   // Unplayed game
   const unplayed = formatPlayHistoryBadge({ playCount: 0, isDusty: true });
@@ -834,7 +834,7 @@ test('WhatToPlay: formatPlayHistoryBadge handles unplayed, recent, and dusty gam
 });
 
 test('WhatToPlay: filterWhatToPlayGames strictly enforces ownedOnly and precise player count filtering', async () => {
-  const { filterWhatToPlayGames } = await import('../components/game/WhatToPlayModal');
+  const { filterWhatToPlayGames } = await import('./whatToPlay');
 
   const testCatalog: BoardGame[] = [
     {

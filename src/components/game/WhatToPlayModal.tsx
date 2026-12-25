@@ -1,401 +1,457 @@
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import {
-  Dices,
-  Sparkles,
+  Ban,
+  Check,
+  ChevronDown,
+  Clock,
+  Copy,
+  Flame,
+  Package,
   Play,
   RotateCcw,
   Shuffle,
-  Users,
-  Clock,
-  Ban,
-  Package,
+  SlidersHorizontal,
+  Sparkles,
+  Star,
   Trophy,
-  Flame,
+  Undo2,
+  Users,
 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
+import { PlayerAvatar } from '../player/PlayerAvatar';
 import { useGameStore } from '../../store/useGameStore';
 import { useSessionStore } from '../../store/useSessionStore';
-import { BoardGame } from '../../types';
-import { getScoringTemplateForGame } from '../../lib/scoringPresets';
-import { formatPlayerRange, shuffleArray, formatNumber, formatCount } from '../../lib/utils';
+import { usePlayerStore } from '../../store/usePlayerStore';
+import { BoardGame, Player, PlaySession } from '../../types';
+import { formatPlayerRange, formatNumber } from '../../lib/utils';
 import { playTickSound, playFanfareSound, triggerConfetti } from '../../lib/soundEffects';
+import {
+  VIBE_CONFIG,
+  buildWeightedVetoPool,
+  computeCrewTasteProfile,
+  computeGameMetrics,
+  countDustyGames,
+  countDustyPlayedGames,
+  countUnplayedGames,
+  filterWhatToPlayGames,
+  formatPlayHistoryBadge,
+  formatWhatToPlayShareText,
+  getCompletedWhatToPlaySessions,
+  getGameVibe,
+  pickWeightedCandidate,
+  scoreWhatToPlayCandidates,
+  type DurationFilter,
+  type FreshnessFilter,
+  type GamePlayMetrics,
+  type GameVibe,
+  type PickerFlowMode,
+  type PlayerCountFilter,
+  type ScoredGameCandidate,
+  type VibeFilter,
+} from '../../lib/whatToPlay';
 import { GameCoverImage } from './GameCoverImage';
 import { cn } from '../ui/cn';
 
-export type PlayerCountFilter = 'any' | '2' | '3' | '4' | '5+';
-export type DurationFilter = 'any' | '<30m' | '30-60m' | '60-120m' | '120m+';
-export type VibeFilter = 'all' | 'light' | 'mid' | 'heavy' | 'coop';
-export type PickerFlowMode = 'quick' | 'veto';
-
-export interface GamePlayMetrics {
-  playCount: number;
-  lastPlayedDate?: string;
-  daysSinceLastPlayed?: number;
-  isDusty: boolean;
-}
+// Re-export pure helpers/types for backwards compatibility with any existing imports
+export {
+  VIBE_CONFIG,
+  buildWeightedVetoPool,
+  computeCrewTasteProfile,
+  computeGameMetrics,
+  countDustyGames,
+  countDustyPlayedGames,
+  countUnplayedGames,
+  filterWhatToPlayGames,
+  formatPlayHistoryBadge,
+  formatWhatToPlayShareText,
+  getGameVibe,
+  pickWeightedCandidate,
+  scoreWhatToPlayCandidates,
+};
+export type {
+  DurationFilter,
+  FreshnessFilter,
+  GamePlayMetrics,
+  GameVibe,
+  PickerFlowMode,
+  PlayerCountFilter,
+  ScoredGameCandidate,
+  VibeFilter,
+};
 
 export interface WhatToPlayModalProps {
   isOpen: boolean;
   onClose: () => void;
+  games?: BoardGame[];
+  sessions?: PlaySession[];
+  players?: Player[];
+  readOnly?: boolean;
+  groupName?: string;
 }
 
-/**
- * Determine vibe / weight category of a game based on template, tags, playtime, description
- */
-export function getGameVibe(game: BoardGame): 'light' | 'mid' | 'heavy' | 'coop' {
-  const template = getScoringTemplateForGame(game.name);
-  const textCorpus = `${game.name} ${game.tags?.join(' ') || ''} ${game.description || ''}`.toLowerCase();
+const DURATION_OPTIONS: ReadonlyArray<{ id: DurationFilter; label: string; shortLabel: string }> = [
+  { id: 'any', label: 'Any', shortLabel: 'Any' },
+  { id: 'quick', label: '< 30m', shortLabel: '<30m' },
+  { id: 'medium', label: '30–60m', shortLabel: '30–60m' },
+  { id: 'long', label: '1–2h', shortLabel: '1–2h' },
+  { id: 'epic', label: '2h+', shortLabel: '2h+' },
+];
 
-  const isCoop =
-    template.isCoop === true ||
-    game.tags?.some((t) => /co-?op/i.test(t)) ||
-    /co-?operative|co-?op\b/.test(textCorpus);
+const PLAYER_COUNT_OPTIONS: ReadonlyArray<{ id: PlayerCountFilter; label: string }> = [
+  { id: 'any', label: 'Any' },
+  { id: '1', label: '1P' },
+  { id: '2', label: '2P' },
+  { id: '3', label: '3P' },
+  { id: '4', label: '4P' },
+  { id: '5+', label: '5+' },
+];
 
-  if (isCoop) return 'coop';
+const VIBE_OPTIONS: ReadonlyArray<{ id: VibeFilter; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'light', label: 'Light' },
+  { id: 'mid', label: 'Mid' },
+  { id: 'heavy', label: 'Heavy' },
+  { id: 'coop', label: 'Co-op' },
+];
 
-  const isHeavy =
-    (game.playingTime || 0) > 90 ||
-    /heavy|economic|euro\b|brass|tiletum|ark nova|darwin|burgundy|great western trail|yokohama|scythe/.test(textCorpus);
-
-  if (isHeavy) return 'heavy';
-
-  const isLight =
-    ((game.playingTime || 0) > 0 && (game.playingTime || 0) <= 30) ||
-    game.tags?.some((t) => /party|bluff|card game|filler|casual/.test(t.toLowerCase())) ||
-    /party game|filler\b|quick card/.test(textCorpus);
-
-  if (isLight) return 'light';
-
-  return 'mid';
-}
-
-const VIBE_CONFIG: Record<
-  'light' | 'mid' | 'heavy' | 'coop',
-  { label: string; badgeClass: string }
-> = {
-  light: {
-    label: 'Light / Party',
-    badgeClass: 'bg-amber-500/15 text-amber-600 dark:text-amber-300 border-amber-500/30',
-  },
-  mid: {
-    label: 'Mid-weight',
-    badgeClass: 'bg-sky-500/15 text-sky-600 dark:text-sky-300 border-sky-500/30',
-  },
-  heavy: {
-    label: 'Heavy Euro',
-    badgeClass: 'bg-purple-500/15 text-purple-600 dark:text-purple-300 border-purple-500/30',
-  },
-  coop: {
-    label: 'Co-op Adventure',
-    badgeClass: 'bg-[var(--good-soft)] text-[var(--good)] border-[var(--good-soft)]',
-  },
-};
-
-export function formatPlayHistoryBadge(metrics?: GamePlayMetrics): {
-  text: string;
-  isUnplayed: boolean;
-  isDusty: boolean;
-} {
-  if (!metrics || metrics.playCount === 0) {
-    return {
-      text: '✨ Unplayed',
-      isUnplayed: true,
-      isDusty: true,
-    };
+async function copyTextSafely(text: string): Promise<boolean> {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fall through to textarea fallback
   }
 
-  const { playCount, daysSinceLastPlayed } = metrics;
-  let timeStr = 'Recently';
-  if (daysSinceLastPlayed !== undefined) {
-    if (daysSinceLastPlayed === 0) timeStr = 'Today';
-    else if (daysSinceLastPlayed === 1) timeStr = 'Yesterday';
-    else if (daysSinceLastPlayed < 30) timeStr = `${daysSinceLastPlayed}d ago`;
-    else if (daysSinceLastPlayed < 60) timeStr = '1 mo ago';
-    else if (daysSinceLastPlayed < 365) timeStr = `${Math.floor(daysSinceLastPlayed / 30.4)} mos ago`;
-    else timeStr = `${Math.floor(daysSinceLastPlayed / 365.25)}y ago`;
+  try {
+    if (typeof document !== 'undefined') {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', 'true');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    }
+  } catch {
+    return false;
   }
-
-  return {
-    text: `${formatCount(playCount, 'play')} · Last: ${timeStr}`,
-    isUnplayed: false,
-    isDusty: metrics.isDusty,
-  };
+  return false;
 }
 
-export interface WhatToPlayFilterOptions {
-  shelfOnly?: boolean;
-  ownedOnly?: boolean;
-  searchQuery?: string;
-  playerCountFilter?: PlayerCountFilter;
-  durationFilter?: DurationFilter;
-  vibeFilter?: VibeFilter;
-  dustyOnly?: boolean;
-  gameMetricsMap?: Record<string, GamePlayMetrics>;
+function playerCountForCrewSize(size: number): PlayerCountFilter {
+  if (size <= 0) return 'any';
+  if (size === 1) return '1';
+  if (size === 2) return '2';
+  if (size === 3) return '3';
+  if (size === 4) return '4';
+  return '5+';
 }
 
-/**
- * Pure filtering function for What to Play selection
- */
-export function filterWhatToPlayGames(
-  allGames: BoardGame[],
-  options: WhatToPlayFilterOptions = {}
-): BoardGame[] {
-  const isOwnedOnly = options.ownedOnly ?? options.shelfOnly ?? true;
-  const {
-    searchQuery = '',
-    playerCountFilter = 'any',
-    durationFilter = 'any',
-    vibeFilter = 'all',
-    dustyOnly = false,
-    gameMetricsMap,
-  } = options;
-
-  return allGames.filter((g) => {
-    // 1. Ownership / Shelf availability:
-    // When isOwnedOnly / isShelfOnly is true (default): keep games currently on shelf ('own', 'owned', 'borrowed').
-    // Strictly exclude 'rented', 'lent_out', 'sold', 'wishlist', 'previously_owned'.
-    if (isOwnedOnly) {
-      const isOwned = g.status === 'own' || (g.status as string) === 'owned';
-      const isBorrowed = g.status === 'borrowed';
-      if (!isOwned && !isBorrowed) {
-        return false;
-      }
-    } else {
-      // In All Games mode: exclude sold, wishlist, previously_owned
-      if (
-        g.status === 'sold' ||
-        g.status === 'wishlist' ||
-        g.status === 'previously_owned'
-      ) {
-        return false;
-      }
-    }
-
-    // 2. Search query filter
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim();
-      const matchName = g.name.toLowerCase().includes(q);
-      const matchTags = g.tags?.some((t) => t.toLowerCase().includes(q));
-      if (!matchName && !matchTags) return false;
-    }
-
-    // 3. Player count filter
-    if (playerCountFilter !== 'any') {
-      if (playerCountFilter === '5+') {
-        if (typeof g.maxPlayers !== 'number' || g.maxPlayers < 5) {
-          return false;
-        }
-      } else {
-        const target = Number(playerCountFilter);
-        const min = g.minPlayers;
-        const max = g.maxPlayers;
-        // Skip games with missing or non-positive minPlayers or maxPlayers
-        if (typeof min !== 'number' || typeof max !== 'number' || min <= 0 || max <= 0) {
-          return false;
-        }
-        if (min > target || max < target) {
-          return false;
-        }
-      }
-    }
-
-    // 4. Playtime filter (strictly non-overlapping buckets: <30, 30-60, 61-120, >120)
-    if (durationFilter !== 'any') {
-      const pt = g.playingTime || 0;
-      if (durationFilter === '<30m' && (pt <= 0 || pt >= 30)) return false;
-      if (durationFilter === '30-60m' && (pt < 30 || pt > 60)) return false;
-      if (durationFilter === '60-120m' && (pt <= 60 || pt > 120)) return false;
-      if (durationFilter === '120m+' && pt <= 120) return false;
-    }
-
-    // 5. Vibe / Weight filter
-    if (vibeFilter !== 'all') {
-      const gVibe = getGameVibe(g);
-      if (gVibe !== vibeFilter) return false;
-    }
-
-    // 6. Dusty Gems mode
-    if (dustyOnly) {
-      const m = gameMetricsMap ? gameMetricsMap[g.id] : undefined;
-      if (!m || !m.isDusty) return false;
-    }
-
-    return true;
-  });
+interface InnerProps {
+  isOpen: boolean;
+  onClose: () => void;
+  games: BoardGame[];
+  sessions: PlaySession[];
+  players: Player[];
+  readOnly: boolean;
+  groupName?: string;
 }
 
-/**
- * Count Dusty Gems strictly within the active shelf scope (On Shelf vs All Games),
- * never counting sold / wishlist / previously_owned titles.
- */
-export function countDustyGames(
-  allGames: BoardGame[],
-  shelfOnly: boolean,
-  gameMetricsMap: Record<string, GamePlayMetrics>
-): number {
-  return filterWhatToPlayGames(allGames, {
-    shelfOnly,
-    dustyOnly: true,
-    gameMetricsMap,
-  }).length;
-}
-
-export const WhatToPlayModal: React.FC<WhatToPlayModalProps> = ({ isOpen, onClose }) => {
+const WhatToPlayModalInner: React.FC<InnerProps> = ({
+  isOpen,
+  onClose,
+  games,
+  sessions,
+  players,
+  readOnly,
+  groupName,
+}) => {
   const navigate = useNavigate();
-  const allGames = useGameStore((s) => s.games);
-  const sessions = useSessionStore((s) => s.sessions);
 
-  // Mode Selection
+  // Mode & Collapsible Filter Drawer (default closed for instant mobile visibility)
   const [mode, setMode] = useState<PickerFlowMode>('quick');
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
-  // Smart Filters
-  const [shelfOnly, setShelfOnly] = useState<boolean>(true);
+  // Filters
+  const [shelfOnly, setShelfOnly] = useState(true);
+  const [selectedPlayerIds, setSelectedPlayerIds] = useState<string[]>([]);
   const [playerCountFilter, setPlayerCountFilter] = useState<PlayerCountFilter>('any');
+  const [playerCountLockedByUser, setPlayerCountLockedByUser] = useState(false);
   const [durationFilter, setDurationFilter] = useState<DurationFilter>('any');
   const [vibeFilter, setVibeFilter] = useState<VibeFilter>('all');
-  const [dustyOnly, setDustyOnly] = useState<boolean>(false);
+  const [freshnessFilter, setFreshnessFilter] = useState<FreshnessFilter>('smart');
 
-  // Quick Pick & Table Veto States
-  const [quickPickGame, setQuickPickGame] = useState<BoardGame | null>(null);
-  const [vetoPool, setVetoPool] = useState<BoardGame[]>([]);
+  // Quick Pick (Shuffle Bag) & Table Veto states
+  const [quickPickId, setQuickPickId] = useState<string | null>(null);
+  const [seenQuickIds, setSeenQuickIds] = useState<string[]>([]);
+  const [vetoPoolIds, setVetoPoolIds] = useState<string[]>([]);
   const [vetoedIds, setVetoedIds] = useState<string[]>([]);
+  const [recentlyVetoedIds, setRecentlyVetoedIds] = useState<string[]>([]);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-  // Compute play metrics map
-  const gameMetricsMap = useMemo<Record<string, GamePlayMetrics>>(() => {
-    const map: Record<string, { count: number; lastDate?: string }> = {};
-    for (let i = 0; i < sessions.length; i++) {
-      const s = sessions[i];
-      if (!s.gameId) continue;
-      if (!map[s.gameId]) {
-        map[s.gameId] = { count: 0, lastDate: undefined };
+  const copyTimerRef = useRef<number | null>(null);
+  const prevIsOpenRef = useRef(false);
+  const lastQuickSigRef = useRef('');
+  const lastVetoSigRef = useRef('');
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
       }
-      map[s.gameId].count += 1;
-      const sDate = s.datePlayed || s.createdAt;
-      if (sDate) {
-        if (!map[s.gameId].lastDate || sDate > map[s.gameId].lastDate!) {
-          map[s.gameId].lastDate = sDate;
-        }
+    };
+  }, []);
+
+  // Memoized analytics pipeline (0 lag on 1,400+ sessions)
+  const completedSessions = useMemo(
+    () => getCompletedWhatToPlaySessions(sessions),
+    [sessions]
+  );
+
+  const metricsMap = useMemo(
+    () => computeGameMetrics(games, completedSessions),
+    [games, completedSessions]
+  );
+
+  const vibeMap = useMemo(() => {
+    const map: Record<string, GameVibe> = {};
+    for (let i = 0; i < games.length; i += 1) {
+      map[games[i].id] = getGameVibe(games[i]);
+    }
+    return map;
+  }, [games]);
+
+  const topPlayers = useMemo(() => {
+    if (players.length === 0) return [];
+    const playCounts = new Map<string, number>();
+    for (const s of completedSessions) {
+      if (!Array.isArray(s.players)) continue;
+      const seen = new Set<string>();
+      for (const p of s.players) {
+        if (!p?.playerId || seen.has(p.playerId)) continue;
+        seen.add(p.playerId);
+        playCounts.set(p.playerId, (playCounts.get(p.playerId) ?? 0) + 1);
       }
     }
+    return [...players]
+      .sort((a, b) => {
+        const diff = (playCounts.get(b.id) ?? 0) - (playCounts.get(a.id) ?? 0);
+        if (diff !== 0) return diff;
+        return a.name.localeCompare(b.name, 'vi', { sensitivity: 'base' });
+      })
+      .slice(0, 10);
+  }, [players, completedSessions]);
 
-    const now = Date.now();
-    const result: Record<string, GamePlayMetrics> = {};
-    for (let i = 0; i < allGames.length; i++) {
-      const g = allGames[i];
-      const entry = map[g.id];
-      const playCount = entry?.count || 0;
-      const lastPlayedDate = entry?.lastDate;
-      let daysSinceLastPlayed: number | undefined = undefined;
-      if (lastPlayedDate) {
-        const parsed = new Date(lastPlayedDate).getTime();
-        if (!isNaN(parsed)) {
-          daysSinceLastPlayed = Math.max(0, Math.floor((now - parsed) / (1000 * 60 * 60 * 24)));
+  const unplayedCount = useMemo(
+    () => countUnplayedGames(games, shelfOnly, metricsMap),
+    [games, shelfOnly, metricsMap]
+  );
+
+  const dustyCount = useMemo(
+    () => countDustyPlayedGames(games, shelfOnly, metricsMap),
+    [games, shelfOnly, metricsMap]
+  );
+
+  const filteredGames = useMemo(
+    () =>
+      filterWhatToPlayGames(games, {
+        shelfOnly,
+        playerCountFilter,
+        durationFilter,
+        vibeFilter,
+        freshnessFilter,
+        gameMetricsMap: metricsMap,
+        vibeMap,
+      }),
+    [games, shelfOnly, playerCountFilter, durationFilter, vibeFilter, freshnessFilter, metricsMap, vibeMap]
+  );
+
+  const tasteProfile = useMemo(
+    () => computeCrewTasteProfile(games, completedSessions, selectedPlayerIds, vibeMap),
+    [games, completedSessions, selectedPlayerIds, vibeMap]
+  );
+
+  const scoredCandidates = useMemo(
+    () =>
+      scoreWhatToPlayCandidates(
+        filteredGames,
+        games,
+        completedSessions,
+        players,
+        metricsMap,
+        {
+          selectedPlayerIds,
+          vibeFilter,
+          freshnessFilter,
+          vibeMap,
+          tasteProfile,
         }
-      }
-      const isDusty = playCount === 0 || (daysSinceLastPlayed !== undefined && daysSinceLastPlayed > 60);
-      result[g.id] = { playCount, lastPlayedDate, daysSinceLastPlayed, isDusty };
-    }
-    return result;
-  }, [allGames, sessions]);
-
-  // Count total dusty gems scoped to active shelf filter (On Shelf vs All Games)
-  const totalDustyCount = useMemo(() => {
-    return countDustyGames(allGames, shelfOnly, gameMetricsMap);
-  }, [allGames, shelfOnly, gameMetricsMap]);
-
-  // Filter available games based on smart criteria
-  const filteredGames = useMemo(() => {
-    return filterWhatToPlayGames(allGames, {
-      shelfOnly,
-      playerCountFilter,
-      durationFilter,
+      ),
+    [
+      filteredGames,
+      games,
+      completedSessions,
+      players,
+      metricsMap,
+      selectedPlayerIds,
       vibeFilter,
-      dustyOnly,
-      gameMetricsMap,
-    });
+      freshnessFilter,
+      vibeMap,
+      tasteProfile,
+    ]
+  );
+
+  const scoredById = useMemo(
+    () => new Map(scoredCandidates.map((c) => [c.game.id, c])),
+    [scoredCandidates]
+  );
+
+  // Stable signature locks Veto & Quick Pick against background Cloud Sync array reference churn
+  const filterSignature = useMemo(() => {
+    const ids = scoredCandidates
+      .map((c) => c.game.id)
+      .sort()
+      .join(',');
+    const crewKey = [...selectedPlayerIds].sort().join(',');
+    return `${shelfOnly}|${playerCountFilter}|${durationFilter}|${vibeFilter}|${freshnessFilter}|${crewKey}|${ids}`;
   }, [
-    allGames,
+    scoredCandidates,
     shelfOnly,
     playerCountFilter,
     durationFilter,
     vibeFilter,
-    dustyOnly,
-    gameMetricsMap,
+    freshnessFilter,
+    selectedPlayerIds,
   ]);
 
-  // Pick random game helper (guaranteed 100% from pool)
-  const pickRandomGame = useCallback(
-    (pool: BoardGame[], currentId?: string): BoardGame | null => {
-      if (pool.length === 0) return null;
-      if (pool.length === 1) return pool[0];
-      const candidates = pool.filter((g) => g.id !== currentId);
-      const list = candidates.length > 0 ? candidates : pool;
-      const idx = Math.floor(Math.random() * list.length);
-      return list[idx];
+  const seedQuickPick = useCallback((list: ScoredGameCandidate[]) => {
+    const first = pickWeightedCandidate(list, []);
+    if (!first) {
+      setQuickPickId(null);
+      setSeenQuickIds([]);
+      return;
+    }
+    setQuickPickId(first.game.id);
+    setSeenQuickIds([first.game.id]);
+  }, []);
+
+  const seedVetoPool = useCallback(
+    (list: ScoredGameCandidate[], avoidIds: readonly string[] = []) => {
+      if (list.length < 2) {
+        setVetoPoolIds(list.map((c) => c.game.id));
+        setVetoedIds([]);
+        return;
+      }
+      const poolSize = Math.min(5, Math.max(2, list.length));
+      const picked = buildWeightedVetoPool(list, poolSize, avoidIds);
+      setVetoPoolIds(picked.map((c) => c.game.id));
+      setVetoedIds([]);
     },
     []
   );
 
-  // Initialize Table Veto Pool with 2-5 unbiased candidate games (Fisher-Yates)
-  const initVetoPool = useCallback((pool: BoardGame[]) => {
-    if (pool.length < 2) {
-      setVetoPool(pool);
-      setVetoedIds([]);
+  // Sync only when modal freshly opens OR filterSignature genuinely changes
+  useEffect(() => {
+    if (!isOpen) {
+      prevIsOpenRef.current = false;
       return;
     }
-    const poolSize = Math.min(5, Math.max(2, pool.length));
-    const shuffled = shuffleArray(pool);
-    setVetoPool(shuffled.slice(0, poolSize));
-    setVetoedIds([]);
-  }, []);
 
-  // When modal is newly opened, pick a fresh candidate game and fresh veto pool
-  const prevIsOpenRef = React.useRef(isOpen);
-  useEffect(() => {
-    if (isOpen && !prevIsOpenRef.current) {
-      if (filteredGames.length > 0) {
-        setQuickPickGame(pickRandomGame(filteredGames));
-      } else {
-        setQuickPickGame(null);
-      }
-      initVetoPool(filteredGames);
+    const freshlyOpened = !prevIsOpenRef.current;
+    prevIsOpenRef.current = true;
+
+    if (freshlyOpened) {
+      setFiltersOpen(false);
+      setCopiedKey(null);
+      setRecentlyVetoedIds([]);
+      seedQuickPick(scoredCandidates);
+      seedVetoPool(scoredCandidates, []);
+      lastQuickSigRef.current = filterSignature;
+      lastVetoSigRef.current = filterSignature;
+      return;
     }
-    prevIsOpenRef.current = isOpen;
-  }, [isOpen, filteredGames, pickRandomGame, initVetoPool]);
 
-  // Sync Quick Pick whenever filters change or displayed game falls outside filteredGames
-  useEffect(() => {
-    if (!isOpen) return;
-    if (filteredGames.length === 0) {
-      setQuickPickGame(null);
-    } else if (!quickPickGame || !filteredGames.some((g) => g.id === quickPickGame.id)) {
-      setQuickPickGame(pickRandomGame(filteredGames));
+    if (lastQuickSigRef.current !== filterSignature) {
+      seedQuickPick(scoredCandidates);
+      lastQuickSigRef.current = filterSignature;
     }
-  }, [filteredGames, isOpen, pickRandomGame, quickPickGame]);
 
-  // Sync Veto Pool when in veto mode and filters change
-  useEffect(() => {
-    if (!isOpen || mode !== 'veto') return;
-    initVetoPool(filteredGames);
-  }, [filteredGames, isOpen, mode, initVetoPool]);
+    if (lastVetoSigRef.current !== filterSignature) {
+      setRecentlyVetoedIds([]);
+      seedVetoPool(scoredCandidates, []);
+      lastVetoSigRef.current = filterSignature;
+    }
+  }, [isOpen, filterSignature, scoredCandidates, seedQuickPick, seedVetoPool]);
 
-  // Handle switching to another Quick Pick game
+  const quickPickCandidate = useMemo<ScoredGameCandidate | null>(() => {
+    if (!quickPickId) return scoredCandidates[0] ?? null;
+    return scoredById.get(quickPickId) ?? scoredCandidates[0] ?? null;
+  }, [quickPickId, scoredById, scoredCandidates]);
+
+  const vetoPoolCandidates = useMemo(
+    () =>
+      vetoPoolIds
+        .map((id) => scoredById.get(id))
+        .filter((item): item is ScoredGameCandidate => Boolean(item)),
+    [vetoPoolIds, scoredById]
+  );
+
+  const activeVetoCandidates = useMemo(
+    () => vetoPoolCandidates.filter((c) => !vetoedIds.includes(c.game.id)),
+    [vetoPoolCandidates, vetoedIds]
+  );
+
+  const vetoWinner = useMemo(
+    () => (activeVetoCandidates.length === 1 && vetoPoolCandidates.length >= 2 ? activeVetoCandidates[0] : null),
+    [activeVetoCandidates, vetoPoolCandidates.length]
+  );
+
   const handleRerollQuickPick = () => {
+    if (scoredCandidates.length === 0) return;
     playTickSound(1.1);
-    const nextGame = pickRandomGame(filteredGames, quickPickGame?.id);
-    setQuickPickGame(nextGame);
+    setCopiedKey(null);
+
+    if (scoredCandidates.length === 1) {
+      setQuickPickId(scoredCandidates[0].game.id);
+      setSeenQuickIds([scoredCandidates[0].game.id]);
+      return;
+    }
+
+    const currentId = quickPickCandidate?.game.id;
+    const validSeen = seenQuickIds.filter((id) => scoredById.has(id));
+    if (validSeen.length >= scoredCandidates.length) {
+      // Exhausted full Shuffle Bag: start a fresh cycle while avoiding repeating current pick
+      const next = pickWeightedCandidate(scoredCandidates, currentId ? [currentId] : []);
+      if (next) {
+        setQuickPickId(next.game.id);
+        setSeenQuickIds([next.game.id]);
+      }
+      return;
+    }
+
+    const next = pickWeightedCandidate(scoredCandidates, validSeen);
+    if (next) {
+      setQuickPickId(next.game.id);
+      setSeenQuickIds([...validSeen, next.game.id]);
+    }
   };
 
-  // Handle Vetoing a candidate game in Table Veto
   const handleVetoGame = (gameId: string) => {
     playTickSound(0.85);
+    setCopiedKey(null);
+    setRecentlyVetoedIds((prev) => (prev.includes(gameId) ? prev : [...prev, gameId]));
     setVetoedIds((prev) => {
+      if (prev.includes(gameId)) return prev;
       const next = [...prev, gameId];
-      // If only 1 game remains, play fanfare & confetti celebration
-      const remainingCount = vetoPool.length - next.length;
+      const remainingCount = vetoPoolCandidates.length - next.length;
       if (remainingCount === 1) {
         playFanfareSound();
         triggerConfetti();
@@ -404,35 +460,103 @@ export const WhatToPlayModal: React.FC<WhatToPlayModalProps> = ({ isOpen, onClos
     });
   };
 
-  // Direct start session with chosen game
+  const handleUndoVeto = () => {
+    if (vetoedIds.length === 0) return;
+    playTickSound(1.0);
+    setCopiedKey(null);
+    setVetoedIds((prev) => prev.slice(0, -1));
+  };
+
+  const handleReshuffleVeto = () => {
+    playTickSound(1.1);
+    setCopiedKey(null);
+    const mergedRecent = Array.from(new Set([...recentlyVetoedIds, ...vetoedIds]));
+    setRecentlyVetoedIds(mergedRecent);
+    seedVetoPool(scoredCandidates, mergedRecent);
+  };
+
+  const handleTogglePlayer = (playerId: string) => {
+    setSelectedPlayerIds((prev) => {
+      const next = prev.includes(playerId)
+        ? prev.filter((id) => id !== playerId)
+        : [...prev, playerId];
+      if (!playerCountLockedByUser) {
+        setPlayerCountFilter(playerCountForCrewSize(next.length));
+      }
+      return next;
+    });
+  };
+
+  const handleSelectPlayerCount = (cnt: PlayerCountFilter) => {
+    setPlayerCountFilter(cnt);
+    if (cnt === 'any' && selectedPlayerIds.length === 0) {
+      setPlayerCountLockedByUser(false);
+    } else {
+      setPlayerCountLockedByUser(true);
+    }
+  };
+
+  const handleResetFilters = () => {
+    setShelfOnly(true);
+    setSelectedPlayerIds([]);
+    setPlayerCountFilter('any');
+    setPlayerCountLockedByUser(false);
+    setDurationFilter('any');
+    setVibeFilter('all');
+    setFreshnessFilter('smart');
+  };
+
   const handleStartSession = (gameId: string) => {
     onClose();
     navigate(`/sessions/new?gameId=${gameId}`);
   };
 
-  // Reset all filters to default
-  const handleResetFilters = () => {
-    setShelfOnly(true);
-    setPlayerCountFilter('any');
-    setDurationFilter('any');
-    setVibeFilter('all');
-    setDustyOnly(false);
+  const handleCopyCandidate = async (candidate: ScoredGameCandidate, isConsensus: boolean) => {
+    const text = formatWhatToPlayShareText(candidate, { isConsensus, groupName });
+    const ok = await copyTextSafely(text);
+    if (ok) {
+      const key = `${isConsensus ? 'veto' : 'quick'}:${candidate.game.id}`;
+      setCopiedKey(key);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopiedKey(null), 2000);
+    }
   };
 
-  const isFilterActive =
-    !shelfOnly ||
-    playerCountFilter !== 'any' ||
-    durationFilter !== 'any' ||
-    vibeFilter !== 'all' ||
-    dustyOnly;
+  const activeFilterCount =
+    (shelfOnly ? 0 : 1) +
+    (selectedPlayerIds.length > 0 ? 1 : 0) +
+    (playerCountFilter !== 'any' ? 1 : 0) +
+    (durationFilter !== 'any' ? 1 : 0) +
+    (vibeFilter !== 'all' ? 1 : 0) +
+    (freshnessFilter !== 'smart' ? 1 : 0);
 
-  const activeVetoCandidates = useMemo(() => {
-    return vetoPool.filter((g) => !vetoedIds.includes(g.id));
-  }, [vetoPool, vetoedIds]);
+  const summaryParts = useMemo(() => {
+    const parts: string[] = [];
+    if (freshnessFilter === 'unplayed') parts.push('Unplayed');
+    else if (freshnessFilter === 'dusty') parts.push('Dusty 60d+');
+    else parts.push(selectedPlayerIds.length > 0 ? `Crew (${selectedPlayerIds.length})` : 'Crew Mix');
 
-  const vetoWinner = useMemo(() => {
-    return activeVetoCandidates.length === 1 ? activeVetoCandidates[0] : null;
-  }, [activeVetoCandidates]);
+    if (playerCountFilter !== 'any') parts.push(playerCountFilter === '5+' ? '5+' : `${playerCountFilter}P`);
+    if (durationFilter !== 'any') {
+      const dur = DURATION_OPTIONS.find((d) => d.id === durationFilter);
+      if (dur) parts.push(dur.shortLabel);
+    }
+    if (vibeFilter !== 'all') {
+      parts.push(VIBE_CONFIG[vibeFilter].shortLabel);
+    }
+    if (!shelfOnly) parts.push('All');
+    return parts;
+  }, [freshnessFilter, selectedPlayerIds.length, playerCountFilter, durationFilter, vibeFilter, shelfOnly]);
+
+  const bagProgress = useMemo(() => {
+    const total = scoredCandidates.length;
+    if (total === 0) return '0 / 0';
+    const seen = Math.min(
+      total,
+      Math.max(1, seenQuickIds.filter((id) => scoredById.has(id)).length)
+    );
+    return `${formatNumber(seen)} / ${formatNumber(total)}`;
+  }, [scoredCandidates.length, seenQuickIds, scoredById]);
 
   return (
     <Modal
@@ -441,23 +565,17 @@ export const WhatToPlayModal: React.FC<WhatToPlayModalProps> = ({ isOpen, onClos
       title="🎲 What to Play Tonight?"
       maxWidthClass="max-w-2xl"
     >
-      <div className="space-y-4">
-        {/* Mode Selector & Quick Action Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          {/* Mode Switcher */}
-          <div className="grid grid-cols-2 p-1 rounded-2xl bg-[var(--card-2)] border border-[var(--line)] w-full sm:w-auto">
+      <div className="space-y-3.5">
+        {/* Compact Top Row: Mode Switcher + Shelf Scope Toggle */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="grid grid-cols-2 p-1 rounded-2xl bg-[var(--card-2)] border border-[var(--line)] flex-1 sm:flex-none">
             <button
               type="button"
-              onClick={() => {
-                setMode('quick');
-                if (!quickPickGame && filteredGames.length > 0) {
-                  setQuickPickGame(pickRandomGame(filteredGames));
-                }
-              }}
+              onClick={() => setMode('quick')}
               className={cn(
-                'px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 select-none',
+                'min-h-[38px] px-3 sm:px-4 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 select-none touch-manipulation',
                 mode === 'quick'
-                  ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-md font-black'
+                  ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-sm font-black'
                   : 'text-[var(--muted)] hover:text-[var(--ink)]'
               )}
             >
@@ -466,13 +584,11 @@ export const WhatToPlayModal: React.FC<WhatToPlayModalProps> = ({ isOpen, onClos
 
             <button
               type="button"
-              onClick={() => {
-                setMode('veto');
-              }}
+              onClick={() => setMode('veto')}
               className={cn(
-                'px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 select-none',
+                'min-h-[38px] px-3 sm:px-4 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 select-none touch-manipulation',
                 mode === 'veto'
-                  ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-md font-black'
+                  ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-sm font-black'
                   : 'text-[var(--muted)] hover:text-[var(--ink)]'
               )}
             >
@@ -480,280 +596,414 @@ export const WhatToPlayModal: React.FC<WhatToPlayModalProps> = ({ isOpen, onClos
             </button>
           </div>
 
-          {/* Quick Filter Toggles */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
-            {/* Dusty Gems Toggle */}
-            <button
-              type="button"
-              onClick={() => setDustyOnly((prev) => !prev)}
-              className={cn(
-                'px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer inline-flex items-center gap-1.5 shrink-0 select-none shadow-sm',
-                dustyOnly
-                  ? 'bg-amber-500/25 border-amber-400 text-amber-700 dark:text-amber-300 shadow-amber-500/20 font-black'
-                  : 'bg-[var(--card-2)] border-[var(--line)] text-[var(--muted)] hover:text-[var(--ink)]'
-              )}
-              title="Filter unplayed games or games not played in 60+ days"
-            >
-              <Sparkles className={cn('w-3.5 h-3.5', dustyOnly && 'fill-current text-amber-500')} />
-              <span>Dusty Gems</span>
-              {totalDustyCount > 0 && (
-                <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-amber-500/20 font-mono">
-                  {formatNumber(totalDustyCount)}
-                </span>
-              )}
-            </button>
-
-            {/* On Shelf Toggle */}
-            <button
-              type="button"
-              onClick={() => setShelfOnly((prev) => !prev)}
-              className={cn(
-                'px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer inline-flex items-center gap-1.5 shrink-0 select-none shadow-sm',
-                shelfOnly
-                  ? 'bg-[var(--card-2)] border-[var(--line-2)] text-[var(--ink)] font-bold'
-                  : 'bg-[var(--card)] border-[var(--line)] text-[var(--muted)] hover:text-[var(--ink)]'
-              )}
-              title="Show all collection games or only games on shelf"
-            >
-              <Package className="w-3.5 h-3.5 opacity-70" />
-              <span>{shelfOnly ? 'On Shelf' : 'All Games'}</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setShelfOnly((prev) => !prev)}
+            className={cn(
+              'min-h-[40px] px-3 rounded-2xl text-xs font-bold border transition-all cursor-pointer inline-flex items-center gap-1.5 shrink-0 select-none touch-manipulation',
+              shelfOnly
+                ? 'bg-[var(--card-2)] border-[var(--line-2)] text-[var(--ink)]'
+                : 'bg-[var(--card)] border-[var(--line)] text-[var(--muted)] hover:text-[var(--ink)]'
+            )}
+            title="Toggle between On Shelf and All playable collection games"
+          >
+            <Package className="w-3.5 h-3.5 opacity-75 shrink-0" />
+            <span>{shelfOnly ? 'On Shelf' : 'All'}</span>
+          </button>
         </div>
 
-        {/* Smart Filter Chips Container */}
-        <div className="p-3.5 rounded-2xl bg-[var(--card-2)]/60 border border-[var(--line)] space-y-2.5">
-          {/* Row 1: Players Count */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 text-xs">
-            <span className="text-[11px] font-bold text-[var(--muted)] shrink-0 w-14 flex items-center gap-1">
-              <Users className="w-3 h-3" /> Players
-            </span>
-            {(['any', '2', '3', '4', '5+'] as const).map((cnt) => (
-              <button
-                key={cnt}
-                type="button"
-                onClick={() => setPlayerCountFilter(cnt)}
-                className={cn(
-                  'px-2.5 py-1 rounded-xl text-xs font-semibold border transition-all cursor-pointer select-none shrink-0',
-                  playerCountFilter === cnt
-                    ? 'bg-[var(--accent)] text-[var(--accent-ink)] border-[var(--accent)] font-bold shadow-sm'
-                    : 'bg-[var(--card)] border-[var(--line)] text-[var(--muted)] hover:text-[var(--ink)]'
+        {/* Collapsible Filter Summary Bar (closed by default for instant mobile card focus) */}
+        <div className="rounded-2xl bg-[var(--card-2)]/60 border border-[var(--line)] overflow-hidden">
+          <div className="flex items-center justify-between gap-2 px-3 py-2">
+            <button
+              type="button"
+              onClick={() => setFiltersOpen((prev) => !prev)}
+              aria-expanded={filtersOpen}
+              className="flex-1 min-w-0 min-h-[36px] flex items-center gap-2 text-left cursor-pointer touch-manipulation"
+            >
+              <span className="text-xs font-semibold text-[var(--ink)] truncate">
+                {summaryParts.join(' · ')}
+              </span>
+              <span className="text-[11px] font-mono font-bold text-[var(--muted)] shrink-0 tabular-nums">
+                ·{' '}
+                {scoredCandidates.length > 0 ? (
+                  <span className="text-[var(--ink)]">
+                    {formatNumber(scoredCandidates.length)}{' '}
+                    {scoredCandidates.length === 1 ? 'game' : 'games'}
+                  </span>
+                ) : (
+                  <span className="text-amber-500">0 games</span>
                 )}
-              >
-                {cnt === 'any' ? 'Any' : `${cnt}p`}
-              </button>
-            ))}
-          </div>
+              </span>
+            </button>
 
-          {/* Row 2: Playtime Duration */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 text-xs">
-            <span className="text-[11px] font-bold text-[var(--muted)] shrink-0 w-14 flex items-center gap-1">
-              <Clock className="w-3 h-3" /> Time
-            </span>
-            {([
-              { id: 'any', label: 'Any' },
-              { id: '<30m', label: '< 30m' },
-              { id: '30-60m', label: '30–60m' },
-              { id: '60-120m', label: '61–120m' },
-              { id: '120m+', label: '> 120m' },
-            ] as const).map((d) => (
-              <button
-                key={d.id}
-                type="button"
-                onClick={() => setDurationFilter(d.id)}
-                className={cn(
-                  'px-2.5 py-1 rounded-xl text-xs font-semibold border transition-all cursor-pointer select-none shrink-0',
-                  durationFilter === d.id
-                    ? 'bg-[var(--accent)] text-[var(--accent-ink)] border-[var(--accent)] font-bold shadow-sm'
-                    : 'bg-[var(--card)] border-[var(--line)] text-[var(--muted)] hover:text-[var(--ink)]'
-                )}
-              >
-                {d.label}
-              </button>
-            ))}
-          </div>
-
-          {/* Row 3: Vibe / Weight */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 text-xs">
-            <span className="text-[11px] font-bold text-[var(--muted)] shrink-0 w-14 flex items-center gap-1">
-              <Flame className="w-3 h-3" /> Vibe
-            </span>
-            {([
-              { id: 'all', label: 'All' },
-              { id: 'light', label: 'Light / Party' },
-              { id: 'mid', label: 'Mid-weight' },
-              { id: 'heavy', label: 'Heavy Euro' },
-              { id: 'coop', label: '🤝 Co-op' },
-            ] as const).map((v) => (
-              <button
-                key={v.id}
-                type="button"
-                onClick={() => setVibeFilter(v.id)}
-                className={cn(
-                  'px-2.5 py-1 rounded-xl text-xs font-semibold border transition-all cursor-pointer select-none shrink-0',
-                  vibeFilter === v.id
-                    ? 'bg-[var(--accent)] text-[var(--accent-ink)] border-[var(--accent)] font-bold shadow-sm'
-                    : 'bg-[var(--card)] border-[var(--line)] text-[var(--muted)] hover:text-[var(--ink)]'
-                )}
-              >
-                {v.label}
-              </button>
-            ))}
-          </div>
-
-          {/* Status & Match Count Bar */}
-          <div className="flex items-center justify-between text-xs pt-1.5 border-t border-[var(--line)]">
-            <span className="text-[var(--muted)]">
-              {filteredGames.length > 0 ? (
-                <>
-                  <strong className="text-[var(--ink)] font-extrabold">{formatNumber(filteredGames.length)}</strong>{' '}
-                  {filteredGames.length === 1 ? 'game matches' : 'games match'} your criteria
-                </>
-              ) : (
-                <span className="text-amber-500 font-bold">0 games match filters</span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {activeFilterCount > 0 && (
+                <button
+                  type="button"
+                  onClick={handleResetFilters}
+                  className="min-h-[36px] px-2.5 rounded-xl text-xs font-bold text-[var(--accent)] hover:bg-[var(--card)] inline-flex items-center gap-1 cursor-pointer touch-manipulation"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span className="hidden sm:inline">Reset</span>
+                </button>
               )}
-            </span>
 
-            {isFilterActive && (
               <button
                 type="button"
-                onClick={handleResetFilters}
-                className="text-xs text-[var(--accent)] hover:underline inline-flex items-center gap-1 font-bold cursor-pointer"
+                onClick={() => setFiltersOpen((prev) => !prev)}
+                aria-expanded={filtersOpen}
+                className={cn(
+                  'min-h-[36px] px-3 rounded-xl text-xs font-bold border inline-flex items-center gap-1.5 cursor-pointer transition-colors touch-manipulation',
+                  filtersOpen || activeFilterCount > 0
+                    ? 'bg-[var(--card)] border-[var(--accent)]/50 text-[var(--ink)]'
+                    : 'bg-[var(--card)] border-[var(--line)] text-[var(--muted)] hover:text-[var(--ink)]'
+                )}
               >
-                <RotateCcw className="w-3 h-3" /> Reset Filters
+                <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--accent)]" />
+                <span>Filters</span>
+                {activeFilterCount > 0 && (
+                  <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--accent)] text-[var(--accent-ink)] text-[10px] font-black inline-flex items-center justify-center tabular-nums">
+                    {activeFilterCount}
+                  </span>
+                )}
+                <ChevronDown
+                  className={cn('w-3.5 h-3.5 transition-transform duration-200', filtersOpen && 'rotate-180')}
+                />
               </button>
-            )}
+            </div>
           </div>
+
+          <AnimatePresence initial={false}>
+            {filtersOpen && (
+              <motion.div
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: 'auto', opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                transition={{ duration: 0.18 }}
+                className="overflow-hidden border-t border-[var(--line)]"
+              >
+                <div className="p-3.5 space-y-3.5">
+                  {/* 1. Who's Playing (Optional Crew Affinity) */}
+                  {topPlayers.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px] font-bold text-[var(--muted)]">
+                        <span className="inline-flex items-center gap-1 uppercase tracking-wider">
+                          <Users className="w-3 h-3" /> Who&apos;s Playing (Optional)
+                        </span>
+                        {selectedPlayerIds.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedPlayerIds([]);
+                              if (!playerCountLockedByUser) setPlayerCountFilter('any');
+                            }}
+                            className="text-[var(--accent)] hover:underline cursor-pointer"
+                          >
+                            Clear ({selectedPlayerIds.length})
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {topPlayers.map((player) => {
+                          const active = selectedPlayerIds.includes(player.id);
+                          return (
+                            <button
+                              key={player.id}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => handleTogglePlayer(player.id)}
+                              className={cn(
+                                'min-h-[40px] pl-1.5 pr-3 rounded-xl text-xs font-bold border inline-flex items-center gap-1.5 cursor-pointer transition-all select-none touch-manipulation',
+                                active
+                                  ? 'bg-[var(--accent)]/15 border-[var(--accent)] text-[var(--ink)] shadow-xs'
+                                  : 'bg-[var(--card)] border-[var(--line)] text-[var(--muted)] hover:text-[var(--ink)]'
+                              )}
+                            >
+                              <PlayerAvatar
+                                player={player}
+                                size="sm"
+                                className="w-6 h-6 text-[10px] shrink-0"
+                              />
+                              <span className="max-w-[96px] truncate">{player.name}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 2. Players */}
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--muted)] inline-flex items-center gap-1">
+                      <Users className="w-3 h-3" /> Players
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      {PLAYER_COUNT_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          aria-pressed={playerCountFilter === opt.id}
+                          onClick={() => handleSelectPlayerCount(opt.id)}
+                          className={cn(
+                            'min-h-[40px] px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer select-none touch-manipulation',
+                            playerCountFilter === opt.id
+                              ? 'bg-[var(--accent)] text-[var(--accent-ink)] border-[var(--accent)] shadow-xs'
+                              : 'bg-[var(--card)] border-[var(--line)] text-[var(--muted)] hover:text-[var(--ink)]'
+                          )}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* 3. Time */}
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--muted)] inline-flex items-center gap-1">
+                      <Clock className="w-3 h-3" /> Time
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      {DURATION_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          aria-pressed={durationFilter === opt.id}
+                          onClick={() => setDurationFilter(opt.id)}
+                          className={cn(
+                            'min-h-[40px] px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer select-none touch-manipulation',
+                            durationFilter === opt.id
+                              ? 'bg-[var(--accent)] text-[var(--accent-ink)] border-[var(--accent)] shadow-xs'
+                              : 'bg-[var(--card)] border-[var(--line)] text-[var(--muted)] hover:text-[var(--ink)]'
+                          )}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* 4. Vibe */}
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--muted)] inline-flex items-center gap-1">
+                      <Flame className="w-3 h-3" /> Vibe
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      {VIBE_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          aria-pressed={vibeFilter === opt.id}
+                          onClick={() => setVibeFilter(opt.id)}
+                          className={cn(
+                            'min-h-[40px] px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer select-none touch-manipulation',
+                            vibeFilter === opt.id
+                              ? 'bg-[var(--accent)] text-[var(--accent-ink)] border-[var(--accent)] shadow-xs'
+                              : 'bg-[var(--card)] border-[var(--line)] text-[var(--muted)] hover:text-[var(--ink)]'
+                          )}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* 5. Freshness */}
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--muted)] inline-flex items-center gap-1">
+                      <Sparkles className="w-3 h-3" /> Freshness
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      {(
+                        [
+                          { id: 'smart', label: 'Crew Mix', count: null },
+                          { id: 'unplayed', label: 'Unplayed', count: unplayedCount },
+                          { id: 'dusty', label: 'Dusty 60d+', count: dustyCount },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          aria-pressed={freshnessFilter === opt.id}
+                          onClick={() => setFreshnessFilter(opt.id)}
+                          className={cn(
+                            'min-h-[40px] px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer select-none inline-flex items-center gap-1.5 touch-manipulation',
+                            freshnessFilter === opt.id
+                              ? 'bg-[var(--accent)] text-[var(--accent-ink)] border-[var(--accent)] shadow-xs'
+                              : 'bg-[var(--card)] border-[var(--line)] text-[var(--muted)] hover:text-[var(--ink)]'
+                          )}
+                        >
+                          <span>{opt.label}</span>
+                          {opt.count !== null && (
+                            <span
+                              className={cn(
+                                'text-[10px] px-1.5 py-0.5 rounded-full font-mono tabular-nums',
+                                freshnessFilter === opt.id
+                                  ? 'bg-black/15 text-[var(--accent-ink)]'
+                                  : 'bg-[var(--card-2)] text-[var(--muted)]'
+                              )}
+                            >
+                              {formatNumber(opt.count)}
+                            </span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
 
         {/* ---------------- QUICK PICK MODE ---------------- */}
         {mode === 'quick' && (
-          <div className="space-y-4">
-            {filteredGames.length === 0 ? (
-              <div className="text-center p-8 rounded-2xl border border-dashed border-[var(--line)] space-y-2">
+          <div className="space-y-3">
+            {scoredCandidates.length === 0 ? (
+              <div className="text-center p-7 rounded-2xl border border-dashed border-[var(--line)] space-y-2">
                 <span className="text-3xl block">⚠️</span>
                 <p className="font-bold text-sm text-[var(--ink)]">No games match current filters</p>
                 <p className="text-xs text-[var(--muted)]">
-                  Try turning off Dusty Gems or broadening player count and duration
+                  Try widening players, playtime, or switching Freshness back to Crew Mix.
                 </p>
-                <Button variant="secondary" size="sm" onClick={handleResetFilters} className="mt-2 text-xs">
-                  <RotateCcw className="w-3.5 h-3.5 mr-1" /> Reset All Filters
+                <Button variant="secondary" size="sm" onClick={handleResetFilters} className="mt-2 min-h-[40px]">
+                  <RotateCcw className="w-3.5 h-3.5 mr-1.5" /> Reset All Filters
                 </Button>
               </div>
-            ) : quickPickGame ? (
+            ) : quickPickCandidate ? (
               <AnimatePresence mode="wait">
                 <motion.div
-                  key={quickPickGame.id}
-                  initial={{ opacity: 0, scale: 0.96, y: 10 }}
+                  key={quickPickCandidate.game.id}
+                  initial={{ opacity: 0, scale: 0.97, y: 8 }}
                   animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.96, y: -10 }}
-                  transition={{ type: 'spring', stiffness: 380, damping: 28 }}
+                  exit={{ opacity: 0, scale: 0.97, y: -8 }}
+                  transition={{ type: 'spring', stiffness: 400, damping: 30 }}
                   className="p-4 sm:p-5 rounded-3xl bg-[var(--card)] border border-[var(--line-2)] shadow-xl space-y-4"
                 >
-                  {/* Spotlight Game Header */}
+                  {/* Top row: Reason Tag + Shuffle Bag Progress */}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--accent)]/12 border border-[var(--accent)]/30 text-[11px] font-bold text-[var(--accent)] min-w-0 truncate">
+                      <Sparkles className="w-3 h-3 shrink-0" />
+                      <span className="truncate">{quickPickCandidate.reasonTag}</span>
+                    </span>
+                    <span
+                      className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-lg bg-[var(--card-2)] border border-[var(--line)] text-[var(--muted)] shrink-0 tabular-nums"
+                      title="Shuffle bag progress (no repeats until all matching games are seen)"
+                    >
+                      {bagProgress}
+                    </span>
+                  </div>
+
+                  {/* Game Hero */}
                   <div className="flex items-start gap-3.5 sm:gap-4">
-                    {/* Game Cover */}
                     <GameCoverImage
-                      game={quickPickGame}
+                      game={quickPickCandidate.game}
                       className="w-20 h-24 sm:w-24 sm:h-28 rounded-2xl shrink-0 border border-[var(--line)] shadow-md"
                       fallbackIconClassName="w-8 h-8"
                     />
 
-                    {/* Game Details */}
-                    <div className="min-w-0 flex-1 space-y-1.5">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--accent)] flex items-center gap-1">
-                          <Dices className="w-3 h-3" /> Quick Pick Winner
-                        </span>
-                        {quickPickGame.yearPublished && (
-                          <span className="text-[11px] text-[var(--muted)]">
-                            · {quickPickGame.yearPublished}
-                          </span>
-                        )}
-                      </div>
-
+                    <div className="min-w-0 flex-1 space-y-2">
                       <h3 className="font-display font-extrabold text-lg sm:text-xl text-[var(--ink)] leading-snug line-clamp-2">
-                        {quickPickGame.name}
+                        {quickPickCandidate.game.name}
                       </h3>
 
-                      {/* Tag badges */}
-                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      {/* Compact metadata strip */}
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold bg-[var(--card-2)] border border-[var(--line)] text-[var(--ink)]">
                           <Users className="w-3 h-3 opacity-70" />
-                          {formatPlayerRange(quickPickGame.minPlayers, quickPickGame.maxPlayers, 'short')}
+                          {formatPlayerRange(
+                            quickPickCandidate.game.minPlayers,
+                            quickPickCandidate.game.maxPlayers,
+                            'short'
+                          )}
                         </span>
 
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold bg-[var(--card-2)] border border-[var(--line)] text-[var(--ink)]">
-                          <Clock className="w-3 h-3 opacity-70" />
-                          {quickPickGame.playingTime}m
-                        </span>
+                        {quickPickCandidate.game.playingTime > 0 && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold bg-[var(--card-2)] border border-[var(--line)] text-[var(--ink)]">
+                            <Clock className="w-3 h-3 opacity-70" />
+                            {quickPickCandidate.game.playingTime}m
+                          </span>
+                        )}
 
-                        {(() => {
-                          const v = getGameVibe(quickPickGame);
-                          const cfg = VIBE_CONFIG[v];
-                          return (
-                            <span
-                              className={cn(
-                                'inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-bold border',
-                                cfg.badgeClass
-                              )}
-                            >
-                              {cfg.label}
+                        {typeof quickPickCandidate.game.bggRating === 'number' &&
+                          quickPickCandidate.game.bggRating > 0 && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold bg-[var(--card-2)] border border-[var(--line)] text-[var(--ink)] tabular-nums">
+                              <Star className="w-3 h-3 text-amber-500 fill-amber-500" />
+                              BGG {quickPickCandidate.game.bggRating.toFixed(1)}
                             </span>
-                          );
-                        })()}
+                          )}
+
+                        <span
+                          className={cn(
+                            'inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-bold border',
+                            VIBE_CONFIG[quickPickCandidate.vibe].badgeClass
+                          )}
+                        >
+                          {VIBE_CONFIG[quickPickCandidate.vibe].label}
+                        </span>
                       </div>
 
-                      {/* History & Dusty Badge */}
+                      {/* Play history pill */}
                       {(() => {
-                        const m = gameMetricsMap[quickPickGame.id];
-                        const hist = formatPlayHistoryBadge(m);
+                        const hist = formatPlayHistoryBadge(quickPickCandidate.metrics);
                         return (
-                          <div className="pt-1">
-                            <span
-                              className={cn(
-                                'inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-lg border',
-                                hist.isUnplayed
-                                  ? 'bg-amber-500/15 border-amber-500/30 text-amber-600 dark:text-amber-300'
-                                  : 'bg-[var(--card-2)] border-[var(--line)] text-[var(--muted)]'
-                              )}
-                            >
-                              <span>{hist.text}</span>
-                            </span>
-                          </div>
+                          <p
+                            className={cn(
+                              'text-xs font-semibold',
+                              hist.isUnplayed
+                                ? 'text-amber-600 dark:text-amber-300'
+                                : 'text-[var(--muted)]'
+                            )}
+                          >
+                            {hist.text}
+                          </p>
                         );
                       })()}
                     </div>
                   </div>
 
-                  {/* Description preview */}
-                  {quickPickGame.description && (
-                    <p className="text-xs text-[var(--muted)] line-clamp-2 leading-relaxed border-t border-[var(--line)] pt-3">
-                      {quickPickGame.description}
-                    </p>
-                  )}
-
-                  {/* Action Buttons */}
-                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 pt-1">
-                    <Button
-                      variant="primary"
-                      size="lg"
-                      onClick={() => handleStartSession(quickPickGame.id)}
-                      className="flex-1 bg-[var(--accent)] hover:opacity-95 text-white font-black text-sm shadow-lg shadow-[var(--accent)]/25 min-h-[44px] rounded-full"
-                    >
-                      <Play className="w-4 h-4 fill-current mr-2" />
-                      Play This Game
-                    </Button>
-
+                  {/* Primary Action Row */}
+                  <div className="grid grid-cols-2 gap-2.5 pt-1">
                     <Button
                       variant="secondary"
                       size="lg"
                       onClick={handleRerollQuickPick}
-                      className="min-h-[44px] text-xs sm:text-sm font-bold text-[var(--ink)]"
+                      className="min-h-[44px] text-xs sm:text-sm font-bold text-[var(--ink)] touch-manipulation"
                     >
-                      <Shuffle className="w-4 h-4 mr-2" />
-                      Pick Another
+                      <Shuffle className="w-4 h-4 mr-1.5 shrink-0" />
+                      <span>Pick Another</span>
                     </Button>
+
+                    {readOnly ? (
+                      <Button
+                        variant="primary"
+                        size="lg"
+                        onClick={() => void handleCopyCandidate(quickPickCandidate, false)}
+                        className="bg-[var(--accent)] hover:opacity-95 text-[var(--accent-ink)] font-black text-xs sm:text-sm shadow-md min-h-[44px] rounded-full touch-manipulation"
+                      >
+                        {copiedKey === `quick:${quickPickCandidate.game.id}` ? (
+                          <>
+                            <Check className="w-4 h-4 mr-1.5 shrink-0" />
+                            <span>Copied!</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-4 h-4 mr-1.5 shrink-0" />
+                            <span>Copy Pick</span>
+                          </>
+                        )}
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="primary"
+                        size="lg"
+                        onClick={() => handleStartSession(quickPickCandidate.game.id)}
+                        className="bg-[var(--accent)] hover:opacity-95 text-white font-black text-xs sm:text-sm shadow-lg shadow-[var(--accent)]/25 min-h-[44px] rounded-full touch-manipulation"
+                      >
+                        <Play className="w-4 h-4 fill-current mr-1.5 shrink-0" />
+                        <span>Play This Game</span>
+                      </Button>
+                    )}
                   </div>
                 </motion.div>
               </AnimatePresence>
@@ -761,46 +1011,45 @@ export const WhatToPlayModal: React.FC<WhatToPlayModalProps> = ({ isOpen, onClos
           </div>
         )}
 
-        {/* ---------------- TABLE VETO MODE ---------------- */}
+        {/* ---------------- TABLE VETO MODE (ZERO NESTED SCROLL!) ---------------- */}
         {mode === 'veto' && (
-          <div className="space-y-4">
-            {filteredGames.length < 2 ? (
-              <div className="text-center p-8 rounded-2xl border border-dashed border-[var(--line)] space-y-2">
+          <div className="space-y-3">
+            {scoredCandidates.length < 2 ? (
+              <div className="text-center p-7 rounded-2xl border border-dashed border-[var(--line)] space-y-2">
                 <span className="text-3xl block">⚠️</span>
                 <p className="font-bold text-sm text-[var(--ink)]">Need at least 2 games for Table Veto</p>
                 <p className="text-xs text-[var(--muted)]">
-                  Please loosen your filters so there are at least 2–5 games to vote on
+                  Loosen filters so there are 2–5 games for the crew to eliminate.
                 </p>
-                <Button variant="secondary" size="sm" onClick={handleResetFilters} className="mt-2 text-xs">
-                  <RotateCcw className="w-3.5 h-3.5 mr-1" /> Reset All Filters
+                <Button variant="secondary" size="sm" onClick={handleResetFilters} className="mt-2 min-h-[40px]">
+                  <RotateCcw className="w-3.5 h-3.5 mr-1.5" /> Reset All Filters
                 </Button>
               </div>
             ) : vetoWinner ? (
               /* CONSENSUS WINNER CELEBRATION CARD */
               <motion.div
-                initial={{ opacity: 0, scale: 0.94, y: 12 }}
+                initial={{ opacity: 0, scale: 0.95, y: 10 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
-                transition={{ type: 'spring', stiffness: 350, damping: 25 }}
-                className="p-5 sm:p-6 rounded-3xl bg-gradient-to-b from-amber-500/20 via-orange-500/15 to-transparent border-2 border-amber-400 shadow-2xl space-y-4 text-center"
+                transition={{ type: 'spring', stiffness: 360, damping: 26 }}
+                className="p-5 rounded-3xl bg-gradient-to-b from-amber-500/20 via-orange-500/10 to-transparent border-2 border-amber-400 shadow-2xl space-y-4 text-center"
               >
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500 text-[#161311] font-black text-xs uppercase tracking-wider shadow-md">
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500 text-[#161311] font-black text-xs uppercase tracking-wider shadow-sm">
                   <Trophy className="w-3.5 h-3.5 fill-current" />
                   Table Consensus Winner!
                 </div>
 
                 <div className="space-y-1">
                   <h3 className="font-display font-black text-xl sm:text-2xl text-[var(--ink)]">
-                    {vetoWinner.name}
+                    {vetoWinner.game.name}
                   </h3>
-                  <p className="text-xs text-[var(--muted)]">
-                    The group eliminated all other choices. This game hits the table tonight!
+                  <p className="text-xs font-semibold text-[var(--accent)]">
+                    {vetoWinner.reasonTag}
                   </p>
                 </div>
 
-                {/* Cover and details */}
-                <div className="flex items-center justify-center gap-4 py-2">
+                <div className="flex items-center justify-center gap-4 py-1">
                   <GameCoverImage
-                    game={vetoWinner}
+                    game={vetoWinner.game}
                     className="w-24 h-32 rounded-2xl shrink-0 border-2 border-amber-400/60 shadow-xl"
                     fallbackIconClassName="w-9 h-9"
                   />
@@ -808,113 +1057,154 @@ export const WhatToPlayModal: React.FC<WhatToPlayModalProps> = ({ isOpen, onClos
                   <div className="text-left space-y-1.5 text-xs">
                     <div className="flex items-center gap-1.5 font-bold text-[var(--ink)]">
                       <Users className="w-3.5 h-3.5 text-amber-500" />
-                      {formatPlayerRange(vetoWinner.minPlayers, vetoWinner.maxPlayers, 'full')}
+                      {formatPlayerRange(vetoWinner.game.minPlayers, vetoWinner.game.maxPlayers, 'full')}
                     </div>
-                    <div className="flex items-center gap-1.5 font-bold text-[var(--ink)]">
-                      <Clock className="w-3.5 h-3.5 text-amber-500" />
-                      {vetoWinner.playingTime} minutes
+                    {vetoWinner.game.playingTime > 0 && (
+                      <div className="flex items-center gap-1.5 font-bold text-[var(--ink)]">
+                        <Clock className="w-3.5 h-3.5 text-amber-500" />
+                        {vetoWinner.game.playingTime} minutes
+                      </div>
+                    )}
+                    <div className="text-[11px] font-bold text-amber-600 dark:text-amber-300">
+                      {formatPlayHistoryBadge(vetoWinner.metrics).text}
                     </div>
-                    {(() => {
-                      const m = gameMetricsMap[vetoWinner.id];
-                      const hist = formatPlayHistoryBadge(m);
-                      return (
-                        <div className="text-[11px] font-bold text-amber-600 dark:text-amber-300">
-                          {hist.text}
-                        </div>
-                      );
-                    })()}
                   </div>
                 </div>
 
-                {/* Final Actions */}
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 pt-2">
-                  <Button
-                    variant="primary"
-                    size="lg"
-                    onClick={() => handleStartSession(vetoWinner.id)}
-                    className="bg-[var(--accent)] hover:opacity-95 text-white font-black text-sm sm:text-base shadow-lg shadow-[var(--accent)]/30 min-h-[46px] px-8 rounded-full"
-                  >
-                    <Play className="w-4 h-4 fill-current mr-2" />
-                    Play This Game Now
-                  </Button>
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5 pt-1">
+                  {readOnly ? (
+                    <Button
+                      variant="primary"
+                      size="lg"
+                      onClick={() => void handleCopyCandidate(vetoWinner, true)}
+                      className="bg-[var(--accent)] hover:opacity-95 text-[var(--accent-ink)] font-black text-sm shadow-lg min-h-[44px] px-6 rounded-full touch-manipulation"
+                    >
+                      {copiedKey === `veto:${vetoWinner.game.id}` ? (
+                        <>
+                          <Check className="w-4 h-4 mr-1.5" /> Copied!
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-4 h-4 mr-1.5" /> Copy Consensus
+                        </>
+                      )}
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="primary"
+                      size="lg"
+                      onClick={() => handleStartSession(vetoWinner.game.id)}
+                      className="bg-[var(--accent)] hover:opacity-95 text-white font-black text-sm shadow-lg shadow-[var(--accent)]/30 min-h-[44px] px-6 rounded-full touch-manipulation"
+                    >
+                      <Play className="w-4 h-4 fill-current mr-1.5" /> Play This Game
+                    </Button>
+                  )}
 
-                  <Button
-                    variant="secondary"
-                    size="lg"
-                    onClick={() => initVetoPool(filteredGames)}
-                    className="min-h-[46px] text-xs sm:text-sm font-bold text-[var(--ink)]"
-                  >
-                    <RotateCcw className="w-4 h-4 mr-2" />
-                    Start Another Veto
-                  </Button>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button
+                      variant="secondary"
+                      size="lg"
+                      onClick={handleUndoVeto}
+                      disabled={vetoedIds.length === 0}
+                      className="min-h-[44px] text-xs font-bold text-[var(--ink)] touch-manipulation"
+                    >
+                      <Undo2 className="w-4 h-4 mr-1.5" /> Undo
+                    </Button>
+
+                    <Button
+                      variant="secondary"
+                      size="lg"
+                      onClick={handleReshuffleVeto}
+                      className="min-h-[44px] text-xs font-bold text-[var(--ink)] touch-manipulation"
+                    >
+                      <RotateCcw className="w-4 h-4 mr-1.5" /> New Round
+                    </Button>
+                  </div>
                 </div>
               </motion.div>
             ) : (
-              /* ACTIVE VETO ELIMINATION STAGE */
-              <div className="space-y-3">
-                <div className="flex items-center justify-between p-3 rounded-2xl bg-[var(--card-2)] border border-[var(--line)] text-xs">
-                  <div className="flex items-center gap-2">
-                    <span className="text-base select-none">🗳️</span>
-                    <div>
-                      <span className="font-extrabold text-[var(--ink)]">
-                        {formatNumber(activeVetoCandidates.length)} Candidates Remaining
-                      </span>
-                      <p className="text-[11px] text-[var(--muted)]">
-                        Take turns tapping &quot;Veto&quot; on games you don&apos;t want until 1 remains.
-                      </p>
-                    </div>
+              /* ACTIVE VETO STAGE — flows directly inside Modal scroll, ZERO nested overflow! */
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 rounded-2xl bg-[var(--card-2)] border border-[var(--line)]">
+                  <div className="min-w-0">
+                    <span className="text-xs font-extrabold text-[var(--ink)] tabular-nums">
+                      {formatNumber(activeVetoCandidates.length)} of {formatNumber(vetoPoolCandidates.length)} left
+                    </span>
+                    <p className="text-[11px] text-[var(--muted)]">
+                      Take turns vetoing until 1 game remains.
+                    </p>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => initVetoPool(filteredGames)}
-                    className="px-2.5 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--card)] hover:bg-[var(--card-3)] text-[11px] font-bold text-[var(--ink)] inline-flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
-                  >
-                    <Shuffle className="w-3 h-3" /> Reshuffle
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleUndoVeto}
+                      disabled={vetoedIds.length === 0}
+                      className={cn(
+                        'min-h-[40px] px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-colors touch-manipulation',
+                        vetoedIds.length > 0
+                          ? 'border-[var(--line-2)] bg-[var(--card)] hover:bg-[var(--card-3)] text-[var(--ink)] cursor-pointer'
+                          : 'border-[var(--line)] bg-[var(--card)]/50 text-[var(--muted)]/50 cursor-not-allowed'
+                      )}
+                    >
+                      <Undo2 className="w-3.5 h-3.5" />
+                      <span>Undo</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleReshuffleVeto}
+                      className="min-h-[40px] px-3 rounded-xl border border-[var(--line)] bg-[var(--card)] hover:bg-[var(--card-3)] text-xs font-bold text-[var(--ink)] inline-flex items-center gap-1.5 cursor-pointer transition-colors touch-manipulation"
+                    >
+                      <Shuffle className="w-3.5 h-3.5" />
+                      <span>Reshuffle</span>
+                    </button>
+                  </div>
                 </div>
 
-                {/* Candidate Cards Grid */}
-                <div className="grid grid-cols-1 gap-2.5 max-h-[380px] overflow-y-auto pr-1">
+                <div className="grid grid-cols-1 gap-2.5">
                   <AnimatePresence>
-                    {activeVetoCandidates.map((g) => {
-                      const m = gameMetricsMap[g.id];
-                      const hist = formatPlayHistoryBadge(m);
-                      const vibe = getGameVibe(g);
-                      const vibeCfg = VIBE_CONFIG[vibe];
+                    {activeVetoCandidates.map((item) => {
+                      const hist = formatPlayHistoryBadge(item.metrics);
+                      const vibeCfg = VIBE_CONFIG[item.vibe];
 
                       return (
                         <motion.div
-                          key={g.id}
+                          key={item.game.id}
                           layout
-                          initial={{ opacity: 0, y: 8 }}
+                          initial={{ opacity: 0, y: 6 }}
                           animate={{ opacity: 1, y: 0 }}
-                          exit={{ opacity: 0, scale: 0.9, x: -16, transition: { duration: 0.15 } }}
-                          className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-[var(--card)] border border-[var(--line)] hover:border-[var(--line-2)] shadow-sm transition-all"
+                          exit={{ opacity: 0, scale: 0.92, x: -16, transition: { duration: 0.14 } }}
+                          className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-[var(--card)] border border-[var(--line)] hover:border-[var(--line-2)] shadow-xs transition-all"
                         >
-                          <div className="flex items-center gap-3 min-w-0">
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
                             <GameCoverImage
-                              game={g}
-                              className="w-12 h-14 rounded-xl shrink-0 border border-[var(--line)] shadow-sm"
+                              game={item.game}
+                              className="w-12 h-14 rounded-xl shrink-0 border border-[var(--line)] shadow-xs"
                               fallbackIconClassName="w-5 h-5"
                             />
 
-                            <div className="min-w-0 space-y-0.5">
+                            <div className="min-w-0 flex-1 space-y-0.5">
                               <h4 className="font-display font-bold text-sm text-[var(--ink)] truncate">
-                                {g.name}
+                                {item.game.name}
                               </h4>
-                              <div className="flex items-center gap-1.5 text-[10px] text-[var(--muted)] flex-wrap">
+                              <div className="flex items-center gap-1.5 text-[11px] text-[var(--muted)] flex-wrap">
                                 <span>
-                                  {formatPlayerRange(g.minPlayers, g.maxPlayers, 'short')}
+                                  {formatPlayerRange(item.game.minPlayers, item.game.maxPlayers, 'short')}
                                 </span>
-                                <span>·</span>
-                                <span>{g.playingTime}m</span>
-                                <span>·</span>
-                                <span className={cn('px-1.5 py-0.2 rounded font-semibold border', vibeCfg.badgeClass)}>
-                                  {vibeCfg.label}
+                                {item.game.playingTime > 0 && (
+                                  <>
+                                    <span>·</span>
+                                    <span>{item.game.playingTime}m</span>
+                                  </>
+                                )}
+                                <span className={cn('px-1.5 py-0.2 rounded font-semibold border text-[10px]', vibeCfg.badgeClass)}>
+                                  {vibeCfg.shortLabel}
                                 </span>
                               </div>
-                              <div className="text-[10px] text-[var(--muted)]">
+                              <div className="text-[11px] text-[var(--muted)] truncate">
+                                <span className="text-[var(--accent)] font-semibold">{item.reasonTag}</span>
+                                {' · '}
                                 <span className={hist.isUnplayed ? 'text-amber-500 font-bold' : ''}>
                                   {hist.text}
                                 </span>
@@ -922,11 +1212,10 @@ export const WhatToPlayModal: React.FC<WhatToPlayModalProps> = ({ isOpen, onClos
                             </div>
                           </div>
 
-                          {/* VETO BUTTON */}
                           <button
                             type="button"
-                            onClick={() => handleVetoGame(g.id)}
-                            className="px-3.5 py-2 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-600 hover:text-white text-rose-500 dark:text-rose-400 font-extrabold text-xs inline-flex items-center gap-1.5 shrink-0 transition-all cursor-pointer shadow-sm min-h-[38px] active:scale-95"
+                            onClick={() => handleVetoGame(item.game.id)}
+                            className="min-h-[44px] min-w-[72px] px-3.5 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-600 hover:text-white text-rose-500 dark:text-rose-400 font-extrabold text-xs inline-flex items-center justify-center gap-1.5 shrink-0 transition-all cursor-pointer shadow-xs active:scale-95 touch-manipulation"
                           >
                             <Ban className="w-3.5 h-3.5" />
                             <span>Veto</span>
@@ -943,6 +1232,50 @@ export const WhatToPlayModal: React.FC<WhatToPlayModalProps> = ({ isOpen, onClos
       </div>
     </Modal>
   );
+};
+
+const StoreConnectedWhatToPlayModal: React.FC<WhatToPlayModalProps> = ({
+  isOpen,
+  onClose,
+  games,
+  sessions,
+  players,
+  readOnly = false,
+  groupName,
+}) => {
+  const storeGames = useGameStore((s) => s.games);
+  const storeSessions = useSessionStore((s) => s.sessions);
+  const storePlayers = usePlayerStore((s) => s.players);
+
+  return (
+    <WhatToPlayModalInner
+      isOpen={isOpen}
+      onClose={onClose}
+      games={games ?? storeGames}
+      sessions={sessions ?? storeSessions}
+      players={players ?? storePlayers}
+      readOnly={readOnly}
+      groupName={groupName}
+    />
+  );
+};
+
+export const WhatToPlayModal: React.FC<WhatToPlayModalProps> = (props) => {
+  // When explicit snapshot data is supplied (e.g. Public Spectator View), bypass Zustand stores completely
+  if (props.games !== undefined && props.sessions !== undefined && props.players !== undefined) {
+    return (
+      <WhatToPlayModalInner
+        isOpen={props.isOpen}
+        onClose={props.onClose}
+        games={props.games}
+        sessions={props.sessions}
+        players={props.players}
+        readOnly={Boolean(props.readOnly)}
+        groupName={props.groupName}
+      />
+    );
+  }
+  return <StoreConnectedWhatToPlayModal {...props} />;
 };
 
 export default WhatToPlayModal;
