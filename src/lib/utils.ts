@@ -982,8 +982,9 @@ export function filterSessionsByRecordScope(
   scope: SessionRecordScope = DEFAULT_RECORD_SCOPE,
   gamesById?: ReadonlyMap<string, BoardGame>
 ): PlaySession[] {
-  if (scope === 'all') return sessions;
-  return sessions.filter((session) => !isCoopSession(session, gamesById?.get(session.gameId)));
+  const completed = sessions.filter((session) => isCompletedResultSession(session));
+  if (scope === 'all') return completed;
+  return completed.filter((session) => !isCoopSession(session, gamesById?.get(session.gameId)));
 }
 
 /** Team outcomes are always counted separately from competitive individual records. */
@@ -994,6 +995,7 @@ export function calculateCoopOutcomes(
   let coopPlays = 0;
   let teamWins = 0;
   for (const session of sessions) {
+    if (!isCompletedResultSession(session)) continue;
     const game = gamesById?.get(session.gameId);
     if (!isCoopSession(session, game)) continue;
     coopPlays += 1;
@@ -1586,11 +1588,11 @@ export function isDraftMatchingCompletedSession(
       if (!isPlayerMatch) return false;
     }
 
-    // 3. Date check: match on played date (YYYY-MM-DD)
+    // 3. Date check: match on played date (YYYY-MM-DD in local timezone)
     if (draft.datePlayed && s.datePlayed) {
-      const draftDate = draft.datePlayed.split('T')[0];
-      const sessionDate = s.datePlayed.split('T')[0];
-      if (draftDate !== sessionDate) return false;
+      const draftDate = toLocalCalendarDate(draft.datePlayed);
+      const sessionDate = toLocalCalendarDate(s.datePlayed);
+      if (draftDate && sessionDate && draftDate !== sessionDate) return false;
     }
 
     // 4. Creation time correlation

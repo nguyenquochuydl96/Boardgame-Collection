@@ -231,13 +231,22 @@ export const DayDigestShareModal: React.FC<DayDigestShareModalProps> = ({
     ? `Play-Day Digest · ${formatCalendarDateLabel(activeDateKey)}`
     : 'Play-Day Digest';
 
-  const canNativeShare = Boolean(
-    cardBlob &&
-      typeof navigator !== 'undefined' &&
-      typeof navigator.share === 'function' &&
-      typeof navigator.canShare === 'function' &&
-      navigator.canShare({ files: [new File([cardBlob], fileName, { type: 'image/png' })] })
-  );
+  const canNativeShare = useMemo(() => {
+    if (
+      !cardBlob ||
+      typeof navigator === 'undefined' ||
+      typeof navigator.share !== 'function' ||
+      typeof navigator.canShare !== 'function' ||
+      typeof File === 'undefined'
+    ) {
+      return false;
+    }
+    try {
+      return navigator.canShare({ files: [new File([cardBlob], fileName, { type: 'image/png' })] });
+    } catch {
+      return false;
+    }
+  }, [cardBlob, fileName]);
 
   const browserClipboard =
     typeof navigator === 'undefined'
@@ -414,7 +423,7 @@ export const DayDigestShareModal: React.FC<DayDigestShareModalProps> = ({
                     maxLength={MAX_DAY_DIGEST_NOTE}
                     rows={2}
                     onChange={(event) => setCustomClosingNote(event.target.value)}
-                    placeholder="e.g. Tối thứ 7 cháy hết mình, hẹn tuần sau phục thù!"
+                    placeholder="e.g. Epic Saturday night — rematch next week!"
                     className="min-w-0 w-full resize-none rounded-xl border border-[var(--line)] bg-[var(--card-2)] px-3 py-2 text-sm text-[var(--ink)] placeholder:text-[var(--muted)] focus:outline-none focus:ring-1 focus:ring-[var(--accent)]"
                   />
                 </div>

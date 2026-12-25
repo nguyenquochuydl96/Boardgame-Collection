@@ -3959,3 +3959,151 @@ test('buildCoverFallbackCandidates & loadFirstCanvasImageSafe deduplicate and fa
   const miss = await loadFirstCanvasImageSafe(['', null, 'https://broken.example/a.jpg'], 5000, {}, async () => null);
   assert.equal(miss, null);
 });
+
+test('Newspaper Share Card renders winner name(s) and VICTORY/WIN for win_only (1, 2, 3 winners) and unlocks lowestScoreWins Durian close/blowout lore', async () => {
+  const { drawModernBroadsheet } = await import('./shareCardPrint');
+  const { resolveGameLoreEditions } = await import('./shareCardGameLore');
+
+  const mkCtx = () => {
+    const texts: string[] = [];
+    const ctx = {
+      font: '400 20px "Newsreader"',
+      fillStyle: '#000',
+      strokeStyle: '#000',
+      lineWidth: 1,
+      textAlign: 'left',
+      textBaseline: 'top',
+      globalAlpha: 1,
+      save() {},
+      restore() {},
+      beginPath() {},
+      closePath() {},
+      moveTo() {},
+      lineTo() {},
+      arc() {},
+      ellipse() {},
+      rect() {},
+      quadraticCurveTo() {},
+      clip() {},
+      fill() {},
+      stroke() {},
+      fillRect() {},
+      strokeRect() {},
+      clearRect() {},
+      setLineDash() {},
+      translate() {},
+      rotate() {},
+      scale() {},
+      drawImage() {},
+      createLinearGradient: () => ({ addColorStop() {} }),
+      createRadialGradient: () => ({ addColorStop() {} }),
+      measureText(str: string) {
+        const m = /(\d+(?:\.\d+)?)px/.exec(this.font);
+        const px = m ? Number(m[1]) : 20;
+        return {
+          width: str.length * px * 0.52,
+          actualBoundingBoxAscent: px * 0.78,
+          actualBoundingBoxDescent: px * 0.22,
+        };
+      },
+      fillText(str: string) {
+        texts.push(String(str));
+      },
+      strokeText() {},
+    };
+    return { ctx: ctx as unknown as Parameters<typeof drawModernBroadsheet>[0], texts };
+  };
+
+  // 1. Single win_only winner (Skull)
+  const winOnly1Session: PlaySession = {
+    id: 'wo-1',
+    status: 'completed',
+    gameId: 'g-skull',
+    gameName: 'Skull',
+    gameThumbnail: '',
+    scoringMode: 'win_only',
+    datePlayed: '2026-12-25',
+    createdAt: '2026-12-25T12:00:00Z',
+    firstPlayerMethod: 'manual',
+    winnerIds: ['p1'],
+    winnerId: 'p1',
+    players: [
+      { playerId: 'p1', playerName: 'Heo', isWinner: true },
+      { playerId: 'p2', playerName: 'Hằng', isWinner: false },
+      { playerId: 'p3', playerName: 'Anh Huy', isWinner: false },
+    ],
+  };
+  const data1 = buildSessionShareCardData(winOnly1Session, { allSessions: [winOnly1Session], format: 'broadsheet' });
+  const c1 = mkCtx();
+  drawModernBroadsheet(c1.ctx, data1, null, false, []);
+  assert.ok(c1.texts.includes('Heo'), '1-winner win_only Newspaper must render winner name Heo');
+  assert.ok(c1.texts.includes('VICTORY'), '1-winner win_only Newspaper must render VICTORY');
+  assert.equal(c1.texts.includes('TIE'), false, '1-winner win_only Newspaper must NEVER print TIE');
+  assert.equal(c1.texts.includes('★'), false, '1-winner win_only Newspaper must NOT fall back to ★ badge');
+
+  // 2. Two win_only co-winners (Secret Hitler / team win)
+  const winOnly2Session: PlaySession = {
+    ...winOnly1Session,
+    id: 'wo-2',
+    gameId: 'g-sh',
+    gameName: 'Secret Hitler',
+    winnerIds: ['p1', 'p2'],
+    winnerId: 'p1',
+    players: [
+      { playerId: 'p1', playerName: 'Heo', isWinner: true },
+      { playerId: 'p2', playerName: 'Hằng', isWinner: true },
+      { playerId: 'p3', playerName: 'Anh Huy', isWinner: false },
+      { playerId: 'p4', playerName: 'Lộc', isWinner: false },
+    ],
+  };
+  const data2 = buildSessionShareCardData(winOnly2Session, { allSessions: [winOnly2Session], format: 'broadsheet' });
+  const c2 = mkCtx();
+  drawModernBroadsheet(c2.ctx, data2, null, false, []);
+  assert.ok(c2.texts.includes('Heo') && c2.texts.includes('Hằng'), '2-winner win_only Newspaper must render both winner names');
+  assert.ok(c2.texts.includes('WIN'), '2-winner win_only Newspaper must render WIN');
+  assert.equal(c2.texts.includes('TIE'), false, '2-winner win_only Newspaper must NEVER print TIE');
+
+  // 3. Three win_only co-winners must show names in subtitle and WIN (not TIE)
+  const winOnly3Session: PlaySession = {
+    ...winOnly2Session,
+    id: 'wo-3',
+    winnerIds: ['p1', 'p2', 'p3'],
+    players: [
+      { playerId: 'p1', playerName: 'Heo', isWinner: true },
+      { playerId: 'p2', playerName: 'Hằng', isWinner: true },
+      { playerId: 'p3', playerName: 'Anh Huy', isWinner: true },
+      { playerId: 'p4', playerName: 'Lộc', isWinner: false },
+    ],
+  };
+  const data3 = buildSessionShareCardData(winOnly3Session, { allSessions: [winOnly3Session], format: 'broadsheet' });
+  const c3 = mkCtx();
+  drawModernBroadsheet(c3.ctx, data3, null, false, []);
+  assert.ok(c3.texts.some((t) => t.includes('Heo') && t.includes('Hằng')), '3-winner win_only Newspaper must list winner names');
+  assert.ok(c3.texts.includes('WIN'), '3-winner win_only Newspaper must render WIN');
+  assert.equal(c3.texts.includes('TIE'), false, '3-winner win_only Newspaper must NEVER print TIE');
+
+  // 4. Durian lowestScoreWins unlocks close & blowout game lore even when desk === 'lowest'
+  const durianClose = resolveGameLoreEditions({
+    gameBggId: '307963',
+    gameTitle: 'Durian',
+    desk: 'lowest',
+    mode: 'points',
+    winnersCount: 1,
+    activeContexts: [],
+    isClose: true,
+    isBlowout: false,
+  });
+  assert.equal(durianClose[0]?.id, 'lore-durian-03');
+
+  const durianBlowout = resolveGameLoreEditions({
+    gameBggId: '307963',
+    gameTitle: 'Durian',
+    desk: 'lowest',
+    mode: 'points',
+    winnersCount: 1,
+    activeContexts: [],
+    isClose: false,
+    isBlowout: true,
+  });
+  assert.equal(durianBlowout[0]?.id, 'lore-durian-02');
+});

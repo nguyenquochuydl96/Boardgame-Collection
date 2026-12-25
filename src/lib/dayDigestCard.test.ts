@@ -1623,3 +1623,30 @@ test('Vintage Letterpress Broadsheet Day Digest uses IM Fell English SC + uprigh
     assert.equal(call.dh, c12.drawImageCalls[0].dh);
   }
 });
+
+test('dayDigest Wooden Spoon respects game.lowestScoreWins even when legacy session omits session.lowestScoreWins', () => {
+  const durianGame = makeGame('g-durian', 'Durian', { bggId: '307963', lowestScoreWins: true });
+  const legacyDurianSessions: PlaySession[] = [
+    // Legacy Durian play #1: lowestScoreWins omitted on session; p1 (1 pt) WON, p3 (11 pts) came LAST
+    makeSession('dur-1', 'g-durian', 'Durian', '2026-12-20', [
+      { playerId: 'p1', playerName: 'Hằng', score: 1, isWinner: true },
+      { playerId: 'p2', playerName: 'Huy', score: 5, isWinner: false },
+      { playerId: 'p3', playerName: 'Minh Khôi', score: 11, isWinner: false },
+    ], { durationMinutes: 20, createdAt: '2026-12-20T05:00:00Z' }),
+    // Legacy Durian play #2: p1 (2 pts) WON, p3 (10 pts) came LAST again (2x Wooden Spoon)
+    makeSession('dur-2', 'g-durian', 'Durian', '2026-12-20', [
+      { playerId: 'p1', playerName: 'Hằng', score: 2, isWinner: true },
+      { playerId: 'p2', playerName: 'Huy', score: 6, isWinner: false },
+      { playerId: 'p3', playerName: 'Minh Khôi', score: 10, isWinner: false },
+    ], { durationMinutes: 20, createdAt: '2026-12-20T06:00:00Z' }),
+  ];
+
+  const data = buildDayDigestData('2026-12-20', legacyDurianSessions, {
+    games: [durianGame],
+    players: PLAYERS,
+  });
+  assert.ok(data);
+  assert.equal(data.highlightBox.label, 'CELLAR REGULAR');
+  assert.equal(data.highlightBox.value, 'Minh Khôi');
+  assert.notEqual(data.highlightBox.value, 'Hằng');
+});

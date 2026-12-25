@@ -139,6 +139,7 @@ export function App() {
               <Route path="players/:playerId" element={<PublicPlayerPage />} />
               <Route path="recap" element={<PublicRecapPage />} />
               <Route path="recap/:year" element={<PublicRecapPage />} />
+              <Route path="*" element={<Navigate to="." replace />} />
             </Route>
 
             {/* Primary Authenticated / Owner Vault Application */}

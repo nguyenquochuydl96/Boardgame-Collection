@@ -124,3 +124,18 @@ test('applyCalculatorKey handles rapid multi-round scoring, backspace, clear, ne
   assert.deepEqual(resolveCommittedScore(''), { score: undefined, formatted: '' });
   assert.deepEqual(resolveCommittedScore('-'), { score: undefined, formatted: '' });
 });
+
+test('scoreExpression guards overflow bounds (no Infinity) and preserves fallbackScore on malformed expressions', () => {
+  // Huge overflow numbers must return null instead of Infinity
+  assert.equal(evaluateScoreExpression('999999999999'), null);
+  assert.equal(evaluateScoreExpression('1000000*1000000'), null);
+  assert.equal(formatScoreNumber(1e305), '');
+  assert.equal(evaluateScoreExpression('1000000000'), 1000000000);
+
+  // Malformed non-empty expression preserves previous valid score instead of silently blanking
+  assert.deepEqual(resolveCommittedScore('12+*5', 42), { score: 42, formatted: '42' });
+  assert.deepEqual(resolveCommittedScore('12.3.4', -15), { score: -15, formatted: '-15' });
+  // Explicitly clearing input still clears the score to undefined
+  assert.deepEqual(resolveCommittedScore('', 42), { score: undefined, formatted: '' });
+  assert.deepEqual(resolveCommittedScore('   ', 42), { score: undefined, formatted: '' });
+});

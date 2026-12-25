@@ -28,7 +28,7 @@ import { useSessionStore } from '../store/useSessionStore';
 import { useLocationStore } from '../store/useLocationStore';
 import { useGameStore } from '../store/useGameStore';
 import { getPlayStyleInfo } from '../lib/boardgameAvatars';
-import { formatNumber, formatCount, normalizeLocationKey, sortVenuesByPlayCount, sortPlayersByPlayCount, getSessionWinners, filterSessionsByRecordScope } from '../lib/utils';
+import { formatNumber, formatCount, normalizeLocationKey, sortVenuesByPlayCount, sortPlayersByPlayCount, getSessionWinners, filterSessionsByRecordScope, isCompletedResultSession } from '../lib/utils';
 import { buildStatsPlayersUrl } from '../lib/statsNavigation';
 import { getCachedAchievementsSnapshot } from '../lib/achievementsCache';
 import { Player, GameLocation } from '../types';
@@ -182,6 +182,7 @@ export const PlayersPage: React.FC = () => {
     >();
 
     for (const s of sessions) {
+      if (!isCompletedResultSession(s)) continue;
       if (!s.location || !s.location.trim()) continue;
       const key = normalizeLocationKey(s.location);
       if (!key) continue;

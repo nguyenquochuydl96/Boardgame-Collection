@@ -63,7 +63,7 @@ export const Modal: React.FC<ModalProps> = ({
     <AnimatePresence>
       {isOpen && (
         <div
-          className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-6 overflow-y-auto"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-6"
           role="dialog"
           aria-modal="true"
           aria-label={title || 'Modal dialog'}
@@ -106,7 +106,7 @@ export const Modal: React.FC<ModalProps> = ({
                 </motion.button>
               </div>
             )}
-            <div className="p-4 sm:p-6 overflow-y-auto">{children}</div>
+            <div className="p-4 sm:p-6 overflow-y-auto overscroll-contain">{children}</div>
           </motion.div>
         </div>
       )}

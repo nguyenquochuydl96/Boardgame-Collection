@@ -504,9 +504,11 @@ const WhatToPlayModalInner: React.FC<InnerProps> = ({
 
   const handleUndoVeto = () => {
     if (vetoedIds.length === 0) return;
+    const restoredId = vetoedIds[vetoedIds.length - 1];
     playTickSound(1.0);
     setCopiedKey(null);
     setVetoedIds((prev) => prev.slice(0, -1));
+    setRecentlyVetoedIds((prev) => prev.filter((id) => id !== restoredId));
   };
 
   const handleReshuffleVeto = () => {
@@ -518,15 +520,13 @@ const WhatToPlayModalInner: React.FC<InnerProps> = ({
   };
 
   const handleTogglePlayer = (playerId: string) => {
-    setSelectedPlayerIds((prev) => {
-      const next = prev.includes(playerId)
-        ? prev.filter((id) => id !== playerId)
-        : [...prev, playerId];
-      if (!playerCountLockedByUser) {
-        setPlayerCountFilter(playerCountForCrewSize(next.length));
-      }
-      return next;
-    });
+    const next = selectedPlayerIds.includes(playerId)
+      ? selectedPlayerIds.filter((id) => id !== playerId)
+      : [...selectedPlayerIds, playerId];
+    setSelectedPlayerIds(next);
+    if (!playerCountLockedByUser) {
+      setPlayerCountFilter(playerCountForCrewSize(next.length));
+    }
   };
 
   const handleSelectPlayerCount = (cnt: PlayerCountFilter) => {
@@ -550,7 +550,11 @@ const WhatToPlayModalInner: React.FC<InnerProps> = ({
 
   const handleStartSession = (gameId: string) => {
     onClose();
-    navigate(`/sessions/new?gameId=${gameId}`);
+    const params = new URLSearchParams({ gameId });
+    if (selectedPlayerIds.length > 0) {
+      params.set('playerIds', selectedPlayerIds.join(','));
+    }
+    navigate(`/sessions/new?${params.toString()}`);
   };
 
   const handleCopyCandidate = async (candidate: ScoredGameCandidate, isConsensus: boolean) => {
@@ -769,7 +773,8 @@ const WhatToPlayModalInner: React.FC<InnerProps> = ({
                             type="button"
                             onClick={() => {
                               setSelectedPlayerIds([]);
-                              if (!playerCountLockedByUser) setPlayerCountFilter('any');
+                              setPlayerCountLockedByUser(false);
+                              setPlayerCountFilter('any');
                             }}
                             className="text-[var(--accent)] hover:underline cursor-pointer"
                           >

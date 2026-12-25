@@ -4,6 +4,7 @@
  */
 
 const MAX_EXPRESSION_LENGTH = 120;
+const MAX_ABS_SCORE = 1e9;
 
 /**
  * Normalize Unicode operators and trim surrounding whitespace.
@@ -17,8 +18,9 @@ export function normalizeScoreExpression(raw: string): string {
 }
 
 function cleanScoreNumber(value: number): number | null {
-  if (!Number.isFinite(value)) return null;
-  const cleaned = Math.round(value * 1e6) / 1e6;
+  if (!Number.isFinite(value) || Math.abs(value) > MAX_ABS_SCORE) return null;
+  const cleaned = Number.isInteger(value) ? value : Math.round(value * 1e6) / 1e6;
+  if (!Number.isFinite(cleaned) || Math.abs(cleaned) > MAX_ABS_SCORE) return null;
   return Object.is(cleaned, -0) ? 0 : cleaned;
 }
 
@@ -275,10 +277,25 @@ export function applyCalculatorKey(currentExpr: string, key: CalculatorKey): str
 
 /**
  * Resolve a calculator expression into a final numeric score and clean display string.
+ * When a non-empty expression is malformed (e.g. "12+*5"), preserves `fallbackScore`
+ * instead of silently erasing an existing valid score.
  */
-export function resolveCommittedScore(expr: string): { score: number | undefined; formatted: string } {
-  const evaluated = evaluateScoreExpressionLoose(expr);
+export function resolveCommittedScore(
+  expr: string,
+  fallbackScore?: number
+): { score: number | undefined; formatted: string } {
+  const trimmed = typeof expr === 'string' ? expr.trim() : '';
+  if (!trimmed) {
+    return { score: undefined, formatted: '' };
+  }
+  const evaluated = evaluateScoreExpressionLoose(trimmed);
   if (evaluated === null) {
+    if (typeof fallbackScore === 'number' && Number.isFinite(fallbackScore)) {
+      const safeFallback = cleanScoreNumber(fallbackScore);
+      if (safeFallback !== null) {
+        return { score: safeFallback, formatted: formatScoreNumber(safeFallback) };
+      }
+    }
     return { score: undefined, formatted: '' };
   }
   return { score: evaluated, formatted: formatScoreNumber(evaluated) };

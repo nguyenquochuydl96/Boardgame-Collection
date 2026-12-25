@@ -658,7 +658,7 @@ export function buildDayDigestData(
 
     // Track wooden spoons on >= 3-player competitive tables
     if (rawPlayers.length >= 3) {
-      const spoons = getWoodenSpoonPlayerIds(session);
+      const spoons = getWoodenSpoonPlayerIds(session, game);
       for (const pid of spoons) {
         const pEntry = rawPlayers.find((p) => p.playerId === pid);
         const pName = getPlayerName(pid, pEntry?.playerName);

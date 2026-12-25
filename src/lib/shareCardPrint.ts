@@ -367,7 +367,7 @@ function drawVintageWinnerPanel(
 
   const centerY = Math.round(y + h / 2 + 1);
 
-  if (part.heroKind === 'single_winner' && part.heroWinners.length === 1) {
+  if ((part.heroKind === 'single_winner' || part.heroKind === 'win_only') && part.heroWinners.length === 1) {
     const winner = part.heroWinners[0];
     const splitX = x + 310; // left 310px | right 208px
     drawRule(c, splitX, y + 18, splitX, y + h - 16, VINTAGE_COLORS.panelRule, 1);
@@ -429,9 +429,10 @@ function drawVintageWinnerPanel(
     return;
   }
 
-  if (part.heroKind === 'co_winners' && part.heroWinners.length >= 2) {
+  if ((part.heroKind === 'co_winners' || part.heroKind === 'win_only') && part.heroWinners.length === 2) {
     const badgeF = edFont(VINTAGE_SERIF, 13, 700, false, 0.12);
-    edDrawLine(c, 'CO-WINNERS · SHARED 1ST', x + w / 2, y + 18, badgeF, 'center', VINTAGE_COLORS.burgundy);
+    const coBadge = d.mode === 'win_only' ? 'CO-WINNERS · SHARED WIN' : 'CO-WINNERS · SHARED 1ST';
+    edDrawLine(c, coBadge, x + w / 2, y + 18, badgeF, 'center', VINTAGE_COLORS.burgundy);
     drawRule(c, x + 20, y + 40, rightEdge - 20, y + 40, VINTAGE_COLORS.panelRule, 0.8);
     const coR = 25;
     const startCoY = y + 49;
@@ -496,7 +497,10 @@ function drawVintageWinnerPanel(
         : part.heroLeadShort || 'SHARED WIN';
   const mainF = edFit(c, mainText, tw, edFont(VINTAGE_SERIF, 30, 700), 20);
   const mainDisp = edTruncate(c, mainText, tw, mainF);
-  const subRaw = d.locationName || d.playerCountFormatted || 'Table Session';
+  const subRaw =
+    d.mode === 'win_only' && part.heroWinners.length >= 3
+      ? part.heroWinners.map((w) => w.playerName).join(' · ')
+      : d.locationName || d.playerCountFormatted || 'Table Session';
   const subF = edFont(VINTAGE_SERIF, 15.5, 400, true);
   const subDisp = edTruncate(c, subRaw, tw, subF);
   const bBox = edMeasureBox(c, part.heroBadge, badgeF);
@@ -512,7 +516,13 @@ function drawVintageWinnerPanel(
 
   const rPaneCx = Math.round((splitX + rightEdge) / 2);
   const rPaneMaxW = rightEdge - splitX - 18;
-  const rightMain = part.heroScoreFormatted ? part.heroScoreFormatted : d.mode === 'coop' ? (d.coopOutcome === 'won' ? 'WON' : 'LOST') : 'TIE';
+  const rightMain = part.heroScoreFormatted
+    ? part.heroScoreFormatted
+    : d.mode === 'coop'
+      ? (d.coopOutcome === 'won' ? 'WON' : 'LOST')
+      : d.mode === 'win_only'
+        ? 'WIN'
+        : 'TIE';
   const rightSub = part.heroScoreFormatted ? 'PTS' : margin.rightBadge;
   const rScoreF = edFit(c, rightMain, rPaneMaxW, edFont(VINTAGE_SERIF, part.heroScoreFormatted ? 46 : 30, 800), 22);
   const rScoreBox = edMeasureBox(c, rightMain, rScoreF);

@@ -1734,9 +1734,15 @@ export async function readyEditorialFonts(): Promise<void> {
   if (editorialFontsPromise) return editorialFontsPromise;
 
   const sample = 'Nguyễn Trần Đỗ Bảo Lộc Hằng Thủy Đặng ẮẲẴẶẦỄỒỞỰỴ';
+  let timedOut = false;
+  let failed = false;
   const load = async () => {
     const sheet = document.querySelector<HTMLLinkElement>('#app-fonts');
     if (sheet && sheet.media === 'print' && !sheet.sheet) {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        failed = true;
+        return;
+      }
       await new Promise<void>((resolve, reject) => {
         sheet.addEventListener('load', () => resolve(), { once: true });
         sheet.addEventListener('error', () => reject(new Error('Font stylesheet unavailable')), { once: true });
@@ -1776,14 +1782,31 @@ export async function readyEditorialFonts(): Promise<void> {
   editorialFontsPromise = Promise.race([
     load(),
     new Promise<void>((done) => {
-      timer = setTimeout(done, 2500);
+      timer = setTimeout(() => {
+        timedOut = true;
+        done();
+      }, 2500);
     }),
   ])
     .catch(() => {
+      failed = true;
       /* Offline fallback: system UI sans & monospace */
     })
     .finally(() => {
       clearTimeout(timer);
+      const criticalFaces = [
+        '700 44px "Newsreader"',
+        '400 72px "IM Fell English SC"',
+        '800 64px "Be Vietnam Pro"',
+        '800 84px "Montserrat"',
+      ];
+      const criticalReady =
+        typeof document.fonts.check === 'function'
+          ? criticalFaces.every((face) => document.fonts.check(face))
+          : true;
+      if (timedOut || failed || !criticalReady) {
+        editorialFontsPromise = null;
+      }
     });
 
   return editorialFontsPromise;

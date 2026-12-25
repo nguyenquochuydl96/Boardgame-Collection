@@ -2599,5 +2599,109 @@ test('normalizeGameKey normalizes curly quotes, straight quotes, and dashes iden
   assert.equal(normalizeGameKey(dash1), normalizeGameKey(dash2));
 });
 
+test('isDraftMatchingCompletedSession matches across UTC+7 midnight rollover and stats helpers exclude draft/in_progress sessions', async () => {
+  const {
+    isDraftMatchingCompletedSession,
+    filterSessionsByRecordScope,
+    calculateCoopOutcomes,
+    calculateHeadToHead,
+    toLocalCalendarDate,
+  } = await import('./utils');
+
+  // 1. Late-night play at 00:30 +07:00 (2026-12-25T17:30:00.000Z) matches local calendar date draft
+  const lateNightUtcIso = '2026-12-25T17:30:00.000Z';
+  const expectedLocalDate = toLocalCalendarDate(lateNightUtcIso);
+  const completedLateNight: PlaySession = {
+    id: 'late-1',
+    status: 'completed',
+    gameId: 'g-parks',
+    gameName: 'Parks',
+    gameThumbnail: '',
+    datePlayed: lateNightUtcIso,
+    createdAt: '2026-12-25T17:35:00.000Z',
+    firstPlayerMethod: 'manual',
+    winnerIds: ['p1'],
+    players: [
+      { playerId: 'p1', playerName: 'Heo', score: 45, isWinner: true },
+      { playerId: 'p2', playerName: 'Hằng', score: 40, isWinner: false },
+    ],
+  };
+  const draftLateNight = {
+    gameId: 'g-parks',
+    selectedPlayerIds: ['p1', 'p2'],
+    datePlayed: expectedLocalDate,
+    sessionStartTime: new Date('2026-12-25T17:00:00.000Z').getTime(),
+    lastUpdated: '2026-12-25T17:34:00.000Z',
+  } as unknown as NonNullable<Parameters<typeof isDraftMatchingCompletedSession>[0]>;
+  assert.equal(isDraftMatchingCompletedSession(draftLateNight, [completedLateNight]), true);
+
+  // Explicit +07:00 timestamp also matches bare local date regardless of runner TZ
+  const explicitOffsetSession: PlaySession = {
+    ...completedLateNight,
+    id: 'late-offset',
+    datePlayed: '2026-12-26T00:30:00+07:00',
+  };
+  assert.equal(
+    isDraftMatchingCompletedSession(
+      { ...draftLateNight, datePlayed: '2026-12-26' },
+      [explicitOffsetSession]
+    ),
+    true
+  );
+
+  // 2. filterSessionsByRecordScope, calculateCoopOutcomes, and calculateHeadToHead ignore draft & in_progress
+  const draftSession: PlaySession = {
+    ...completedLateNight,
+    id: 'draft-1',
+    status: 'draft',
+  };
+  const liveSession: PlaySession = {
+    ...completedLateNight,
+    id: 'live-1',
+    status: 'in_progress',
+  };
+  const draftCoop: PlaySession = {
+    ...completedLateNight,
+    id: 'coop-draft',
+    status: 'draft',
+    scoringMode: 'coop',
+    isCoop: true,
+    coopOutcome: 'lost',
+  };
+  const completedCoop: PlaySession = {
+    ...completedLateNight,
+    id: 'coop-done',
+    status: 'completed',
+    scoringMode: 'coop',
+    isCoop: true,
+    coopOutcome: 'won',
+  };
+
+  const mixed = [completedLateNight, draftSession, liveSession, draftCoop, completedCoop];
+  assert.deepEqual(
+    filterSessionsByRecordScope(mixed, 'competitive').map((s) => s.id),
+    ['late-1']
+  );
+  assert.deepEqual(
+    filterSessionsByRecordScope(mixed, 'all').map((s) => s.id),
+    ['late-1', 'coop-done']
+  );
+
+  const coopSummary = calculateCoopOutcomes(mixed);
+  assert.equal(coopSummary.coopPlays, 1);
+  assert.equal(coopSummary.teamWins, 1);
+  assert.equal(coopSummary.teamLosses, 0);
+
+  const h2h = calculateHeadToHead(
+    [
+      { id: 'p1', name: 'Heo', color: '#000', createdAt: '2026-01-01' },
+      { id: 'p2', name: 'Hằng', color: '#111', createdAt: '2026-01-01' },
+    ],
+    mixed,
+    'competitive'
+  );
+  assert.equal(h2h.sharedSessionsCount, 1);
+});
+
 
 

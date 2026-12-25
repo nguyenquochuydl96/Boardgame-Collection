@@ -20,7 +20,7 @@ import {
   DEFAULT_PUBLIC_SLUG,
   buildPublicSpectatorUrl,
 } from '../lib/publicSnapshot';
-import { getTotalPlayHours, formatNumber, toLocalYearMonth } from '../lib/utils';
+import { getTotalPlayHours, formatNumber, isCompletedResultSession, toLocalYearMonth } from '../lib/utils';
 import {
   parseStatsTabParam,
   serializeStatsTabParam,
@@ -83,23 +83,28 @@ export const StatsPage: React.FC = () => {
     [setSearchParams]
   );
 
-  // Available unique years from all sessions (local timezone aware)
+  const completedSessions = useMemo(
+    () => sessions.filter((s) => isCompletedResultSession(s)),
+    [sessions]
+  );
+
+  // Available unique years from completed sessions (local timezone aware, matches Public View)
   const availableYears = useMemo(() => {
     const set = new Set<string>();
-    sessions.forEach((s) => {
+    completedSessions.forEach((s) => {
       const ym = toLocalYearMonth(s.datePlayed);
       if (ym) set.add(ym.year);
     });
     return Array.from(set).sort().reverse();
-  }, [sessions]);
+  }, [completedSessions]);
 
   const latestRecapYear = useMemo(
-    () => getAvailableRecapYears(sessions)[0],
-    [sessions]
+    () => getAvailableRecapYears(completedSessions)[0],
+    [completedSessions]
   );
 
-  // Total play time in hours across all sessions (unified with HomePage)
-  const totalHoursPlayed = useMemo(() => getTotalPlayHours(sessions), [sessions]);
+  // Total play time in hours across completed sessions (unified with HomePage & Public View)
+  const totalHoursPlayed = useMemo(() => getTotalPlayHours(completedSessions), [completedSessions]);
 
   return (
     <PageTransition>
@@ -118,7 +123,7 @@ export const StatsPage: React.FC = () => {
 
           <div className="flex flex-wrap items-center gap-2">
             <div className="text-xs font-mono px-3 py-1.5 rounded-xl bg-[var(--card-2)] border border-[var(--line)] text-[var(--accent)] font-semibold w-fit">
-              Total: <strong>{formatNumber(sessions.length)}</strong> {sessions.length === 1 ? 'session' : 'sessions'} · <strong>{formatNumber(totalHoursPlayed)}h</strong> played
+              Total: <strong>{formatNumber(completedSessions.length)}</strong> {completedSessions.length === 1 ? 'session' : 'sessions'} · <strong>{formatNumber(totalHoursPlayed)}h</strong> played
             </div>
 
             {latestRecapYear !== undefined && (
@@ -217,7 +222,7 @@ export const StatsPage: React.FC = () => {
         {/* Lazy-mounted tab contents: Only compute & render when active */}
         {activeTab === 'overview' && (
           <StatsOverviewTab
-            sessions={sessions}
+            sessions={completedSessions}
             games={games}
             players={players}
           />
@@ -225,21 +230,21 @@ export const StatsPage: React.FC = () => {
 
         {activeTab === 'years' && (
           <StatsYearsTab
-            sessions={sessions}
+            sessions={completedSessions}
             availableYears={availableYears}
           />
         )}
 
         {activeTab === 'locations' && (
           <StatsLocationsTab
-            sessions={sessions}
+            sessions={completedSessions}
             players={players}
           />
         )}
 
         {activeTab === 'by_player' && (
           <StatsPlayersTab
-            sessions={sessions}
+            sessions={completedSessions}
             players={players}
             rawPlayersParam={rawPlayersParam}
             onSelectedPlayerIdsChange={handleComparisonPlayersChange}
@@ -248,7 +253,7 @@ export const StatsPage: React.FC = () => {
 
         {activeTab === 'by_game' && (
           <StatsByGameTab
-            sessions={sessions}
+            sessions={completedSessions}
             games={games}
             initialGameId={games[0]?.id}
           />

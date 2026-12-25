@@ -271,6 +271,7 @@ export const NewSessionPage: React.FC = () => {
       return;
     }
 
+    hydratedRulesGameIdRef.current = draft.gameId;
     setSelectedGameId(draft.gameId);
     setActiveScoringMode(result.scoringMode);
     setLogTeamScore(Boolean(draft.logTeamScore));
@@ -359,6 +360,7 @@ export const NewSessionPage: React.FC = () => {
     // Keep lifecycle flushes blocked until the restored React state has committed.
     restoringRef.current = true;
     setRestoring(true);
+    hydratedRulesGameIdRef.current = existingDraft.gameId;
     setSelectedGameId(existingDraft.gameId);
     setDatePlayed(existingDraft.datePlayed);
     setLocation(existingDraft.location);
@@ -692,12 +694,15 @@ export const NewSessionPage: React.FC = () => {
     [games, selectedGameId]
   );
 
+  const hydratedRulesGameIdRef = useRef<string | null>(null);
+
   useEffect(() => {
-    if (selectedGame && !isRematchMode && !existingDraft && currentStep === 1) {
-      setActiveScoringMode(resolveGameScoringMode(selectedGame, sessions));
-      setLowScoreWins(resolveLowestScoreWins(selectedGame));
-    }
-  }, [selectedGame?.id]);
+    if (!selectedGame || isRematchMode || existingDraft || unreadableDraft) return;
+    if (hydratedRulesGameIdRef.current === selectedGame.id) return;
+    hydratedRulesGameIdRef.current = selectedGame.id;
+    setActiveScoringMode(resolveGameScoringMode(selectedGame, sessions));
+    setLowScoreWins(resolveLowestScoreWins(selectedGame));
+  }, [selectedGame, isRematchMode, existingDraft, unreadableDraft, sessions]);
 
   const scoringTemplate = useMemo(
     () => getScoringTemplateForGame(selectedGame?.name),
@@ -963,7 +968,12 @@ export const NewSessionPage: React.FC = () => {
       return;
     }
 
-    const durationText = durationMinutes.trim();
+    let durationText = durationMinutes.trim();
+    if (!hasManualDurationRef.current && hasStartedSessionTimerRef.current) {
+      const activeMs = (pauseStartTime || Date.now()) - sessionStartTime - pausedDurationMs;
+      const totalSecs = Math.max(0, Math.floor(activeMs / 1000));
+      durationText = String(Math.max(1, Math.round(totalSecs / 60)));
+    }
     const parsedDuration = durationText === '' ? undefined : Number(durationText);
     if (parsedDuration !== undefined && (!Number.isFinite(parsedDuration) || parsedDuration < 0)) {
       setQuotaError('Duration must be a non-negative number of minutes or left blank.');

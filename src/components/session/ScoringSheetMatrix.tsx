@@ -359,7 +359,7 @@ export const ScoringSheetMatrix: React.FC<ScoringSheetMatrixProps> = ({
                             onChange={(e) => handleCellChange(p.id, cat.id, e.target.value)}
                             onBlur={() => handleCellBlur(p.id, cat.id)}
                             className={cn(
-                              'w-14 sm:w-16 px-1.5 py-1.5 bg-transparent text-center font-mono font-bold text-xs focus:outline-none',
+                              'w-16 sm:w-20 px-1.5 py-1.5 bg-transparent text-center font-mono font-bold text-xs focus:outline-none',
                               (isPenalty || isCellNegative) ? 'text-[var(--bad)]' : 'text-[var(--text-primary)]'
                             )}
                           />

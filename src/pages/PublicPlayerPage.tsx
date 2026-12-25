@@ -56,7 +56,7 @@ export const PublicPlayerPage: React.FC = () => {
   const allPlayers = payload?.players ?? [];
   const allSessions = payload?.sessions ?? [];
 
-  const decodedPlayerId = playerId ? decodeURIComponent(playerId) : '';
+  const decodedPlayerId = playerId ?? '';
   const player = useMemo(
     () => allPlayers.find((p) => p.id === decodedPlayerId),
     [allPlayers, decodedPlayerId]

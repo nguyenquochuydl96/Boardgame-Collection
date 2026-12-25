@@ -373,6 +373,63 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     };
   }, [isSyncEnabled, autoSync, vaultId, hasAuthSession]);
 
+  // Retry debounced auto-push whenever local edits arrived during an in-flight push
+  // and left syncStatus at 'pending' once the previous push finished.
+  useEffect(() => {
+    if (
+      !isSyncEnabled ||
+      !autoSync ||
+      !vaultId ||
+      !hasAuthSession ||
+      !hasCompletedInitialPull ||
+      !pendingChanges ||
+      !isOnline ||
+      conflictActive ||
+      syncStatus !== 'pending'
+    ) {
+      return;
+    }
+
+    const retryTimer = setTimeout(() => {
+      if (isSyncApplyingRemote()) return;
+      const latest = useSyncStore.getState();
+      if (
+        !latest.isEnabled ||
+        !latest.autoSync ||
+        !latest.hasCompletedInitialPull ||
+        !latest.pendingChanges ||
+        latest.syncConflict ||
+        latest.syncStatus !== 'pending'
+      ) {
+        return;
+      }
+      const currentGames = useGameStore.getState().games.length;
+      const currentSessions = useSessionStore.getState().sessions.length;
+      if (currentGames === 0 && currentSessions === 0) return;
+
+      import('../../lib/supabaseSync').then((sync) => {
+        if (isSyncApplyingRemote()) return;
+        const fresh = useSyncStore.getState();
+        if (!fresh.pendingChanges || fresh.syncConflict || fresh.syncStatus !== 'pending') {
+          return;
+        }
+        sync.pushVaultToCloud();
+      });
+    }, 2500);
+
+    return () => clearTimeout(retryTimer);
+  }, [
+    isSyncEnabled,
+    autoSync,
+    vaultId,
+    hasAuthSession,
+    hasCompletedInitialPull,
+    pendingChanges,
+    isOnline,
+    conflictActive,
+    syncStatus,
+  ]);
+
   // Resume pending push or verify cloud state when returning online (requires Owner Auth session)
   useEffect(() => {
     const wasOnline = wasOnlineRef.current;

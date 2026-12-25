@@ -534,16 +534,16 @@ export const gameLoreProfiles: readonly GameLoreProfile[] = [
       g('lore-pixies-01', ['win'],
         'Spirals up, crosses zero! {winner} nailed it!',
         'Validated 9s and clean colors dominated.',
-        'Everyone knows picking an ugly Cross costs a point per round, yet rivals still took risky numbers! {winner} built massive connected color zones and validated high cards!',
+        'Everyone knows picking an ugly Cross costs a point at round end, yet rivals still took risky numbers! {winner} built massive connected color zones and validated high cards!',
         'Connect your colors, dodge those Crosses.'),
       g('lore-pixies-02', ['win'],
         '{winner} turned a 3x3 grid into pure art!',
         'Big color zones paid huge in Round 3.',
-        'Sneaking high validated numbers underneath face-up pixies while dodging negative Cross icons made {winner} untouchable. Never hand opponents free four-point color links!',
+        'Validating high face-up numbers by tucking cards underneath while dodging negative Cross icons made {winner} untouchable. Never hand opponents free four-point color links!',
         'Round 3 color math changes lives.'),
       g('lore-pixies-03', ['blowout'],
         '{winner} scored {score} with huge color zones!',
-        'Red Crosses dragged {last} down to {lastScore}.',
+        'Crosses dragged {last} down to {lastScore}.',
         'While {winner} multiplied big color islands by 4 in Round 3 for {score} pts, harsh Cross icons dragged {last} down to {lastScore}. Watch what lands on your 3x3 board!',
         'Crosses silently eat whole grids.'),
       g('lore-pixies-04', ['close'],
@@ -810,7 +810,7 @@ export const gameLoreProfiles: readonly GameLoreProfile[] = [
       g('lore-old-kings-crown-01', ['win'],
         'All hail {winner}, ruler of the Crown!',
         'Secret Spring cards crushed Summer clashes.',
-        'While rivals wasted cards fighting over the Great Road, {winner} planted clever face-down Heralds in Spring and swept Summer clashes. Winning Influence looked effortless!',
+        'While rivals fought over the Great Road, {winner} placed Heralds and clever face-down Region cards in Spring to sweep Summer clashes. Winning Influence looked easy!',
         'Hidden Spring bluffs rule the realm.'),
       g('lore-old-kings-crown-02', ['win'],
         'Faction boss {winner} claimed the throne!',
@@ -857,9 +857,9 @@ export const gameLoreProfiles: readonly GameLoreProfile[] = [
     names: ['Harmonies'],
     editions: [
       g('lore-harmonies-01', ['win'],
-        'Habitat artist {winner} shaped every habitat!',
+        'Landscape artist {winner} shaped every habitat!',
         'Tall trees and long rivers sang in sync.',
-        'While rivals got stuck with lone zero-point mountains and awkward yellow blocks, {winner} stacked clean 3D landscapes for animal after animal. Pure cozy puzzle mastery!',
+        'While rivals got stuck with lone zero-point mountains and awkward yellow tokens, {winner} stacked clean 3D landscapes for animal after animal. Pure cozy puzzle mastery!',
         'Never leave a lonely grey mountain.'),
       g('lore-harmonies-02', ['win'],
         'Zero awkward drafts slowed {winner} down!',
@@ -1128,7 +1128,7 @@ export const gameLoreProfiles: readonly GameLoreProfile[] = [
       g('lore-dokojong-02', ['win'],
         '{winner} sniffed out every hidden dog door!',
         'Bold Accuse calls cracked rival bluffs wide.',
-        'Reading tiny tells on door votes and firing fearless Accuse calls lifted {winner} in a {playerCount}-player court. Hiding one royal dog behind five tiles is pure chaos!',
+        'Reading tiny tells on door flips and firing fearless Accuse calls lifted {winner} in a {playerCount}-player court. Hiding one royal dog behind five tiles is pure chaos!',
         'Watch who panics when doors flip open.'),
       g('lore-dokojong-03', ['win'],
         'Zero busted doors! {winner} ruled Dokojong!',
@@ -1332,6 +1332,8 @@ export interface GameLoreResolutionFacts {
   mode: 'points' | 'coop' | 'win_only';
   winnersCount: number;
   activeContexts: readonly ContextPool[];
+  isClose?: boolean;
+  isBlowout?: boolean;
 }
 
 /**
@@ -1353,8 +1355,8 @@ export function resolveGameLoreEditions(facts: GameLoreResolutionFacts): GameLor
       specificOutcomes.add('tie');
     } else {
       includeWin = true;
-      if (facts.desk === 'close') specificOutcomes.add('close');
-      if (facts.desk === 'blowout') specificOutcomes.add('blowout');
+      if (facts.desk === 'close' || facts.isClose) specificOutcomes.add('close');
+      if (facts.desk === 'blowout' || facts.isBlowout) specificOutcomes.add('blowout');
     }
     if (facts.activeContexts.includes('negativeLast')) {
       specificOutcomes.add('negativeLast');

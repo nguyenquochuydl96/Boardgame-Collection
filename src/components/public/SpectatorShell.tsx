@@ -4,6 +4,7 @@ import { ArrowLeft, Dices, Eye, Moon, RefreshCw, Sun } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { PoweredByBGG } from '../ui/PoweredByBGG';
+import { PwaUpdateToast } from '../pwa/PwaUpdateToast';
 import { cn } from '../ui/cn';
 import { hasInternalHistory, useSmartBack } from '../../hooks/useSmartBack';
 import {
@@ -331,6 +332,8 @@ export const SpectatorShell: React.FC = () => {
         <footer className="max-w-6xl w-full mx-auto px-3.5 sm:px-6 lg:px-8 pb-6">
           <PoweredByBGG variant="footer" />
         </footer>
+
+        <PwaUpdateToast />
 
         {/* Client-side Read-Only What to Play Modal (zero DB writes) */}
         {isWhatToPlayOpen && entry?.payload && (

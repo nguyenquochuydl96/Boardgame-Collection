@@ -56,6 +56,8 @@ export const PlayerScoreRow: React.FC<PlayerScoreRowProps> = React.memo(
     onScoreChangeRef.current = onScoreChange;
     const playerIdRef = React.useRef(playerScore.playerId);
     playerIdRef.current = playerScore.playerId;
+    const lastValidScoreRef = React.useRef<number | undefined>(playerScore.score);
+    lastValidScoreRef.current = playerScore.score;
 
     const calcOpen = isCalculatorOpen ?? localCalcOpen;
 
@@ -63,7 +65,7 @@ export const PlayerScoreRow: React.FC<PlayerScoreRowProps> = React.memo(
     React.useEffect(() => {
       return () => {
         if (inputDirtyRef.current) {
-          const { score } = resolveCommittedScore(latestExprRef.current);
+          const { score } = resolveCommittedScore(latestExprRef.current, lastValidScoreRef.current);
           onScoreChangeRef.current(playerIdRef.current, score);
         }
       };
@@ -119,7 +121,7 @@ export const PlayerScoreRow: React.FC<PlayerScoreRowProps> = React.memo(
       (playerScore.score !== undefined && playerScore.score < 0);
 
     const commitCurrentInput = (collapseDrawer = false) => {
-      const { score, formatted } = resolveCommittedScore(latestExprRef.current);
+      const { score, formatted } = resolveCommittedScore(latestExprRef.current, lastValidScoreRef.current);
       latestExprRef.current = formatted;
       inputDirtyRef.current = false;
       setRawInput(score !== undefined ? formatted : null);
@@ -169,7 +171,7 @@ export const PlayerScoreRow: React.FC<PlayerScoreRowProps> = React.memo(
         return;
       }
       const current = rawInput !== null ? rawInput : latestExprRef.current;
-      const { score, formatted } = resolveCommittedScore(current);
+      const { score, formatted } = resolveCommittedScore(current, lastValidScoreRef.current);
       latestExprRef.current = formatted;
       inputDirtyRef.current = false;
       setRawInput(null);
@@ -341,6 +343,7 @@ export const PlayerScoreRow: React.FC<PlayerScoreRowProps> = React.memo(
           <ScoreCalculatorPad
             key={playerScore.playerId}
             initialExpression={displayVal}
+            fallbackScore={playerScore.score}
             onCommit={handleCalculatorCommit}
             drawerRef={drawerRef}
           />

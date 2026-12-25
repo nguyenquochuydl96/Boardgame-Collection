@@ -1,5 +1,5 @@
 import type { BoardGame, Player, PlaySession } from '../types';
-import { getScoringTemplateForGame } from './scoringPresets';
+import { resolveGameScoringMode } from './gameScoringPresets';
 import {
   formatCount,
   formatPlayerRange,
@@ -139,15 +139,13 @@ export const VIBE_CONFIG: Record<GameVibe, { label: string; shortLabel: string; 
   },
 };
 
-const COOP_NAME_RE =
-  /\b(spirit island|stardew valley|slay the spire|keep the heroes out|sail|pandemic|the crew|hanabi|sky team|gloomhaven|paleo)\b/i;
-const COOP_TAG_RE = /co-?op|co-?operative/i;
+const SEMI_COOP_RE = /semi[-\s]?co-?op(?:erative)?/i;
 const COOP_TEXT_RE = /\bco-?op(?:erative)?\b/i;
 
 const LIGHT_NAME_RE =
-  /\b(skull|scout|startups|flip 7|love letter|durian|maskmen|deep sea adventure|waka tanka|codenames|saboteur|secret hitler|dokojong|sea salt|pixies|phase 10)\b/i;
+  /\b(skull|scout|startups|flip 7|fliptoons|love letter|durian|maskmen|deep sea adventure|waka tanka|codenames|saboteur|secret hitler|dokojong|sea salt|pixies|phase 10)\b/i;
 const LIGHT_TAG_RE =
-  /party|bluff|filler|quick|social deduction|push your luck|card game|casual|micro|trick-?taking/i;
+  /party|bluff|filler|quick|social deduction|push your luck|casual|micro|trick-?taking/i;
 const LIGHT_DESC_RE = /party game|filler\b|quick card/i;
 
 const HEAVY_NAME_RE =
@@ -216,35 +214,26 @@ export function normalizeDurationFilter(
  */
 export function getGameVibe(game: BoardGame): GameVibe {
   const legacyCoop = (game as BoardGame & { isCooperative?: boolean }).isCooperative === true;
-  const template = getScoringTemplateForGame(game.name);
   const tags = Array.isArray(game.tags) ? game.tags : [];
   const name = game.name || '';
   const desc = game.description || '';
+  const hasExplicitNonCoop = game.scoringMode === 'points' || game.scoringMode === 'win_only';
 
-  // 1. Co-op (check explicit game.scoringMode & known co-op titles FIRST!)
+  // 1. Co-op (delegate to canonical gameScoringPresets + guard against Semi-Cooperative)
   if (
-    game.scoringMode === 'coop' ||
-    legacyCoop ||
-    template.isCoop === true ||
-    COOP_NAME_RE.test(name) ||
-    tags.some((t) => COOP_TAG_RE.test(t)) ||
-    COOP_TEXT_RE.test(`${name} ${desc}`)
+    resolveGameScoringMode(game) === 'coop' ||
+    (!hasExplicitNonCoop && legacyCoop) ||
+    (!hasExplicitNonCoop &&
+      COOP_TEXT_RE.test(`${name} ${desc}`) &&
+      !SEMI_COOP_RE.test(`${name} ${desc}`) &&
+      !tags.some((t) => SEMI_COOP_RE.test(t)))
   ) {
     return 'coop';
   }
 
-  // 2. Light / Party / Filler
   const pt = typeof game.playingTime === 'number' && Number.isFinite(game.playingTime) ? game.playingTime : 0;
-  if (
-    (pt > 0 && pt <= 30) ||
-    tags.some((t) => LIGHT_TAG_RE.test(t)) ||
-    LIGHT_NAME_RE.test(name) ||
-    LIGHT_DESC_RE.test(desc)
-  ) {
-    return 'light';
-  }
 
-  // 3. Heavy Euro / Strategy
+  // 2. Heavy Euro / Strategy (check BEFORE Light so strategy games never get demoted to Light)
   if (
     pt >= 100 ||
     tags.some((t) => HEAVY_TAG_RE.test(t)) ||
@@ -252,6 +241,16 @@ export function getGameVibe(game: BoardGame): GameVibe {
     HEAVY_DESC_RE.test(desc)
   ) {
     return 'heavy';
+  }
+
+  // 3. Light / Party / Filler (strictly < 30m aligns with 'quick' filter; avoids misclassifying 30m mid games)
+  if (
+    (pt > 0 && pt < 30) ||
+    tags.some((t) => LIGHT_TAG_RE.test(t)) ||
+    LIGHT_NAME_RE.test(name) ||
+    LIGHT_DESC_RE.test(desc)
+  ) {
+    return 'light';
   }
 
   // 4. Mid-weight fallback
@@ -745,7 +744,7 @@ export function buildCrewHabitProfile(
 
     const isLightSession =
       vibe === 'light' ||
-      (g ? typeof g.playingTime === 'number' && g.playingTime > 0 && g.playingTime <= 30 : minutes <= 30);
+      (vibe !== 'coop' && (g ? typeof g.playingTime === 'number' && g.playingTime > 0 && g.playingTime < 30 : minutes < 30));
 
     totalMinutes += minutes;
     if (isLightSession) lightMinutes += minutes;
@@ -806,7 +805,8 @@ function isTwoPlayerOnlyGame(game: BoardGame): boolean {
 function isLightOrSmallGame(game: BoardGame, vibeMap?: Record<string, GameVibe>): boolean {
   const vibe = vibeMap?.[game.id] ?? getGameVibe(game);
   if (vibe === 'light') return true;
-  return typeof game.playingTime === 'number' && game.playingTime > 0 && game.playingTime <= 30;
+  if (vibe === 'coop' || vibe === 'heavy') return false;
+  return typeof game.playingTime === 'number' && game.playingTime > 0 && game.playingTime < 30;
 }
 
 /**

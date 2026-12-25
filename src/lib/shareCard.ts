@@ -279,6 +279,8 @@ export type Newsroom = Omit<BaseNewsroom, 'roster'> & {
   scoringSheetSnapshot?: ScoringSheetSnapshot;
   isNewRecordLow?: boolean;
   previousWorstScore?: number;
+  isClose?: boolean;
+  isBlowout?: boolean;
 };
 
 export interface BottomTableAnalysis {
@@ -724,6 +726,8 @@ function selectEdition(facts: Newsroom, sessionKey: number, shuffle: number, cho
     mode: facts.mode,
     winnersCount,
     activeContexts,
+    isClose: facts.isClose,
+    isBlowout: facts.isBlowout,
   });
   const recordLowItems = activeContexts.includes('recordLow') ? resolveContextPoolEditions('recordLow', facts.lowest) : [];
   const cellarGapItems = activeContexts.includes('cellarGap') ? resolveContextPoolEditions('cellarGap', facts.lowest) : [];
@@ -1221,7 +1225,14 @@ export function buildSessionShareCardData(
   const presentation = (
     desk: Desk,
     calloutBadge: string,
-    extras: { winnerGameStreak?: number; isNewRecord?: boolean; isNewRecordLow?: boolean; previousWorstScore?: number } = {},
+    extras: {
+      winnerGameStreak?: number;
+      isNewRecord?: boolean;
+      isNewRecordLow?: boolean;
+      previousWorstScore?: number;
+      isClose?: boolean;
+      isBlowout?: boolean;
+    } = {},
   ) => {
     if (!resolved) {
       const pendingFormat = resolvedRequestedFormat ?? 'broadsheet';
@@ -1236,6 +1247,7 @@ export function buildSessionShareCardData(
       scoringSheetSnapshot: session.scoringSheetSnapshot,
       winnerGameStreak: extras.winnerGameStreak, isNewRecord: extras.isNewRecord,
       isNewRecordLow: extras.isNewRecordLow, previousWorstScore: extras.previousWorstScore,
+      isClose: extras.isClose, isBlowout: extras.isBlowout,
     }, sessionKey, resolvedShuffleSeed, {
       storySeed,
       musicSeed,
@@ -1376,7 +1388,14 @@ export function buildSessionShareCardData(
     };
   }));
   return {
-    ...base, ...presentation(desk, calloutBadge, { winnerGameStreak, isNewRecord, isNewRecordLow, previousWorstScore: previousWorst }),
+    ...base, ...presentation(desk, calloutBadge, {
+      winnerGameStreak,
+      isNewRecord,
+      isNewRecordLow,
+      previousWorstScore: previousWorst,
+      isClose: close && !shared,
+      isBlowout: blowout && !shared,
+    }),
     lowestScoreWins, isNewRecord, isNewRecordLow, hasCellarGap, winnerGameStreak,
     leaderboard: leaderboard.rows, overflowPlayerCount: leaderboard.overflow,
   };

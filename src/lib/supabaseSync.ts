@@ -245,6 +245,38 @@ export interface VaultAuthSessionInfo {
 
 const AUTH_REQUIRED_MESSAGE = 'Owner sign-in is required to sync with Supabase.';
 
+const SUPABASE_FETCH_TIMEOUT_MS = 20_000;
+
+function createTimeoutFetch(timeoutMs = SUPABASE_FETCH_TIMEOUT_MS): typeof fetch {
+  return (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    if (typeof AbortController === 'undefined') {
+      return fetch(input, init);
+    }
+    const controller = new AbortController();
+    const externalSignal = init?.signal;
+    const onExternalAbort = () => controller.abort(externalSignal?.reason);
+
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        controller.abort(externalSignal.reason);
+      } else {
+        externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+      }
+    }
+
+    const timer = setTimeout(() => {
+      controller.abort(new Error(`Supabase request timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+
+    return fetch(input, { ...init, signal: controller.signal }).finally(() => {
+      clearTimeout(timer);
+      if (externalSignal) {
+        externalSignal.removeEventListener('abort', onExternalAbort);
+      }
+    });
+  };
+}
+
 function getOrCreateSupabaseClient(url?: string, anonKey?: string): SupabaseClient | null {
   const cleanUrl = (url || '').trim();
   const cleanKey = (anonKey || '').trim();
@@ -271,6 +303,9 @@ function getOrCreateSupabaseClient(url?: string, anonKey?: string): SupabaseClie
         persistSession: true,
         autoRefreshToken: true,
         detectSessionInUrl: false,
+      },
+      global: {
+        fetch: createTimeoutFetch(SUPABASE_FETCH_TIMEOUT_MS),
       },
       realtime: { params: { eventsPerSecond: 10 } },
     });

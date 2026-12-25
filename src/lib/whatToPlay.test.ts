@@ -560,3 +560,70 @@ test('Smart Default Hard Gates: 3-4P/5P Mid-Heavy crew excludes 100% of 2P-only 
   assert.equal(fallback2P.appliedSmartGates.excludedTwoPlayerOnly, false);
   assert.equal(fallback2P.appliedSmartGates.excludedLightParty, false);
 });
+
+test('getGameVibe never demotes Card Game Euros/Mid games (Wingspan/Everdell/Ark Nova/Harmonies) to light and syncs all canonical Co-op presets', () => {
+  const wingspan = mkGame({
+    id: 'g-wingspan',
+    name: 'Wingspan',
+    playingTime: 70,
+    tags: ['Animals', 'Card Game', 'Engine Building'],
+  });
+  const everdell = mkGame({
+    id: 'g-everdell',
+    name: 'Everdell',
+    playingTime: 60,
+    tags: ['Card Game', 'Worker Placement'],
+  });
+  const arkNova = mkGame({
+    id: 'g-ark-card',
+    name: 'Ark Nova',
+    playingTime: 120,
+    tags: ['Animals', 'Card Game', 'Economic'],
+  });
+  const harmonies = mkGame({
+    id: 'g-harmonies',
+    name: 'Harmonies',
+    playingTime: 30,
+    tags: ['Abstract', 'Animals', 'Tile Placement'],
+  });
+  const kinfire = mkGame({ id: 'g-kinfire', bggId: '406174', name: "Kinfire Delve: Callous' Lab", playingTime: 60 });
+  const marvelUnited = mkGame({ id: 'g-mu', bggId: '298047', name: 'Marvel United', playingTime: 45 });
+  const regicide = mkGame({ id: 'g-regicide', bggId: '307002', name: 'Regicide', playingTime: 20 });
+  const semiCoop = mkGame({
+    id: 'g-nemesis',
+    name: 'Nemesis',
+    playingTime: 120,
+    tags: ['Semi-Cooperative', 'Sci-Fi'],
+  });
+
+  assert.equal(getGameVibe(wingspan), 'mid');
+  assert.equal(getGameVibe(everdell), 'mid');
+  assert.equal(getGameVibe(arkNova), 'heavy');
+  assert.equal(getGameVibe(harmonies), 'mid');
+  assert.equal(getGameVibe(kinfire), 'coop');
+  assert.equal(getGameVibe(marvelUnited), 'coop');
+  assert.equal(getGameVibe(regicide), 'coop');
+  assert.notEqual(getGameVibe(semiCoop), 'coop');
+
+  // Smart Gate 2 (excluding Light/Party) MUST keep Wingspan, Everdell, Ark Nova, Harmonies, and Regicide (Co-op)
+  const skull = mkGame({ id: 'g-skull', name: 'Skull', playingTime: 20, minPlayers: 3, maxPlayers: 6 });
+  const pool = [wingspan, everdell, arkNova, harmonies, kinfire, regicide, skull];
+  const heavyHabit = buildCrewHabitProfile(pool, [
+    mkSession('h1', 'g-ark-card', 'Ark Nova', '2026-11-01', ['p1', 'p2', 'p3'], { durationMinutes: 120 }),
+    mkSession('h2', 'g-ark-card', 'Ark Nova', '2026-11-05', ['p1', 'p2', 'p3'], { durationMinutes: 120 }),
+    mkSession('h3', 'g-wingspan', 'Wingspan', '2026-11-10', ['p1', 'p2', 'p3'], { durationMinutes: 70 }),
+    mkSession('h4', 'g-everdell', 'Everdell', '2026-11-15', ['p1', 'p2', 'p3', 'p4'], { durationMinutes: 65 }),
+    mkSession('h5', 'g-harmonies', 'Harmonies', '2026-11-20', ['p1', 'p2', 'p3'], { durationMinutes: 35 }),
+  ]);
+  assert.equal(heavyHabit.shouldExcludeLightByDefault, true);
+
+  const gated = applySmartDefaultGates(pool, heavyHabit, { freshnessFilter: 'smart' });
+  const ids = new Set(gated.games.map((g) => g.id));
+  assert.equal(ids.has('g-wingspan'), true);
+  assert.equal(ids.has('g-everdell'), true);
+  assert.equal(ids.has('g-ark-card'), true);
+  assert.equal(ids.has('g-harmonies'), true);
+  assert.equal(ids.has('g-kinfire'), true);
+  assert.equal(ids.has('g-regicide'), true);
+  assert.equal(ids.has('g-skull'), false);
+});

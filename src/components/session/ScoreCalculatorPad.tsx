@@ -12,6 +12,7 @@ import {
 
 export interface ScoreCalculatorPadProps {
   initialExpression: string;
+  fallbackScore?: number;
   onCommit: (score: number | undefined, formatted: string, shouldClose: boolean) => void;
   drawerRef?: React.Ref<HTMLDivElement>;
 }
@@ -22,9 +23,11 @@ const DIGIT_KEY = `${KEY_BASE} bg-[var(--card-2)] border-[var(--line)] text-sm t
 const OP_KEY = `${KEY_BASE} bg-[var(--card-2)] border-[var(--line)] text-base text-[var(--accent)] hover:bg-[var(--card-3)]`;
 
 export const ScoreCalculatorPad: React.FC<ScoreCalculatorPadProps> = React.memo(
-  ({ initialExpression, onCommit, drawerRef }) => {
+  ({ initialExpression, fallbackScore, onCommit, drawerRef }) => {
     const [expr, setExpr] = React.useState<string>(initialExpression);
     const latestExprRef = React.useRef<string>(initialExpression);
+    const fallbackScoreRef = React.useRef<number | undefined>(fallbackScore);
+    fallbackScoreRef.current = fallbackScore;
     const dirtyRef = React.useRef<boolean>(false);
     const committedRef = React.useRef<boolean>(false);
     const onCommitRef = React.useRef(onCommit);
@@ -34,7 +37,10 @@ export const ScoreCalculatorPad: React.FC<ScoreCalculatorPadProps> = React.memo(
     React.useEffect(() => {
       return () => {
         if (dirtyRef.current && !committedRef.current) {
-          const { score, formatted } = resolveCommittedScore(latestExprRef.current);
+          const { score, formatted } = resolveCommittedScore(
+            latestExprRef.current,
+            fallbackScoreRef.current
+          );
           onCommitRef.current(score, formatted, false);
         }
       };
@@ -51,7 +57,10 @@ export const ScoreCalculatorPad: React.FC<ScoreCalculatorPadProps> = React.memo(
     };
 
     const handleEquals = () => {
-      const { score, formatted } = resolveCommittedScore(latestExprRef.current);
+      const { score, formatted } = resolveCommittedScore(
+        latestExprRef.current,
+        fallbackScoreRef.current
+      );
       latestExprRef.current = formatted;
       dirtyRef.current = false;
       committedRef.current = true;
@@ -60,7 +69,10 @@ export const ScoreCalculatorPad: React.FC<ScoreCalculatorPadProps> = React.memo(
     };
 
     const handleDone = () => {
-      const { score, formatted } = resolveCommittedScore(latestExprRef.current);
+      const { score, formatted } = resolveCommittedScore(
+        latestExprRef.current,
+        fallbackScoreRef.current
+      );
       latestExprRef.current = formatted;
       dirtyRef.current = false;
       committedRef.current = true;

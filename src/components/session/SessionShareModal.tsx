@@ -75,6 +75,7 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [renderNonce, setRenderNonce] = useState(0);
   const activeUrlRef = useRef<string | null>(null);
+  const lastRecordedHistoryKeyRef = useRef<string>('');
 
   const allSessions = useSessionStore((state) => state.sessions);
   const players = usePlayerStore((state) => state.players);
@@ -108,6 +109,7 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
     setPhotoSource('box');
     setCopied(false);
     setError(null);
+    lastRecordedHistoryKeyRef.current = '';
   }, [isOpen, session.id]);
 
   // Debounce headline & custom note input (~280ms) so typing never triggers full PNG re-renders on every keystroke
@@ -165,12 +167,18 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
             historicalDrama: data.historicalDrama,
           });
         }
-        if (data.resultStatus === 'resolved') recordSeenShareHistory(data.editionId, data.musicKey);
         const fallbackCoverUrls = [game?.image, game?.thumbnail, session.gameThumbnail].filter(
           (url): url is string => typeof url === 'string' && url.trim().length > 0
         );
         const blob = await renderSessionShareCard(data, { useTablePhoto, fallbackCoverUrls });
         if (cancelled) return;
+        if (data.resultStatus === 'resolved') {
+          const histKey = `${session.id}|${data.editionId || ''}|${data.musicKey || ''}`;
+          if (lastRecordedHistoryKeyRef.current !== histKey) {
+            lastRecordedHistoryKeyRef.current = histKey;
+            recordSeenShareHistory(data.editionId, data.musicKey);
+          }
+        }
         const nextUrl = URL.createObjectURL(blob);
         releasePreviewUrl();
         activeUrlRef.current = nextUrl;
@@ -261,13 +269,22 @@ export const SessionShareModal: React.FC<SessionShareModalProps> = ({
   const cleanDate = extractCalendarDate(session.datePlayed) || 'play';
   const fileName = `the-table-chronicle-${fileNameSlug || 'session'}-${cleanDate}.png`;
 
-  const canNativeShare = Boolean(
-    cardBlob &&
-      typeof navigator !== 'undefined' &&
-      typeof navigator.share === 'function' &&
-      typeof navigator.canShare === 'function' &&
-      navigator.canShare({ files: [new File([cardBlob], fileName, { type: 'image/png' })] })
-  );
+  const canNativeShare = useMemo(() => {
+    if (
+      !cardBlob ||
+      typeof navigator === 'undefined' ||
+      typeof navigator.share !== 'function' ||
+      typeof navigator.canShare !== 'function' ||
+      typeof File === 'undefined'
+    ) {
+      return false;
+    }
+    try {
+      return navigator.canShare({ files: [new File([cardBlob], fileName, { type: 'image/png' })] });
+    } catch {
+      return false;
+    }
+  }, [cardBlob, fileName]);
   const browserClipboard = typeof navigator === 'undefined'
     ? undefined
     : (navigator as Navigator & { clipboard?: Clipboard }).clipboard;

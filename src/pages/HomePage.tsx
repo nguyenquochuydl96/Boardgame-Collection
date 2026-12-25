@@ -32,6 +32,7 @@ import {
   getCollectionTotalValue,
   getTotalPlayDurationMinutes,
   getTotalPlayHours,
+  isCompletedResultSession,
   isDraftMatchingCompletedSession,
   calculatePlayerStreaks,
   filterSessionsByRecordScope,
@@ -173,9 +174,10 @@ export const HomePage: React.FC = () => {
       if (g.status === 'own' || g.status === 'lent_out') ownCount++;
     }
 
-    const totalMinutes = getTotalPlayDurationMinutes(sessions);
+    const completed = sessions.filter((s) => isCompletedResultSession(s));
+    const totalMinutes = getTotalPlayDurationMinutes(completed);
     const playMap = new Map<string, { id: string; label: string; value: number }>();
-    for (const s of sessions) {
+    for (const s of completed) {
       const storeGame = gamesById.get(s.gameId);
       const existing = playMap.get(s.gameId) || {
         id: s.gameId,
@@ -186,7 +188,7 @@ export const HomePage: React.FC = () => {
       playMap.set(s.gameId, existing);
     }
 
-    const recent = [...sessions]
+    const recent = [...completed]
       .sort((a, b) => (b.datePlayed || '').localeCompare(a.datePlayed || ''))
       .slice(0, 5);
 
@@ -200,15 +202,15 @@ export const HomePage: React.FC = () => {
 
     return {
       ownedGamesCount: ownCount,
-      totalSessionsCount: sessions.length,
+      totalSessionsCount: completed.length,
       totalMinutesPlayed: totalMinutes,
-      totalHoursPlayed: getTotalPlayHours(sessions),
+      totalHoursPlayed: getTotalPlayHours(completed),
       totalCollectionValue: getCollectionTotalValue(games),
       recentSessions: recent,
       topPlayedGames: top,
       statusCounts: statusMap,
     };
-  }, [games, sessions]);
+  }, [games, sessions, gamesById]);
 
   const lastSession = recentSessions[0];
 

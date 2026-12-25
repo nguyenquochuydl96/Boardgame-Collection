@@ -127,7 +127,11 @@ interface EditablePlayerRow {
 
 function toDatetimeLocal(isoString?: string): string {
   if (!isoString) return '';
-  const d = new Date(isoString);
+  const trimmed = isoString.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return `${trimmed}T12:00`;
+  }
+  const d = new Date(trimmed);
   if (isNaN(d.getTime())) return '';
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -477,7 +481,7 @@ export const SessionDetailPage: React.FC = () => {
 
   // Change a player's score
   const handleScoreChange = (playerId: string, scoreVal: string) => {
-    if (scoreVal !== '' && scoreVal !== '-' && !/^-?\d*$/.test(scoreVal)) {
+    if (scoreVal !== '' && scoreVal !== '-' && !/^-?\d*\.?\d*$/.test(scoreVal)) {
       return;
     }
     setEditPlayers((prev) =>
